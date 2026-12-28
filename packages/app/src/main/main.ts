@@ -11,6 +11,9 @@ claimPageFrames();
 const { data } = folders();
 // Each data folder is its own Nightwatch, with its own window.
 app.setPath('userData', join(data, 'window'));
+/** For tests: the whole app runs, but nothing appears or takes the focus. */
+const hidden = process.env.NIGHTWATCH_HIDDEN === '1';
+if (hidden) app.setActivationPolicy('prohibited');
 let window: BrowserWindow | undefined;
 let client: Promise<DaemonClient> | undefined;
 
@@ -117,9 +120,11 @@ function openWindow() {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      // A window that is never shown would otherwise stop drawing.
+      backgroundThrottling: !hidden,
     },
   });
-  window.once('ready-to-show', () => window?.show());
+  if (!hidden) window.once('ready-to-show', () => window?.show());
   window.on('closed', () => {
     window = undefined;
   });

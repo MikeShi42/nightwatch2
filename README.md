@@ -71,8 +71,8 @@ waiting, and `nightwatch_conversation` shows every step an agent took.
 ## Check it
 
 - `pnpm check` runs types, lint, formatting and tests.
-- `pnpm e2e` runs the real app. Set `NIGHTWATCH_APP` to a packaged app to test
-  that instead.
+- `pnpm e2e` runs the real app. Its windows stay hidden; use `SHOW=1 pnpm e2e`
+  to watch. Set `NIGHTWATCH_APP` to a packaged app to test that instead.
 - `pnpm eval:job deals "A tent under $250" gemma4:e4b` runs one job on a real
   model, with made-up email and calendar and the real web. It reports what
   happened and never decides whether tests pass.

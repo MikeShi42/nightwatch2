@@ -45,6 +45,8 @@ export async function openApp(folders: {
     executablePath: shipped.program,
     env: {
       ...env,
+      // SHOW=1 lets you watch.
+      NIGHTWATCH_HIDDEN: process.env.SHOW ? '0' : '1',
       NIGHTWATCH_HOME: folders.home,
       NIGHTWATCH_DATA: folders.data,
       TZ: 'America/Los_Angeles',
