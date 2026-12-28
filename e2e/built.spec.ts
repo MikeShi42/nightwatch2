@@ -1,6 +1,8 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer as createTcpServer } from 'node:net';
+import { connectToDaemon } from '@nightwatch/daemon/client';
+import { sockets } from '@nightwatch/daemon/paths';
 import type { Harness, Reply } from '@nightwatch/testkit';
 import { expect, test } from './app.ts';
 
@@ -313,4 +315,23 @@ test('settings changed in chat come with a receipt and Undo', async ({
   await page.getByLabel('Ideas for new agents').selectOption('0');
   await expect.poll(() => night.api.state().settings.ideasEveryDays).toBe(0);
   if (shots) await page.screenshot({ path: `${shots}/74-main.png` });
+});
+
+test('what another program changed is in Settings, and can be undone', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const other = await connectToDaemon(sockets(night.options.data).inspect);
+  await other.call('setInstructions', { agentId: 'inbox', text: 'Do less.' });
+  other.close();
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const change = page.getByRole('group', { name: 'Inbox’s instructions' });
+  await expect(change).toContainText('by another program');
+  await change.getByRole('button', { name: /Undo/ }).click();
+  await expect(change).toContainText('Undone');
+  if (shots) await page.screenshot({ path: `${shots}/75-changes.png` });
+  const { instructions } = await night.api.agent({ agentId: 'inbox' });
+  expect(instructions).toContain('Keep the inbox down');
 });

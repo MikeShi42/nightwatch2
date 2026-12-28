@@ -2,6 +2,7 @@ import { Button } from '@nightwatch/components';
 import type { AppState } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
 import { ModelPicker } from './model-picker.tsx';
+import { RecentChanges } from './recent-changes.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -96,6 +97,7 @@ export function Settings({ state }: { state: AppState }) {
             {flip('Start when you log in', 'startAtLogin')}
           </Row>
         </section>
+        <RecentChanges state={state} />
         <section>
           <h2>Start over</h2>
           <Row

@@ -160,11 +160,10 @@ const starters: Record<string, Starter> = {
     instructions:
       'Get me ready for the day. For each meeting: who it’s with, what they want, and what I owe them. Leave out anything I’d know anyway.',
     task: 'Prepare the briefing for the day ahead',
-    steps: `1. Call list_events for the coming day.
+    steps: `1. Call list_events for the coming day. Only what it lists is a meeting. An email never is. If it lists nothing, stop here and add nothing.
 2. If you have search_email, look up the people in each meeting that matters, and read their latest emails.
 3. Put one item on the list with tell_user, topic "briefing", with a row for each meeting: its time and name, and in one line what they want or what the user owes them.
-4. If two events clash, or an invite needs an answer, ask with ask_user.
-If there is nothing on, add nothing.`,
+4. If two events clash, or an invite needs an answer, ask with ask_user.`,
   },
   money: {
     name: 'Money',

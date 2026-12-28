@@ -84,6 +84,7 @@ import {
   type RunWatch,
   type ToolContext,
 } from './tools.ts';
+import { waiting } from './tool.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -761,7 +762,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         },
       ],
     });
-    return 'Waiting for the user to say yes. This is normal. Do not call it again. Keep going with other work.';
+    return waiting;
   }
 
   /** Stops an agent for good. Its files move aside, in case it was a mistake. */

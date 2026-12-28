@@ -22,4 +22,4 @@ export const clip = (text: string, length: number) =>
 
 /** What an agent hears when a call is held. */
 export const waiting =
-  'Waiting for the user to say yes. This is normal. Do not call it again for these. Keep going with other work.';
+  'Waiting for the user to say yes. It is not done yet, so never say that it is. Do not call it again for these. Keep going with other work.';

@@ -6,7 +6,8 @@
  *   pnpm eval:job inbox
  *   pnpm eval:job deals "A two-person tent under $250" gemma4:e4b
  *
- * The model is one in Ollama, or another place's written as place/id.
+ * The model is one in Ollama, or another place's written as place/id. For
+ * server/id, MODEL_SERVER says where it is.
  */
 import {
   HiddenBrowser,
@@ -25,7 +26,7 @@ const [id = 'inbox', details = '', given = 'gemma4:e4b'] =
 const job = jobs.find(each => each.id === id);
 if (!job) throw new Error(`Pick one of: ${jobs.map(j => j.id).join(', ')}`);
 const [, place, name] =
-  /^(nightwatch|splash|omlx|lmstudio)\/(.+)$/.exec(given) ?? [];
+  /^(nightwatch|splash|omlx|lmstudio|server)\/(.+)$/.exec(given) ?? [];
 const model = {
   provider: place ?? 'ollama',
   id: name ?? given,
@@ -42,6 +43,8 @@ h.options.web = new HiddenBrowser({
 await h.restart();
 const seconds = () => Math.round(performance.now() / 1000);
 
+if (process.env.MODEL_SERVER)
+  await h.api.setModelServer({ address: process.env.MODEL_SERVER });
 await h.api.chooseModel(model);
 await h.api.chooseJob({ job: id });
 for (const account of Object.keys(job.accounts) as Account[]) {
