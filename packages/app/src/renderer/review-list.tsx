@@ -1,6 +1,7 @@
 import { ReviewItem, type Decision } from '@nightwatch/components';
 import type { AppState, HeldAction } from '@nightwatch/shared';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { AgentText } from './agent-text.tsx';
 import { EmailView } from './email.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PagePreview } from './page-view.tsx';
@@ -38,9 +39,12 @@ export function inSections(held: HeldAction[], state: AppState): Section[] {
 export function ReviewItems({
   sections,
   state,
+  within,
 }: {
   sections: Section[];
   state: AppState;
+  /** The agent whose chat this is in. */
+  within?: string;
 }) {
   const [picked, setPicked] = useState<string | null | undefined>();
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
@@ -109,6 +113,18 @@ export function ReviewItems({
 
   const draw = (held: HeldAction) => (
     <ReviewItem
+      agent={state.agents.find(({ id }) => id === held.agentId)?.name}
+      drawText={text => <AgentText text={text} />}
+      onArchive={() => {
+        answer(held, () => call('archive', { heldId: held.id }));
+      }}
+      onOpenAgent={
+        held.agentId === within
+          ? undefined
+          : () => {
+              openAgent(held.agentId);
+            }
+      }
       // A new batch under the same topic starts with fresh ticks.
       key={held.id}
       held={held}

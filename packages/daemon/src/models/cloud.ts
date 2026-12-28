@@ -100,31 +100,36 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
         .sort(newestFirst)
         .map(({ id, name }) => choice(id, name, '')),
     ];
+  const usual = usualChatGpt(models);
   const sorted = [...models].sort(newestFirst);
   const newest = version(sorted[0]?.name ?? '');
   return [
-    choice('best', 'Best available', 'Picks the newest for you'),
-    ...sorted.map(({ id, name, cost }) =>
-      choice(
-        id,
-        name,
-        Math.floor(version(name)) < Math.floor(newest)
-          ? 'Older'
-          : cost.output >= 40
-            ? 'Most capable, uses the most of your plan'
-            : cost.output >= 10
-              ? 'Capable'
-              : cost.output >= 5
-                ? 'Faster'
-                : 'Fastest, uses the least of your plan',
+    ...(usual
+      ? [choice('best', usual.name, 'Recommended, moves to each newer Sol')]
+      : []),
+    ...sorted
+      .filter(({ id }) => id !== usual?.id)
+      .map(({ id, name, cost }) =>
+        choice(
+          id,
+          name,
+          Math.floor(version(name)) < Math.floor(newest)
+            ? 'Older'
+            : cost.output >= 40
+              ? 'Most capable, uses the most of your plan'
+              : cost.output >= 10
+                ? 'Capable'
+                : cost.output >= 5
+                  ? 'Faster'
+                  : 'Fastest, uses the least of your plan',
+        ),
       ),
-    ),
   ];
 }
 
-/** The newest that isn't priced as a rare treat. */
-const bestChatGpt = (models: Model<never>[]) =>
-  models.filter(({ cost }) => cost.output < 40).sort(newestFirst)[0]?.id;
+/** Where everyone starts: the newest Sol. */
+const usualChatGpt = (models: Model<never>[]) =>
+  models.filter(({ name }) => / Sol$/.test(name)).sort(newestFirst)[0];
 
 export class CloudModels {
   #models;
@@ -186,7 +191,7 @@ export class CloudModels {
               : 'Add your Gemini key again.',
           );
         const catalog = this.#catalog(cloud);
-        const real = id === 'best' ? bestChatGpt(catalog) : id;
+        const real = id === 'best' ? usualChatGpt(catalog)?.id : id;
         const model = catalog.find(each => each.id === real);
         const provider = this.#models.getProvider(piId[cloud]);
         if (!model || !provider)

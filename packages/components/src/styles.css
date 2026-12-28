@@ -402,3 +402,39 @@ a.nw-button {
 .nw-changes [data-kind='same'] {
   color: var(--muted);
 }
+
+.nw-emails {
+  padding: 0 14px;
+}
+.nw-email-text {
+  padding: 2px 0 12px;
+  font-size: 13px;
+  color: var(--soft);
+}
+.nw-why,
+.nw-does,
+.nw-outcome p {
+  margin: 0;
+  font-size: 14px;
+}
+.nw-why {
+  color: var(--soft);
+}
+.nw-does {
+  font-size: 13px;
+  color: var(--muted);
+}
+.nw-outcome {
+  gap: 4px;
+  color: var(--soft);
+  font-size: 14px;
+}
+.nw-outcome .nw-link {
+  align-self: flex-start;
+}
+.nw-item-result {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}

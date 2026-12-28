@@ -1,9 +1,11 @@
 import type { Harness } from '@nightwatch/testkit';
 import { expect, test } from './app.ts';
 
+const shots = process.env.SCREENS;
+
 async function withItems(night: Harness) {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.api.seen();
   const file = (call: string, title: string, reason: string, more = {}) => ({
     call,
@@ -61,13 +63,14 @@ test('what needs the user and what is good to know, by keyboard', async ({
     page.getByRole('link', { name: 'Open the listing' }),
   ).toHaveAttribute('href', 'https://bikes.example/1');
   await expect(page.getByText('bikes.example', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Got it' }).click();
+  await page.getByRole('button', { name: 'Dismiss' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Nothing else needs you',
   );
-  night.clock.advance(31_000);
   await night.daemon.idle();
-  expect(night.model.turns.at(-1)?.seen).toContain('Ask for a better price');
+  expect(
+    night.model.turns.some(({ seen }) => seen.includes('Ask for a better')),
+  ).toBe(true);
 });
 
 test('back after nine days, to a short list and what was let go', async ({
@@ -92,7 +95,7 @@ test('back after nine days, to a short list and what was let go', async ({
 
 test('a next step sends those very words', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.script(
     'Main',
     [{ call: 'offer_next_steps', args: { ideas: ['Draft the email'] } }],
@@ -106,4 +109,79 @@ test('a next step sends those very words', async ({ night, open }) => {
   await expect(page.getByText('Here it is.')).toBeVisible();
   await expect(page.locator('.mine').last()).toHaveText('Draft the email');
   await expect(page.getByRole('group', { name: 'Next steps' })).toBeHidden();
+});
+
+test('every email item can be read, acted on, and followed up', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const about = (title: string, email: string, more = {}) => ({
+    call: 'tell_user',
+    args: {
+      title,
+      reason:
+        'The parcel company says that it left the package at your front door this afternoon',
+      topic: title,
+      emails: [email],
+      ...more,
+    },
+  });
+  night.model.script(
+    'Inbox',
+    [
+      about('Your package is at the door', '3', {
+        offer: {
+          label: 'Find the order',
+          does: 'look for the order in your email and tell you what is in it.',
+        },
+      }),
+      about('Figma sent a digest', '2'),
+      {
+        call: 'reply_email',
+        args: {
+          replies: [{ id: '1', body: 'Thursday works.' }],
+          title: 'Reply to Priya',
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+
+  // A reply can be read against the email it answers, or archived instead.
+  await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
+  await page.getByRole('button', { name: /^Design review/ }).click();
+  await expect(page.getByText('Does Thursday at 2:00 work')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/77-reply.png` });
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: /^Reply to Priya/ }),
+  ).toContainText('Archived');
+  expect(night.mail.sent).toEqual([]);
+
+  // The next one opens by itself.
+  await page.getByRole('button', { name: /^Delivered/ }).click();
+  await expect(page.getByText('Left at the front door')).toBeVisible();
+  await expect(page.getByText('Inbox will look for the order')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/78-email.png` });
+  const paused = night.model.pause();
+  night.model.script('Inbox', 'It’s the **running shoes** from Monday.');
+  await page.getByRole('button', { name: 'Find the order' }).click();
+  await paused.reached;
+  await expect(page.getByText('Inbox is on it.')).toBeVisible();
+  paused.open();
+  await expect(
+    page.locator('strong', { hasText: 'running shoes' }),
+  ).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/79-answer.png` });
+
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing else needs you',
+  );
+  expect(night.mail.archived.map(({ id }) => id)).toEqual(['1', '2']);
 });

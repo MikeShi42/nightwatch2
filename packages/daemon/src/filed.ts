@@ -1,6 +1,5 @@
 import type { HeldAction } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
-import type { Approvals } from './approvals.ts';
 import type { Clock } from './clock.ts';
 import type { HeldRecord, Store } from './store.ts';
 
@@ -21,6 +20,8 @@ export type FileRequest = Pick<
   | 'options'
   | 'link'
   | 'other'
+  | 'does'
+  | 'emails'
   | 'pageId'
 > & {
   component:
@@ -34,21 +35,18 @@ export type FileRequest = Pick<
 export class Filed {
   #store: Store;
   #clock: Clock;
-  #approvals: Approvals;
   #changed: () => void;
   #ideas: { days: () => number; setDays: (days: number) => void };
 
   constructor(options: {
     store: Store;
     clock: Clock;
-    approvals: Approvals;
     changed: () => void;
     /** Days between ideas for new agents. 0 is none. */
     ideas: { days: () => number; setDays: (days: number) => void };
   }) {
     this.#store = options.store;
     this.#clock = options.clock;
-    this.#approvals = options.approvals;
     this.#changed = options.changed;
     this.#ideas = options.ideas;
   }
@@ -131,16 +129,20 @@ export class Filed {
     return 'It’s off the list.';
   }
 
-  /** Records the user's answer. A yes to an idea comes back as their words. */
+  /**
+   * Records the user's answer. Gives what to tell the agent, in the user's
+   * words, when there is something for it to do.
+   */
   answer(id: string, answer: string, button?: string): string | null {
     const held = this.#store.held(id);
     if (!held) throw new Error('That isn’t on the list anymore.');
-    if (held.status !== 'pending' || held.action !== 'filed')
+    // What didn't work can be tried again.
+    if (!['pending', 'failed'].includes(held.status) || held.action !== 'filed')
       throw new Error('That was already answered.');
-    const { component, verb, other, link, options = [] } = held;
+    const { component, verb, other, link, title, options = [] } = held;
     const offered =
       component === 'update' || component === 'page'
-        ? ['Got it', other, (link ?? component === 'page') && 'Opened']
+        ? [other, (link ?? component === 'page') && 'Opened']
         : component === 'suggestion'
           ? [verb.one, 'Fewer ideas']
           : component === 'problem'
@@ -152,23 +154,35 @@ export class Filed {
       throw new Error('That isn’t one of the buttons.');
     const fewer = component === 'suggestion' && answer === 'Fewer ideas';
     if (fewer) this.#fewerIdeas();
+    const opened = answer === 'Opened' && answer !== other;
+    const work = component !== 'suggestion' && !opened;
+    delete held.result;
     this.#store.saveHeld({
       ...held,
-      status: fewer ? 'declined' : 'done',
+      status: fewer ? 'declined' : work ? 'executing' : 'done',
       answer,
-      ...(button ? { pressed: button } : {}),
       decidedAt: this.#clock.now(),
-      // Having read something is no news for the agent.
-      told:
-        component === 'suggestion' ||
-        component === 'page' ||
-        (component === 'update' && answer !== other),
+      // The agent hears it right away, or has nothing to hear.
+      told: true,
     } satisfies HeldRecord);
     this.#changed();
-    this.#approvals.tellSoon();
-    return component === 'suggestion' && !fewer
-      ? `Yes to “${held.title}” Set it up.`
-      : null;
+    if (fewer || opened) return null;
+    if (component === 'suggestion') return `Yes to “${title}” Set it up.`;
+    if (component === 'question' || component === 'choice')
+      return `${title}: ${answer}.${button ? ` ${button}.` : ''}`;
+    return `${answer} (about “${title}”)`;
+  }
+
+  /** The agent has acted on the answer, or couldn't. */
+  finish(id: string, result: string, worked: boolean) {
+    const held = this.#store.held(id);
+    if (held?.status !== 'executing') return;
+    this.#store.saveHeld({
+      ...held,
+      status: worked ? 'done' : 'failed',
+      result,
+    });
+    this.#changed();
   }
 
   #fewerIdeas() {

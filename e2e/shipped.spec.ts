@@ -106,7 +106,7 @@ test('everything agents build with is in the app', async () => {
     await client.call('chooseModel', { provider: 'server', id: 'stand-in' });
     await client.call('chooseJob', { job: 'deals' });
     await client.call('createFirstAgent', { details: 'A tent' });
-    await client.call('finishSetup', { outcome: 'wait' });
+    await client.call('finishSetup');
     await client.call('send', { agentId: 'main', text: 'Try everything.' });
     await expect(app.page.getByText('All done.')).toBeVisible();
     expect(model.heard).toEqual([

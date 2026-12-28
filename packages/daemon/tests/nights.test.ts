@@ -7,7 +7,7 @@ const MINUTE = 60_000;
 async function evening() {
   const h = await startHarness();
   await h.setUpInbox();
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   await h.daemon.idle();
   return h;
 }
@@ -154,7 +154,7 @@ test('an agent has something to read until its chat is opened', async () => {
 test('a night that started before setup was never missed', async () => {
   await using h = await startHarness({ start: '2026-12-29T01:00:00-08:00' });
   await h.setUpInbox();
-  await h.api.finishSetup({ outcome: 'nightly' });
+  await h.api.finishSetup();
   await pass(h, '2026-12-29T06:30:00-08:00');
   expect(h.api.state().missed).toBeNull();
 });

@@ -18,7 +18,7 @@ pnpm start
 ```
 
 `pnpm fetch-llama` gets llama.cpp, which runs the models Nightwatch downloads.
-You can leave it out if you use Ollama, oMLX, splash or a cloud model.
+You can leave it out if you use Ollama, oMLX, Splash or a cloud model.
 
 `pnpm package` makes `dist/Nightwatch-darwin-arm64/Nightwatch.app`. It isn't
 signed with a certificate, so other Macs will warn about it.

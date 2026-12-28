@@ -28,7 +28,7 @@ import {
 } from 'react';
 import { Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
-import { FirstRun, NewAgentCard } from './first-run.tsx';
+import { NewAgentCard, Setup } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
 import { OpenAgent } from './open-agent.ts';
@@ -81,9 +81,8 @@ export function Chat({
   const name = state.agents.find(({ id }) => id === agentId)?.name ?? 'Main';
   const run = state.runs.find(current => current.agentId === agentId);
   const early = ['job', 'connect'].includes(state.setup.stage);
-  const own = state.held.filter(
-    held => held.agentId === agentId && held.status === 'pending',
-  );
+  const own = listItems(state).filter(held => held.agentId === agentId);
+  const fresh = isMain && startsFresh(state);
   const busy = conversation?.busy ?? false;
   const unread =
     tab === 'chat' &&
@@ -99,7 +98,7 @@ export function Chat({
     const at = scroller.current;
     // Follow a conversation as it grows, but start a new list at its top.
     const follow = () => {
-      if (atEnd.current && (talked || settingUp) && at)
+      if (atEnd.current && (talked || fresh) && at)
         at.scrollTop = at.scrollHeight;
     };
     follow();
@@ -108,7 +107,7 @@ export function Chat({
     return () => {
       at?.removeEventListener(PAGE_GREW, follow);
     };
-  }, [entries, talked, settingUp, state.setup.stage]);
+  }, [entries, talked, fresh, state]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -149,15 +148,7 @@ export function Chat({
           {tab === 'chat' && (
             <>
               {isMain && !settingUp && <Problems state={state} />}
-              {isMain && settingUp && (
-                <FirstRun
-                  state={state}
-                  onSomethingOff={() => {
-                    input.current?.focus();
-                  }}
-                />
-              )}
-              {isMain && !settingUp ? (
+              {isMain ? (
                 <MainEntries entries={entries} state={state} />
               ) : (
                 entries.map(entry => (
@@ -176,10 +167,14 @@ export function Chat({
                   onStop={() => void call('stop', { agentId })}
                 />
               )}
-              {!isMain && own.length > 0 && !settingUp && (
-                <ReviewItems sections={inSections(own, state)} state={state} />
+              {!isMain && own.length > 0 && (
+                <ReviewItems
+                  sections={inSections(own, state)}
+                  state={state}
+                  within={agentId}
+                />
               )}
-              {!busy && !settingUp && conversation?.ideas.length ? (
+              {!busy && conversation?.ideas.length ? (
                 <NextSteps agentId={agentId} ideas={conversation.ideas} />
               ) : null}
               {isMain && !settingUp && <Suggestion state={state} />}
@@ -376,6 +371,11 @@ function EmptyAgent({ agentId, name }: { agentId: string; name: string }) {
   );
 }
 
+/** Setup is still what Main's page is about, until there is a first list. */
+const startsFresh = (state: AppState) =>
+  state.setup.stage !== 'done' ||
+  (state.setup.agentId !== null && !state.list && !state.missed);
+
 function MainEntries({
   entries,
   state,
@@ -387,7 +387,13 @@ function MainEntries({
   const at = entries.findIndex(
     entry => entry.kind === 'list' && entry.listId === listId,
   );
-  const items = listItems(state);
+  const { stage, agentId, choice, firstRun } = state.setup;
+  const fresh = startsFresh(state);
+  const all = listItems(state);
+  // What the first run found is shown where it was told.
+  const found =
+    fresh && firstRun ? all.filter(held => held.agentId === agentId) : [];
+  const items = all.filter(held => !found.includes(held));
   const before = at === -1 ? entries : entries.slice(0, at);
   const after = at === -1 ? [] : entries.slice(at + 1);
   // The work that made the list reads better under it than above its title.
@@ -401,13 +407,34 @@ function MainEntries({
   );
   // Yesterday's chat stays, out of the way of this morning's list.
   const earlier = maker && at !== -1 ? before.slice(0, -1) : before;
+  if (stage !== 'done')
+    return (
+      <>
+        <Setup state={state} items={found} />
+        {entries.map(draw)}
+      </>
+    );
   return (
     <>
+      {fresh ? (
+        <Setup state={state} items={found} />
+      ) : (
+        agentId && (
+          <Earlier title="How we set this up">
+            <Setup state={state} items={[]} />
+          </Earlier>
+        )
+      )}
       {at !== -1 && earlier.length > 0 ? (
-        <Earlier count={earlier.length}>{earlier.map(draw)}</Earlier>
+        <Earlier title={`Earlier, ${plural(earlier.length, 'message')}`}>
+          {earlier.map(draw)}
+        </Earlier>
       ) : null}
       {state.missed && <Missed state={state} />}
-      {at !== -1 || state.list || items.length || !entries.length
+      {at !== -1 ||
+      state.list ||
+      items.length ||
+      (fresh ? choice === 'wait' : !entries.length)
         ? !state.missed || items.length > 0
           ? list
           : null
@@ -427,10 +454,10 @@ function Problems({ state }: { state: AppState }) {
 }
 
 function Earlier({
-  count,
+  title,
   children,
 }: {
-  count: number;
+  title: string;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -443,7 +470,7 @@ function Earlier({
           setOpen(!open);
         }}
       >
-        Earlier, {plural(count, 'message')} <Chevron open={open} />
+        {title} <Chevron open={open} />
       </button>
       {open && children}
     </div>
@@ -568,6 +595,9 @@ function TodaysList({
             state.agents.find(({ id }) => id === running.agentId)?.icon ?? ''
           }
           run={running}
+          onOpen={() => {
+            openAgent(running.agentId);
+          }}
           onStop={() => void call('stop', { agentId: running.agentId })}
         />
       )}

@@ -44,7 +44,8 @@ try {
   execFileSync('iconutil', ['-c', 'icns', icons]);
   const [folder] = await packager({
     dir: app,
-    out: at('dist'),
+    // Elsewhere to try a build without touching the app in use.
+    out: process.env.OUT ?? at('dist'),
     overwrite: true,
     platform: 'darwin',
     arch: process.arch,

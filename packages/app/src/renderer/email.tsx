@@ -14,6 +14,7 @@ const page = (html: string) =>
 /** An email as its sender made it, or its plain text when that's all there is. */
 export function EmailView({ id, text }: { id: string; text: string }) {
   const [email, setEmail] = useState<Email | null>(null);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     let left = false;
     void call('email', { id }).then(
@@ -21,13 +22,22 @@ export function EmailView({ id, text }: { id: string; text: string }) {
         if (!left) setEmail(found);
       },
       // It may be gone from the inbox. The text below is what the agent saw.
-      () => undefined,
+      () => {
+        if (!left) setGone(true);
+      },
     );
     return () => {
       left = true;
     };
   }, [id]);
-  if (!email?.html) return <div className="nw-text">{email?.text ?? text}</div>;
+  if (!email?.html)
+    return (
+      <div className="nw-text">
+        {email?.text ??
+          (text ||
+            (gone ? 'This email isn’t in your inbox anymore.' : 'Opening'))}
+      </div>
+    );
   return (
     <>
       <iframe

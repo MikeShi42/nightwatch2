@@ -385,10 +385,47 @@ strong {
   gap: 10px;
   color: var(--soft);
 }
-.welcome h1 {
+.hello {
+  font-family: var(--serif);
   font-size: 32px;
+  line-height: 1.2;
 }
-.welcome h1,
+.agent-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 600;
+}
+.late {
+  animation: late 0s 0.6s both;
+}
+@keyframes late {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+.more-connections strong {
+  display: block;
+  font-weight: 500;
+}
+.more-connections p,
+.more-connections small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.more-connections p {
+  margin: 8px 0 0;
+}
+.more-connections input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--primary);
+}
+.welcome .hello,
 .welcome strong {
   color: var(--text);
 }

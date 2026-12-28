@@ -1,4 +1,4 @@
-import { AgentIcon, Button } from '@nightwatch/components';
+import { AgentIcon, Button, Chevron } from '@nightwatch/components';
 import type { Account, AppState } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { accounts } from './accounts.tsx';
@@ -249,7 +249,7 @@ function ToConnect(props: {
             type="submit"
             disabled={state.connecting !== null}
           >
-            {waiting ? 'Waiting for Google' : 'Continue'}
+            {waiting ? 'Waiting for Google' : 'Sign in'}
           </Button>
           <Button
             kind="quiet"
@@ -271,7 +271,88 @@ function ToConnect(props: {
   );
 }
 
-function AddServer({ state }: { state: AppState }) {
+/**
+ * Everything else there is to connect, for whoever wants more than the job
+ * needs. What is ticked, the new agent can use.
+ */
+export function MoreConnections({
+  state,
+  besides,
+  picked,
+  onPick,
+}: {
+  state: AppState;
+  /** Shown already. */
+  besides: Account[];
+  picked: string[];
+  onPick: (id: string, on: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rest = accounts.filter(({ id }) => !besides.includes(id));
+  const ready = [
+    ...rest.flatMap(({ id, name }) => {
+      const address = state[id]?.address;
+      return address ? [{ id, name, note: address }] : [];
+    }),
+    ...state.servers.map(({ id, name, address }) => ({
+      id,
+      name,
+      note: address,
+    })),
+  ];
+  return (
+    <div className="more-connections">
+      <button
+        type="button"
+        className="work-head"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        Add more connections
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <>
+          {ready.map(({ id, name, note }) => (
+            <label className="connection-row" key={id}>
+              <span className="nw-grow">
+                <strong>{name}</strong>
+                <small>{note}</small>
+              </span>
+              <input
+                type="checkbox"
+                aria-label={`Use ${name}`}
+                checked={picked.includes(id)}
+                onChange={({ target }) => {
+                  onPick(id, target.checked);
+                }}
+              />
+            </label>
+          ))}
+          {rest
+            .filter(({ id }) => !state[id])
+            .map(account => (
+              <ToConnect key={account.id} {...account} state={state} />
+            ))}
+          <AddServer
+            state={state}
+            note="Your agent asks you before each thing it does with a server of yours."
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+function AddServer({
+  state,
+  note = 'New connections start off for every agent. You turn them on here, or in each agent’s permissions.',
+}: {
+  state: AppState;
+  note?: string;
+}) {
   const [address, setAddress] = useState('');
   const [key, setKey] = useState('');
   /** Why it wants a key, once it has said so. */
@@ -337,7 +418,7 @@ function AddServer({ state }: { state: AppState }) {
         <p>
           {waiting
             ? 'If a sign-in page opened in your browser, finish there.'
-            : 'New connections start off for every agent. You turn them on here, or in each agent’s permissions.'}
+            : note}
         </p>
       )}
     </section>

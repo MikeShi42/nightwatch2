@@ -50,7 +50,7 @@ test('first run', async ({ night, open }) => {
     .getByRole('textbox', { name: 'Your Gmail address' })
     .fill('maya@fernhill.example');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'See the agent' }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Run it once' }).waitFor();
   await shot('4-agent');
   night.model.script('Inbox', ...work);
@@ -60,16 +60,16 @@ test('first run', async ({ night, open }) => {
   await page.getByText('tokens so far').waitFor();
   await shot('5-running');
   paused.open();
-  await page.getByRole('button', { name: 'Run it every night' }).waitFor();
+  await page.getByText('From now on Inbox').waitFor();
   await shot('6-check');
-  await page.getByRole('button', { name: 'Run it every night' }).click();
-  await page.getByRole('heading', { level: 1 }).waitFor();
+  await page.getByRole('button', { name: 'Open Inbox' }).first().click();
+  await page.getByRole('button', { name: 'Send reply' }).waitFor();
   await shot('7-after');
 });
 
 test('morning', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'nightly' });
+  await night.api.finishSetup();
   night.system.idle = 3600;
   night.model.script('Inbox', ...work);
   night.model.script('Main', [
@@ -91,7 +91,10 @@ test('morning', async ({ night, open }) => {
   await shot('8-morning');
   await page.keyboard.press('j');
   await shot('9-archive');
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('button', { name: /^Worked/ }).click();
   await shot('10-inbox');
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -112,7 +115,7 @@ test('morning', async ({ night, open }) => {
 
 test('asleep', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.daemon.idle();
   night.system.sleeps = [
     {
@@ -130,7 +133,7 @@ test('asleep', async ({ night, open }) => {
 
 test('agent pages', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.api.setMemory({
     agentId: 'inbox',
     text: '**People**\n\nPriya Raman: leads design, likes short answers.\n\n**Working notes**\n\nReceipts go to Money.',
@@ -159,7 +162,10 @@ test('agent pages', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Add a time' }).click();
   await page.getByRole('combobox', { name: 'How often' }).selectOption('Once');
   await shot('21-instructions');
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('tab', { name: 'Memory' }).click();
   await page.getByText('Priya Raman').waitFor();
   await page.getByRole('button', { name: 'Create a new agent' }).click();
@@ -168,7 +174,7 @@ test('agent pages', async ({ night, open }) => {
 
 test('permissions', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.script(
     'Inbox',
     [
@@ -192,7 +198,10 @@ test('permissions', async ({ night, open }) => {
   await page.getByRole('radio').first().waitFor();
   await shot('30-next-time');
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('tab', { name: 'Permissions' }).click();
   await page
     .getByRole('button', { name: /^Non-reversible/ })
@@ -212,7 +221,7 @@ test('accounts and email', async ({ night, open }) => {
       '<div style="font-family:Georgia;padding:16px;background:#f4f0ff"><h2>Your week in Figma</h2><p>4 files were updated in your team.</p><img src="https://figma.example/a.png" width="80" height="40"><p><a href="https://figma.example">See what changed</a></p></div>';
   await night.setUpInbox();
   await night.connectCalendar();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.api.switchConnection({
     agentId: 'inbox',
     connection: 'calendar',
@@ -255,7 +264,7 @@ test('accounts and email', async ({ night, open }) => {
 test('the full list, and coming back', async ({ night, open }) => {
   await night.setUpInbox();
   await night.connectCalendar();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.api.switchConnection({
     agentId: 'inbox',
     connection: 'calendar',

@@ -10,7 +10,7 @@ async function dealWatch() {
   await h.api.createFirstAgent({
     details: 'A tent from https://tents.example/two under $250',
   });
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   h.web.results = [
     { title: 'Tent', url: 'https://shop.example/tent', text: 'A tent.' },
   ];

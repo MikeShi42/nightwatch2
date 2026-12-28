@@ -280,7 +280,23 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
     // Main talks to the user in chat, and puts the others' items in order.
     ...(context.agentId === 'main'
       ? [suggestTool(context.agentId, context.filed)]
-      : listTools(context.agentId, context.filed)),
+      : listTools(context.agentId, context.filed, async ids => {
+          const { mail, run, progress } = context;
+          if ((await decide(context, 'gmail.read')) !== 'allow')
+            throw new Error('You can’t read email, so leave emails out.');
+          const found = [];
+          for (const id of ids) {
+            const { from, subject } = await mail().read(id);
+            found.push({
+              id,
+              from: from.name || from.email,
+              subject: subject || '(No subject)',
+            });
+            run()?.read.add(id);
+          }
+          progress();
+          return found;
+        })),
     nextStepsTool,
   ];
 }
@@ -532,7 +548,9 @@ function archiveTool(context: ToolContext) {
         if (access === 'deny') return refusal(context, 'gmail.archive');
         if (access === 'ask') hold.push(m);
         else await mail().archive(m.id);
+        context.run()?.read.add(m.id);
       }
+      context.progress();
       const went = found.length - hold.length;
       const done = went ? `Archived ${went}. ` : '';
       if (!hold.length) return `${done}${note}`.trim();
@@ -543,7 +561,7 @@ function archiveTool(context: ToolContext) {
         component: 'batch',
         topic: 'archive-email',
         title: n => `Archive ${n} ${n === 1 ? 'email' : 'emails'}`,
-        reason: clip(why ?? 'Nothing to answer', 60),
+        reason: clip(why ?? 'Nothing to answer', 160),
         verb: { one: 'Archive', many: 'Archive', past: 'Archived' },
         items: hold.map(m => ({
           key: m.id,
@@ -609,6 +627,7 @@ function replyTool(context: ToolContext) {
             label: to.name || to.email,
             detail: message.subject,
             subject: `Re: ${message.subject}`,
+            answers: id,
             body,
             editable: true,
             args: { id, to: to.email },
@@ -627,9 +646,9 @@ function replyTool(context: ToolContext) {
           topic: single ? `reply:${only.key}` : 'replies',
           title: n =>
             n === 1
-              ? clip(name ?? `Reply to ${only.label}`, 50)
+              ? clip(name ?? `Reply to ${only.label}`, 80)
               : `Send ${n} replies`,
-          reason: clip(why ?? (single ? only.detail : 'Needs your yes'), 60),
+          reason: clip(why ?? (single ? only.detail : 'Needs your yes'), 160),
           verb: { one: 'Send reply', many: 'Send replies', past: 'Sent' },
           items: hold,
         });
@@ -680,7 +699,7 @@ function sendTool(context: ToolContext) {
         component: 'message',
         topic: `email:${to.join(',')}:${subject}`.toLowerCase(),
         title: () => clip(`Email ${to[0] ?? ''}`, 50),
-        reason: clip(why ?? subject, 60),
+        reason: clip(why ?? subject, 160),
         verb: { one: 'Send email', many: 'Send emails', past: 'Sent' },
         items: [
           {

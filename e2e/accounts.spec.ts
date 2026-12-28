@@ -23,7 +23,7 @@ test('an email is shown as sent, but can’t run, load or go anywhere', async ({
         <h1>4 files changed</h1><img src="${url}/pixel.png" onerror="fetch('${url}/error')">
         <a href="${url}/link">Open Figma</a>`;
     await night.setUpInbox();
-    await night.api.finishSetup({ outcome: 'wait' });
+    await night.api.finishSetup();
     night.model.script(
       'Inbox',
       [{ call: 'archive_email', args: { ids: ['2', '3'] } }],
@@ -55,7 +55,7 @@ test('the calendar is connected on its own, and stays off until turned on', asyn
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   const page = await open();
   await page.getByRole('button', { name: 'Connections' }).click();
   const calendar = page.getByRole('group', { name: 'Google Calendar' });
@@ -64,9 +64,12 @@ test('the calendar is connected on its own, and stays off until turned on', asyn
   await expect(calendar.getByRole('textbox')).toHaveValue(
     'maya@fernhill.example',
   );
-  await calendar.getByRole('button', { name: 'Continue' }).click();
+  await calendar.getByRole('button', { name: 'Sign in' }).click();
   await expect(calendar).toContainText('Manage');
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('tab', { name: 'Permissions' }).click();
   await expect(
     page.getByRole('switch', { name: 'Google Calendar' }),

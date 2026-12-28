@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 async function ready() {
   const h = await startHarness();
   await h.setUpInbox();
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   return h;
 }
 

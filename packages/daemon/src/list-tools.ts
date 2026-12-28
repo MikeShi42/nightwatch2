@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import type { HeldAction } from '@nightwatch/shared';
 import type { Filed } from './filed.ts';
 import { clip, tool, type AnyTool } from './tool.ts';
 
@@ -11,10 +12,10 @@ const short = (most: number, about: string) =>
   );
 const item = {
   title: short(
-    50,
+    80,
     'The fact or the decision, in under 50 characters. Example: Electric bill is due Friday',
   ),
-  reason: short(60, 'One short line on why now. Example: $84'),
+  reason: short(160, 'One short line on why now. Example: $84'),
   topic: v.pipe(
     v.string(),
     v.minLength(1),
@@ -40,11 +41,16 @@ const endOf = (day: string | undefined) => {
 };
 
 /** How an agent puts something in front of the user. */
-export const listTools = (agentId: string, filed: Filed): AnyTool[] => [
+export const listTools = (
+  agentId: string,
+  filed: Filed,
+  /** Looks up the emails an item is about. */
+  look: (ids: string[]) => Promise<NonNullable<HeldAction['emails']>>,
+): AnyTool[] => [
   tool({
     name: 'tell_user',
     description:
-      'Put one thing the user should know on their list. Only if it matters to them now. Never for “nothing new”.',
+      'Put one thing the user should know on their list, with something they can do about it. Only if it matters to them now. Never for “nothing new”.',
     input: v.object({
       ...item,
       facts: v.optional(
@@ -61,24 +67,55 @@ export const listTools = (agentId: string, filed: Filed): AnyTool[] => [
           url: v.pipe(v.string(), v.url(), v.startsWith('https://')),
         }),
       ),
+      emails: v.optional(
+        v.pipe(
+          v.array(v.string()),
+          v.maxLength(10),
+          v.description(
+            'Ids of the emails it is about. The user can then read them and archive them with one press.',
+          ),
+        ),
+      ),
       offer: v.optional(
-        short(
-          30,
-          'Something you can do next if they press it. Example: Draft the email',
+        v.pipe(
+          v.object({
+            label: v.pipe(
+              v.string(),
+              v.minLength(1),
+              v.maxLength(30),
+              v.description('The button, starting with a verb'),
+            ),
+            does: v.pipe(
+              v.string(),
+              v.minLength(1),
+              v.maxLength(140),
+              v.description(
+                'What you will do and what the user gets, as the end of “I will …”',
+              ),
+            ),
+          }),
+          v.description(
+            'Work you start when they press it. Only what you can finish with the tools you have, or hand to another agent that can. Never offer to check something you have no way to look at.',
+          ),
         ),
       ),
       until,
     }),
-    run: ({ facts, link, offer, until: day, ...rest }) =>
-      filed.file({
+    async run({ facts, link, offer, emails: ids, until: day, ...rest }) {
+      if (!ids?.length && !link && !offer && !facts?.length)
+        return 'Not added: the user could do nothing about it. Call it again with emails, a link, or an offer you can carry out. If there is none, leave it out.';
+      const emails = ids?.length ? await look([...new Set(ids)]) : [];
+      return filed.file({
         ...rest,
         agentId,
         component: 'update',
+        ...(emails.length ? { emails } : {}),
         ...(facts?.length ? { rows: facts } : {}),
         ...(link ? { link } : {}),
-        ...(offer ? { other: offer } : {}),
+        ...(offer ? { other: offer.label, does: offer.does } : {}),
         expiresAt: endOf(day),
-      }),
+      });
+    },
   }),
   tool({
     name: 'ask_user',

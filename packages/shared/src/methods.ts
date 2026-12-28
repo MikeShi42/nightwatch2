@@ -46,8 +46,9 @@ export const AppMethods = {
   whoUses: none,
   createFirstAgent: v.object({
     details: v.pipe(v.string(), v.maxLength(4000)),
+    also: v.optional(v.pipe(v.array(id), v.maxLength(50))),
   }),
-  finishSetup: v.object({ outcome: v.picklist(['nightly', 'wait']) }),
+  finishSetup: none,
   resetSetup: none,
   conversation: agent,
   send: v.object({
@@ -109,6 +110,7 @@ export const AppMethods = {
     answer: words,
     button: v.optional(words),
   }),
+  archive: v.object({ heldId: id }),
   seen: none,
   read: v.object({ agentId: v.string() }),
   answerMissedNight: v.object({

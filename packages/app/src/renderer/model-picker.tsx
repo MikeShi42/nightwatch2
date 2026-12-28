@@ -26,6 +26,7 @@ export function ModelPicker({ state }: { state: AppState }) {
     if (!find) setOpen({ ...open, [name]: !isOpen(name) });
   };
   const use = (ref: ModelRef) => {
+    if (busy) return;
     setLoading(`${ref.provider}/${ref.id}`);
     act(() =>
       call('chooseModel', ref).finally(() => {
@@ -54,8 +55,9 @@ export function ModelPicker({ state }: { state: AppState }) {
         key={key}
         role="radio"
         className="picker-model"
-        aria-checked={isCurrent(group, model.id)}
-        disabled={busy || model.ready === 'too big'}
+        // The press shows at once, and goes back if it doesn't work.
+        aria-checked={loading ? loading === key : isCurrent(group, model.id)}
+        disabled={model.ready === 'too big'}
         onClick={() => {
           use({ provider: group.provider, id: model.id });
         }}
@@ -63,11 +65,13 @@ export function ModelPicker({ state }: { state: AppState }) {
         <span className="ring" />
         <span className="nw-grow">{model.label}</span>
         <span className="picker-note">
-          {loading === key && model.ready === 'yes'
-            ? 'Loading'
-            : coming
-              ? 'Downloading'
-              : sizeNote(model)}
+          {loading === key && model.ready === 'yes' && !group.cloud ? (
+            <span className="late">Loading</span>
+          ) : coming ? (
+            'Downloading'
+          ) : (
+            sizeNote(model)
+          )}
         </span>
       </button>
     );

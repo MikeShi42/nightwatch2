@@ -44,7 +44,7 @@ test('a wrong Gemini key says so, a right one goes straight on', async ({
   if (shots) await page.screenshot({ path: `${shots}/61-gemini.png` });
   await key.fill('good-key');
   await key.press('Enter');
-  await expect(page.getByRole('heading')).toHaveText('Hi, I’m Main.');
+  await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
   expect(night.model.keys).toEqual(['good-key']);
 });
 
@@ -62,12 +62,12 @@ test('signing in to ChatGPT finishes setup’s first step', async ({
   await signIn.click();
   await expect(page.getByText('Finish signing in')).toBeVisible();
   night.model.signIn.resolve();
-  await expect(page.getByRole('heading')).toHaveText('Hi, I’m Main.');
+  await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
 });
 
 test('find and switch models in Settings', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
   const ollama = page.getByRole('radiogroup', { name: 'Ollama' });
@@ -96,4 +96,34 @@ test('find and switch models in Settings', async ({ night, open }) => {
   await address.press('Enter');
   await expect(address).toBeHidden();
   expect(night.daemon.api.state().model?.label).toBe('Big model');
+});
+
+test('switching to a cloud model shows at once, without a flash', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  await night.api.signInToChatGpt();
+  night.model.signIn.resolve();
+  await night.daemon.idle();
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: /^ChatGPT/ }).click();
+  const sol = page.getByRole('radio', { name: /^GPT-6.2 Sol/ });
+  await sol.waitFor();
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      if (document.body.textContent.includes('Loading')) seen.push('Loading');
+    }).observe(document.body, { subtree: true, childList: true });
+  });
+  await sol.click();
+  await expect(sol).toBeChecked();
+  await night.daemon.idle();
+  expect(night.api.state().model?.provider).toBe('chatgpt');
+  expect(
+    await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
+  ).toEqual([]);
 });

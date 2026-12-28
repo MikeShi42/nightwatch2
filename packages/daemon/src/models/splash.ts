@@ -21,7 +21,7 @@ const folders = (path: string) =>
         .map(entry => entry.name)
     : [];
 
-/** Follows links, because splash links into the Hugging Face cache. */
+/** Follows links, because Splash links into the Hugging Face cache. */
 function sizeOf(path: string): number {
   const found = statSync(path, { throwIfNoEntry: false });
   if (!found) return 0;
@@ -32,7 +32,7 @@ function sizeOf(path: string): number {
   );
 }
 
-/** Models installed in splash. It has no app to keep open, so we start it. */
+/** Models installed in Splash. It has no app to keep open, so we start it. */
 export class Splash implements Place {
   #data: string;
   #program: string | undefined;
@@ -68,7 +68,7 @@ export class Splash implements Place {
       models.length
         ? {
             provider: 'splash' as const,
-            name: 'splash',
+            name: 'Splash',
             note: this.#running ? 'Running' : 'Not running, starts when needed',
             cloud: false,
             signedIn: true,
@@ -90,7 +90,7 @@ export class Splash implements Place {
     const label = this.#label(id);
     const program = this.#program;
     if (!program || !this.#installed().includes(id))
-      throw new Error(`${label} is no longer in splash.`);
+      throw new Error(`${label} is no longer in Splash.`);
     if (this.#running?.id !== id) {
       await this.close();
       this.#running = {
@@ -116,7 +116,7 @@ export class Splash implements Place {
     }
     const { server } = this.#running;
     const { url, key } = await server.address();
-    const { data } = await ask('splash', `${url}/v1/models`, ServedSchema, {
+    const { data } = await ask('Splash', `${url}/v1/models`, ServedSchema, {
       headers: { Authorization: `Bearer ${key}` },
     });
     return {
@@ -124,7 +124,7 @@ export class Splash implements Place {
       label,
       provider: localProvider({
         place: 'splash',
-        name: 'splash',
+        name: 'Splash',
         id,
         label,
         contextWindow: data[0]?.max_model_len ?? 32_768,

@@ -160,7 +160,7 @@ export class ScriptedModel implements ModelSource {
           models: [
             {
               id: provider === 'chatgpt' ? 'best' : 'gemini-flash-latest',
-              label: provider === 'chatgpt' ? 'Best available' : 'Gemini Flash',
+              label: provider === 'chatgpt' ? 'GPT-6.2 Sol' : 'Gemini Flash',
               note: '',
               size: null,
               ready: 'yes' as const,

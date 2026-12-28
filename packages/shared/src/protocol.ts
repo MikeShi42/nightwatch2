@@ -4,14 +4,7 @@ import type { MadeKind, PageView } from './made.ts';
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
 export type SetupStage =
-  | 'model'
-  | 'job'
-  | 'connect'
-  | 'agent'
-  | 'running'
-  /** The first run is over and its results are on screen. */
-  | 'check'
-  | 'done';
+  'model' | 'job' | 'connect' | 'agent' | 'running' | 'done';
 
 export interface AgentSummary {
   id: string;
@@ -57,6 +50,8 @@ export interface HeldItem {
   subject?: string;
   /** The email it is about, to show as its sender made it. */
   email?: string;
+  /** The email it answers. */
+  answers?: string;
   editable: boolean;
   status: 'pending' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -103,8 +98,14 @@ export interface HeldAction {
   pageId?: string;
   /** A second thing the user can do with it. */
   other?: string;
+  /** What the agent does when `other` is pressed. */
+  does?: string;
+  /** The emails it is about. The user can read and archive them right there. */
+  emails?: { id: string; from: string; subject: string }[];
   /** What the user picked. */
   answer?: string;
+  /** What the agent said once it had acted on the answer. */
+  result?: string;
   event?: {
     title: string;
     from: string;
@@ -234,6 +235,10 @@ export interface AppState {
     job: { id: string; text: string } | null;
     /** The agent setup made for it. */
     agentId: string | null;
+    /** The answer to the job's question. */
+    details: string;
+    /** Whether the user ran it right away or left it for tonight. */
+    choice: 'run' | 'wait' | null;
     /** `said` is the agent's own last words. */
     firstRun: { emails: number; error: string | null; said: string } | null;
   };
@@ -385,9 +390,16 @@ export interface Api {
   removeServer(input: { id: string }): void;
   /** For each connection, the agents that have it switched on. */
   whoUses(): Record<string, string[]>;
-  /** `details` answers the job's question. */
-  createFirstAgent(input: { details: string }): void;
-  finishSetup(input: { outcome: 'nightly' | 'wait' }): void;
+  /**
+   * `details` answers the job's question. `also` lists connections the agent
+   * can use beyond those the job asks for.
+   */
+  createFirstAgent(input: {
+    details: string;
+    also?: string[] | undefined;
+  }): void;
+  /** Leaves the first run for tonight. */
+  finishSetup(): void;
   resetSetup(): void;
   conversation(input: { agentId: string }): Conversation;
   send(input: { agentId: string; text: string }): void;
@@ -435,6 +447,8 @@ export interface Api {
     answer: string;
     button?: string | undefined;
   }): void;
+  /** Archives the emails an item is about, which settles it. */
+  archive(input: { heldId: string }): void;
   /** The user is at the app. Without this, the list goes quiet. */
   seen(): void;
   /** The user has an agent's chat open. */

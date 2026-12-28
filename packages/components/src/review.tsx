@@ -1,5 +1,6 @@
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
+import { EmailRows } from './emails.tsx';
 import { Changes, EventMove, FiledBody } from './filed.tsx';
 import { AgentIcon, Chevron } from './icons.tsx';
 import { Button, Buttons } from './ui.tsx';
@@ -12,12 +13,20 @@ export interface Decision {
 export interface ReviewItemProps {
   held: HeldAction;
   icon: string;
+  /** The agent's name. */
+  agent?: string | undefined;
   open: boolean;
   onToggle: () => void;
   onApprove: (decision: Decision) => void;
   onDecline: (answer?: string) => void;
   /** The user's answer to something an agent told or asked them. */
   onAnswer: (answer: string, button?: string) => void;
+  /** Archives the emails it is about. */
+  onArchive?: (() => void) | undefined;
+  /** Goes to the agent's chat, when this isn't it. */
+  onOpenAgent?: (() => void) | undefined;
+  /** Draws what an agent wrote. */
+  drawText?: ((text: string) => ReactNode) | undefined;
   /** Draws an email as its sender made it. */
   drawEmail?: (id: string, text: string) => ReactNode;
   drawPage?: ((pageId: string) => ReactNode) | undefined;
@@ -31,7 +40,9 @@ export interface ReviewItemProps {
 
 /** What the row says on the right, once it has been answered. */
 export function resultText(held: HeldAction): string {
-  if (held.answer && held.status !== 'pending') return held.answer;
+  const filed = held.action === 'filed';
+  if (held.answer && ['done', 'declined'].includes(held.status))
+    return held.answer;
   const done = held.items.filter(item => item.status === 'done').length;
   const failed = held.items.filter(item => item.status === 'failed').length;
   switch (held.status) {
@@ -40,9 +51,11 @@ export function resultText(held: HeldAction): string {
     case 'executing':
       return 'Working on it';
     case 'declined':
-      return 'Not now';
+      return ['update', 'page'].includes(held.component)
+        ? 'Dismissed'
+        : 'Not now';
     case 'uncertain':
-      return 'Interrupted, check Sent';
+      return filed ? 'Interrupted' : 'Interrupted, check Sent';
     case 'failed':
       return done ? `${done} done, ${failed} didn’t work` : 'Didn’t work';
     case 'expired':
@@ -53,6 +66,9 @@ export function resultText(held: HeldAction): string {
   }
 }
 
+/** A reason longer than this gets its own line once the item is open. */
+const LONG_REASON = 44;
+
 /**
  * One thing that needs the user. The app draws the title, the reason and the
  * buttons, so an agent can't fake them. The middle is one of the components.
@@ -60,12 +76,14 @@ export function resultText(held: HeldAction): string {
 export function ReviewItem(props: ReviewItemProps) {
   const { held, icon, open, onToggle, onApprove, onDecline, onNext, onAnswer } =
     props;
-  const { problem, busy, drawEmail } = props;
+  const { problem, busy, drawEmail, agent, onOpenAgent, drawText } = props;
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const waiting = held.status === 'pending';
   const shown = open && (waiting || held.status === 'failed');
+  const long = held.status === 'pending' && held.reason.length > LONG_REASON;
+  const why = shown && long && <p className="nw-why">{held.reason}</p>;
   const chosen = held.items.filter(item => !left.has(item.key));
   const [only] = held.items;
   const single = held.component !== 'batch' && held.items.length < 2 && only;
@@ -98,13 +116,19 @@ export function ReviewItem(props: ReviewItemProps) {
       >
         <AgentIcon icon={icon} />
         <span className="nw-item-title">{held.title}</span>
-        <span className="nw-item-result">{resultText(held)}</span>
+        {!(shown && long) && (
+          <span className="nw-item-result">{resultText(held)}</span>
+        )}
       </button>
       {shown && held.action === 'filed' && (
         <div className="nw-item-body">
+          {why}
           <FiledBody
             held={held}
             busy={busy}
+            agent={agent}
+            drawEmail={drawEmail}
+            onArchive={props.onArchive}
             onAnswer={onAnswer}
             drawPage={props.drawPage}
             onOpenPage={props.onOpenPage}
@@ -128,6 +152,7 @@ export function ReviewItem(props: ReviewItemProps) {
               onApprove({ include: chosen.map(item => item.key), edits });
           }}
         >
+          {why}
           {held.event && only ? (
             <>
               <EventMove event={held.event} />
@@ -139,6 +164,7 @@ export function ReviewItem(props: ReviewItemProps) {
               toPerson={held.connection === 'gmail'}
               text={edits[only.key] ?? only.body}
               editing={editing === only.key}
+              drawEmail={drawEmail}
               onChange={text => {
                 edit(only.key, text);
               }}
@@ -179,6 +205,11 @@ export function ReviewItem(props: ReviewItemProps) {
                   {editing ? 'Done' : 'Edit'}
                 </Button>
               )}
+              {single && only.answers && (
+                <Button disabled={busy} onClick={props.onArchive}>
+                  Archive
+                </Button>
+              )}
               {held.items.length > 1 && (
                 <Button
                   onClick={() => {
@@ -215,6 +246,24 @@ export function ReviewItem(props: ReviewItemProps) {
           )}
         </form>
       )}
+      {held.action === 'filed' &&
+        (held.status === 'executing' || held.result) && (
+          <div className="nw-item-body nw-outcome" role="status">
+            {held.status === 'executing' ? (
+              <p>
+                {agent ?? 'The agent'} is on it. What it finds will show up
+                here.
+              </p>
+            ) : (
+              (drawText?.(held.result ?? '') ?? <p>{held.result}</p>)
+            )}
+            {onOpenAgent && (
+              <button type="button" className="nw-link" onClick={onOpenAgent}>
+                Open {agent}
+              </button>
+            )}
+          </div>
+        )}
       {held.next && (
         <NextTime
           next={held.next}
@@ -310,23 +359,34 @@ export function Message(props: {
   onChange: (text: string) => void;
   /** Whether it goes to someone, or changes something in Nightwatch. */
   toPerson: boolean;
+  drawEmail?: ReviewItemProps['drawEmail'];
 }) {
   const { item, text, editing, toPerson } = props;
   return (
-    <div className="nw-well nw-message">
-      <div className="nw-muted">
-        {toPerson ? `To ${item.label}` : item.detail}
-      </div>
-      {editing ? (
-        <Editor {...props} />
-      ) : item.before === undefined ? (
-        <div className="nw-text">{text}</div>
-      ) : (
-        <div className="nw-text nw-changes">
-          <Changes before={item.before} after={text} />
-        </div>
+    <>
+      {item.answers && (
+        <EmailRows
+          emails={[
+            { id: item.answers, from: item.label, subject: item.detail },
+          ]}
+          drawEmail={props.drawEmail}
+        />
       )}
-    </div>
+      <div className="nw-well nw-message">
+        <div className="nw-muted">
+          {toPerson ? `To ${item.label}` : item.detail}
+        </div>
+        {editing ? (
+          <Editor {...props} />
+        ) : item.before === undefined ? (
+          <div className="nw-text">{text}</div>
+        ) : (
+          <div className="nw-text nw-changes">
+            <Changes before={item.before} after={text} />
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -402,6 +462,18 @@ export function Batch(props: {
                   drawEmail(item.email, text)
                 ) : (
                   <div className="nw-text">{text}</div>
+                )}
+                {item.answers && (
+                  <EmailRows
+                    emails={[
+                      {
+                        id: item.answers,
+                        from: item.label,
+                        subject: item.detail,
+                      },
+                    ]}
+                    drawEmail={drawEmail}
+                  />
                 )}
                 {item.editable && held.status === 'pending' && (
                   <button

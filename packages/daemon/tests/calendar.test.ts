@@ -5,7 +5,7 @@ async function ready() {
   const h = await startHarness();
   await h.setUpInbox();
   await h.connectCalendar();
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   await h.daemon.idle();
   // New connections start off for agents that already exist.
   await h.api.switchConnection({

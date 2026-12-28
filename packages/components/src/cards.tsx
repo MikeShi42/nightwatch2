@@ -5,16 +5,18 @@ import {
   type Change,
   type RunProgress,
 } from '@nightwatch/shared';
-import { useState } from 'react';
-import { Button, Card, Fact, Well } from './ui.tsx';
+import { useState, type ReactNode } from 'react';
+import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 /** Work in progress, with what it costs as it goes. */
 export function ProgressCard(props: {
   icon: string;
   run: RunProgress;
   onStop: () => void;
+  /** Goes to the agent's chat, when this isn't it. */
+  onOpen?: (() => void) | undefined;
 }) {
-  const { icon, run, onStop } = props;
+  const { icon, run, onStop, onOpen } = props;
   const total = run.total ?? 0;
   return (
     <Card
@@ -25,7 +27,16 @@ export function ProgressCard(props: {
           {formatTokens(run.tokens)} tokens so far
         </span>
       }
-      aside={<Button onClick={onStop}>Stop</Button>}
+      aside={
+        <Buttons>
+          {onOpen && (
+            <Button kind="quiet" onClick={onOpen}>
+              Open
+            </Button>
+          )}
+          <Button onClick={onStop}>Stop</Button>
+        </Buttons>
+      }
     >
       <div className="nw-progress" aria-hidden="true">
         <div style={{ width: `${total ? (run.done / total) * 100 : 0}%` }} />
@@ -44,8 +55,10 @@ export function AgentCard(props: {
   icon: string;
   agent: AgentDetail;
   onSave: (instructions: string) => void;
+  /** Goes to its chat, when this isn't it. */
+  onOpen?: (() => void) | undefined;
 }) {
-  const { icon, agent, onSave } = props;
+  const { icon, agent, onSave, onOpen } = props;
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <Card
@@ -82,13 +95,16 @@ export function AgentCard(props: {
       </Well>
       <div className="nw-buttons">
         {draft === null ? (
-          <Button
-            onClick={() => {
-              setDraft(agent.instructions);
-            }}
-          >
-            Edit
-          </Button>
+          <>
+            {onOpen && <Button onClick={onOpen}>Open {agent.name}</Button>}
+            <Button
+              onClick={() => {
+                setDraft(agent.instructions);
+              }}
+            >
+              Edit
+            </Button>
+          </>
         ) : (
           <>
             <Button
@@ -133,6 +149,8 @@ export function ConnectCard(props: {
   problem: string | null;
   onConnect: (id: string, address: string) => void;
   onCancel: () => void;
+  /** What comes after the accounts, such as the way on. */
+  children?: ReactNode;
 }) {
   const { title, note, connections, connecting, problem } = props;
   const { onConnect, onCancel } = props;
@@ -142,76 +160,79 @@ export function ConnectCard(props: {
   const known = connections.find(({ address }) => address)?.address ?? '';
   return (
     <Card icon="star" title={title} note={note}>
-      <Well>
-        {connections.map(({ id, name, note: about, address }, index) => (
-          <div key={id} role="group" aria-label={name}>
-            <div className="nw-connection">
-              <span className="nw-grow">
-                <span className="nw-line nw-medium">{name}</span>
-                <span className="nw-line nw-muted">{address ?? about}</span>
-              </span>
-              {address ? (
-                <span className="nw-good">Connected</span>
-              ) : (
-                asking !== id && (
-                  <Button
-                    kind={index ? 'plain' : 'main'}
+      {connections.length > 0 && (
+        <Well>
+          {connections.map(({ id, name, note: about, address }, index) => (
+            <div key={id} role="group" aria-label={name}>
+              <div className="nw-connection">
+                <span className="nw-grow">
+                  <span className="nw-line nw-medium">{name}</span>
+                  <span className="nw-line nw-muted">{address ?? about}</span>
+                </span>
+                {address ? (
+                  <span className="nw-good">Connected</span>
+                ) : (
+                  asking !== id && (
+                    <Button
+                      kind={index ? 'plain' : 'main'}
+                      disabled={connecting !== null}
+                      onClick={() => {
+                        setTyped(known);
+                        setAsking(id);
+                      }}
+                    >
+                      Connect
+                    </Button>
+                  )
+                )}
+              </div>
+              {!address && asking === id && (
+                <form
+                  className="nw-address"
+                  onSubmit={event => {
+                    event.preventDefault();
+                    if (typed.trim()) onConnect(id, typed.trim());
+                  }}
+                >
+                  <input
+                    type="email"
+                    aria-label="Your Gmail address"
+                    placeholder="Your Gmail address"
+                    autoFocus
+                    value={typed}
                     disabled={connecting !== null}
+                    onChange={event => {
+                      setTyped(event.target.value);
+                    }}
+                  />
+                  <Button
+                    kind="main"
+                    type="submit"
+                    disabled={connecting !== null}
+                  >
+                    {connecting === id ? 'Waiting for Google' : 'Sign in'}
+                  </Button>
+                  <Button
+                    kind="quiet"
                     onClick={() => {
-                      setTyped(known);
-                      setAsking(id);
+                      setAsking(null);
+                      if (connecting === id) onCancel();
                     }}
                   >
-                    Connect
+                    Cancel
                   </Button>
-                )
+                </form>
               )}
             </div>
-            {!address && asking === id && (
-              <form
-                className="nw-address"
-                onSubmit={event => {
-                  event.preventDefault();
-                  if (typed.trim()) onConnect(id, typed.trim());
-                }}
-              >
-                <input
-                  type="email"
-                  aria-label="Your Gmail address"
-                  placeholder="Your Gmail address"
-                  autoFocus
-                  value={typed}
-                  disabled={connecting !== null}
-                  onChange={event => {
-                    setTyped(event.target.value);
-                  }}
-                />
-                <Button
-                  kind="main"
-                  type="submit"
-                  disabled={connecting !== null}
-                >
-                  {connecting === id ? 'Waiting for Google' : 'Continue'}
-                </Button>
-                <Button
-                  kind="quiet"
-                  onClick={() => {
-                    setAsking(null);
-                    if (connecting === id) onCancel();
-                  }}
-                >
-                  Cancel
-                </Button>
-              </form>
-            )}
-          </div>
-        ))}
-      </Well>
+          ))}
+        </Well>
+      )}
       {problem && !connecting && (
         <p className="nw-problem" role="alert">
           {problem}
         </p>
       )}
+      {props.children}
     </Card>
   );
 }

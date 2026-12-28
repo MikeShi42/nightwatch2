@@ -23,6 +23,7 @@ export interface HoldItem {
   before?: string;
   subject?: string;
   email?: string;
+  answers?: string;
   editable: boolean;
   args: Record<string, unknown>;
   /** Whose addresses it involves, for "don't ask again". */
@@ -85,7 +86,13 @@ export class Approvals {
     this.#tell = options.tell;
     // It stopped part way, so nobody knows whether it happened.
     for (const held of this.#store.heldWithStatus('executing'))
-      this.#store.saveHeld({ ...held, status: 'uncertain' });
+      this.#store.saveHeld({
+        ...held,
+        status: 'uncertain',
+        ...(held.action === 'filed'
+          ? { result: 'Nightwatch stopped while this was going on.' }
+          : {}),
+      });
     if (this.#store.untold().length) this.tellSoon();
   }
 
@@ -145,7 +152,10 @@ export class Approvals {
       this.#store
         .heldWithStatus('pending')
         .filter(held => held.agentId === agentId)
-        .flatMap(held => held.items.map(item => item.key)),
+        .flatMap(held => [
+          ...held.items.map(item => item.key),
+          ...(held.emails ?? []).map(({ id }) => id),
+        ]),
     );
 
   #pending(id: string) {
@@ -201,6 +211,38 @@ export class Approvals {
     if (held.status === 'done' && !Object.keys(edits).length)
       this.#askAboutNext(held, chosen);
     this.#save(held);
+    this.tellSoon();
+  }
+
+  /**
+   * The user's own press, about emails they can see on the item. It settles the
+   * item, so a reply that was waiting is not sent.
+   */
+  async archive(id: string) {
+    const held = this.#pending(id);
+    const emails = [
+      ...(held.emails ?? []).map(email => email.id),
+      ...held.items.flatMap(({ answers }) => answers ?? []),
+    ];
+    const carry = this.#carry['gmail.archive'];
+    if (!emails.length || !carry)
+      throw new Error('There is no email to archive here.');
+    // Nobody can press it twice while it happens.
+    this.#save({ ...held, status: 'executing' });
+    try {
+      for (const email of emails) await carry({ id: email }, '');
+    } catch (error) {
+      this.#save({ ...held, status: 'pending' });
+      throw error;
+    }
+    this.#save({
+      ...held,
+      items: held.items.map(item => ({ ...item, status: 'skipped' })),
+      status: 'done',
+      answer: 'Archived',
+      decidedAt: this.#clock.now(),
+      told: held.action === 'filed',
+    });
     this.tellSoon();
   }
 
@@ -282,14 +324,18 @@ export class Approvals {
   }
 
   decline(id: string, answer?: string) {
-    const held = this.#pending(id);
+    const failed = this.#store.held(id);
+    const held =
+      failed?.status === 'failed' && failed.action === 'filed'
+        ? failed
+        : this.#pending(id);
     if (answer !== undefined) {
       if (answer !== held.other || held.action === 'filed')
         throw new Error('That isn’t one of the buttons.');
       held.answer = answer;
     }
     // Nothing hangs on these, so the agent isn't woken for a no.
-    if (held.component === 'update' || held.component === 'suggestion')
+    if (['update', 'page', 'suggestion'].includes(held.component))
       held.told = true;
     if (held.component === 'suggestion')
       this.#store.set('ideas:no', [
@@ -405,8 +451,8 @@ function outcome(held: HeldRecord): string {
   const what = `"${held.title}"`;
   if (held.status === 'declined' && held.answer)
     return `The user answered "${held.answer}" to ${what}. Find something that fits better, and offer that.`;
-  if (held.action === 'filed' && held.status === 'done')
-    return `The user answered ${what}: ${held.answer ?? ''}.${held.pressed ? ` They pressed "${held.pressed}".` : ''} Do that now. Anything that needs their yes still waits for it.`;
+  if (held.answer === 'Archived')
+    return `The user archived the email instead of ${what}. Nothing was sent.`;
   if (held.status === 'declined')
     return `The user said "not now" to ${what}. Leave it unless they bring it up.`;
   if (held.status === 'uncertain')

@@ -11,8 +11,6 @@ export interface HeldRecord extends HeldAction {
   results?: Record<string, string>;
   /** Whether the agent has heard what the user decided. */
   told: boolean;
-  /** Which button the user pressed, when there were two. */
-  pressed?: string;
 }
 
 export interface RunRecord {

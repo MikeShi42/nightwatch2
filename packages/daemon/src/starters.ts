@@ -128,9 +128,23 @@ const emailSteps = `Go through the new email now.
 2. Read what could need the user. Skip reading obvious newsletters and receipts.
 3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
 4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several. Never agree to a time, a price or a plan the user hasn’t: ask them with ask_user instead.
-5. Call archive_email once with every email that needs nothing.
-6. Finish with one or two sentences: how many you went through, and what the user should read themselves.
+5. For an email the user has to know about or act on themselves, call tell_user with its id in emails, and an offer if you can do the next step. Say in the reason what they should do. Never link to a sign-in or payment page from an email, because it may be fake: name the site instead.
+6. Call archive_email once with every email that needs nothing.
+7. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
+
+/**
+ * Steps from before items carried emails and offers, brought up to date. What
+ * the user changed stays as it is.
+ */
+export const currentSteps = (steps: string) =>
+  steps ===
+  emailSteps
+    .replace(/^5\..*\n/m, '')
+    .replace(/^6\. /m, '5. ')
+    .replace(/^7\. /m, '6. ')
+    ? emailSteps
+    : steps;
 
 /** What every job that uses the web is told. */
 const webSteps = `Search first, then open the pages that look right. Say where each fact comes from, with its address. If a page doesn’t open, try another. Never guess a price, a date or a name.`;

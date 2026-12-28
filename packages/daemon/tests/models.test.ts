@@ -414,7 +414,7 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
   expect(kept.size).toBe(0);
 });
 
-test('“Best available” is the newest ChatGPT model, not the costliest', async () => {
+test('ChatGPT starts on the newest Sol, never on Astra', async () => {
   const { kept, secrets } = memorySecrets();
   kept.set(
     'openai-codex',
@@ -426,8 +426,10 @@ test('“Best available” is the newest ChatGPT model, not the costliest', asyn
       accountId: 'x',
     }),
   );
-  const { label } = await new CloudModels({ secrets })
-    .place('chatgpt')
-    .open('best');
-  expect(label).toBe('ChatGPT, GPT-6.2 Sol');
+  const place = new CloudModels({ secrets }).place('chatgpt');
+  expect((await place.open('best')).label).toBe('ChatGPT, GPT-6.2 Sol');
+  const models = (await place.list())?.models ?? [];
+  expect(models[0]).toMatchObject({ id: 'best', label: 'GPT-6.2 Sol' });
+  // The same model isn't there twice.
+  expect(models.filter(({ label }) => label === 'GPT-6.2 Sol')).toHaveLength(1);
 });

@@ -13,7 +13,7 @@ const archive = (...ids: string[]) => ({
 async function ready() {
   const h = await startHarness();
   await h.setUpInbox();
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   await h.daemon.idle();
   return h;
 }

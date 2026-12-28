@@ -184,7 +184,7 @@ function Main({ state }: { state: AppState }) {
                   ? 'Connections'
                   : 'Main')}
           </span>
-          {agentId && state.setup.stage === 'done' && (
+          {agentId && (agentId !== 'main' || state.setup.stage === 'done') && (
             <div className="tabs" role="tablist">
               {(['chat', 'instructions', 'permissions', 'memory'] as const).map(
                 name => (

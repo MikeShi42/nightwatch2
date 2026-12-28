@@ -3,7 +3,7 @@ import { expect, test } from './app.ts';
 
 async function ready(night: Harness) {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
 }
 
 test('make an agent, try it, give it times, and remove it', async ({
@@ -61,7 +61,10 @@ test('memory can be read, edited, and corrected by chat', async ({
 }) => {
   await ready(night);
   const page = await open();
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   night.model.script(
     'Inbox',
     [{ call: 'save_memory', args: { note: 'Signs as M with family' } }],
@@ -97,6 +100,9 @@ test('Main hands work to another agent and reports back', async ({
   await page.getByRole('textbox', { name: 'Message' }).fill('Who wrote?');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Priya wrote.')).toBeVisible();
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await expect(page.getByText('Main sent a message')).toBeVisible();
 });

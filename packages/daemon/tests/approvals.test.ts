@@ -139,7 +139,8 @@ test('a second run adds to the same item instead of piling up', async () => {
 test('items leave on their own when they expire', async () => {
   await using h = await startHarness();
   await runInbox(h, [reply], 'Done.');
-  h.clock.advance(8 * 24 * 60 * 60_000);
+  h.clock.sleepUntil(h.clock.now() + 8 * 24 * 60 * 60_000);
+  h.clock.advance(60_000);
   expect(await h.pending()).toEqual([]);
 });
 

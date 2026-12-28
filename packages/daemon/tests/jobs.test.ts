@@ -22,7 +22,7 @@ test.for(jobs)('“$title” makes an agent that runs', async job => {
   await h.api.runAgent({ agentId: agent.id });
   await h.daemon.idle();
   expect(h.api.state().setup).toMatchObject({
-    stage: 'check',
+    stage: 'done',
     firstRun: { error: null, said: 'Nothing new.' },
   });
 });

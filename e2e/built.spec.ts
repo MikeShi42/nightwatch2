@@ -11,7 +11,7 @@ type Calls = Exclude<Reply, string>;
 
 async function ready(night: Harness) {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
 }
 
 const report = (code: string): Calls => [
@@ -97,7 +97,7 @@ test('a report on the list opens, changes on request, and can go back', async ({
     page.frameLocator('iframe').getByText('Groceries'),
   ).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/70-page-item.png` });
-  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   const card = page.getByRole('region', { name: 'You’re $96 ahead so far' });
   await expect(
     card.frameLocator('iframe').getByText('A pie chart'),
@@ -214,7 +214,10 @@ test('code on a page can’t reach the network or the app', async ({
   await night.api.send({ agentId: 'inbox', text: 'Show me.' });
   await night.daemon.idle();
   const page = await open();
-  await page.getByRole('button', { name: /^Inbox/ }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: /^Inbox/ })
+    .click();
   const frame = page.frameLocator('iframe');
   await expect(frame.getByText('finished')).toBeVisible();
   for (const name of [
@@ -249,7 +252,10 @@ for (const [how, leave] of Object.entries({
     await night.api.send({ agentId: 'inbox', text: 'Show me.' });
     await night.daemon.idle();
     const page = await open();
-    await page.getByRole('button', { name: /^Inbox/ }).click();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: /^Inbox/ })
+      .click();
     const button = page.frameLocator('iframe').getByText('Leave');
     await button.click();
     await expect(button).toBeHidden();
@@ -273,7 +279,10 @@ test('a part that breaks says so, and the agent hears why', async ({
   await night.api.send({ agentId: 'inbox', text: 'Show me.' });
   await night.daemon.idle();
   const page = await open();
-  await page.getByRole('button', { name: /^Inbox/ }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: /^Inbox/ })
+    .click();
   await expect(
     page.frameLocator('iframe').getByText('couldn’t be drawn'),
   ).toBeVisible();

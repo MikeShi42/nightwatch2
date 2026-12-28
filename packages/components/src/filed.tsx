@@ -1,5 +1,6 @@
 import type { HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
+import { EmailRows } from './emails.tsx';
 import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 interface FiledProps {
@@ -7,6 +8,10 @@ interface FiledProps {
   busy: boolean | undefined;
   onAnswer: (answer: string, button?: string) => void;
   onDecline: () => void;
+  onArchive?: (() => void) | undefined;
+  /** The agent's name, to say who does what. */
+  agent?: string | undefined;
+  drawEmail?: ((id: string, text: string) => ReactNode) | undefined;
   /** Draws a page the agent made. */
   drawPage?: ((pageId: string) => ReactNode) | undefined;
   onOpenPage?: ((pageId: string) => void) | undefined;
@@ -28,8 +33,10 @@ export function FiledBody(props: FiledProps) {
   }
 }
 
-function Update({ held, busy, onAnswer }: FiledProps) {
-  const { rows, link, other } = held;
+function Update(props: FiledProps) {
+  const { held, busy, onAnswer, onArchive, onDecline, drawEmail } = props;
+  const { rows, link, other, does, emails } = held;
+  const more = link ?? other;
   return (
     <>
       {rows && (
@@ -39,6 +46,7 @@ function Update({ held, busy, onAnswer }: FiledProps) {
           ))}
         </Well>
       )}
+      {emails && <EmailRows emails={emails} drawEmail={drawEmail} />}
       <Buttons>
         {link && (
           <a
@@ -67,21 +75,29 @@ function Update({ held, busy, onAnswer }: FiledProps) {
             {other}
           </Button>
         )}
-        <Button
-          kind={link || other ? 'quiet' : 'plain'}
-          disabled={busy}
-          data-approve={link || other ? undefined : true}
-          onClick={() => {
-            onAnswer('Got it');
-          }}
-        >
-          Got it
+        {emails && (
+          <Button
+            kind={more ? 'plain' : 'main'}
+            disabled={busy}
+            data-approve={more ? undefined : true}
+            onClick={onArchive}
+          >
+            {emails.length === 1 ? 'Archive' : `Archive ${emails.length}`}
+          </Button>
+        )}
+        <Button kind="quiet" disabled={busy} onClick={onDecline}>
+          Dismiss
         </Button>
         {link && (
           // The agent wrote the label, so the app says where it goes.
           <span className="nw-host">{new URL(link.url).host}</span>
         )}
       </Buttons>
+      {other && does && (
+        <p className="nw-does">
+          “{other}”: {props.agent ?? 'The agent'} will {does}
+        </p>
+      )}
     </>
   );
 }
@@ -91,6 +107,7 @@ function CustomPage({
   held,
   busy,
   onAnswer,
+  onDecline,
   drawPage,
   onOpenPage,
 }: FiledProps) {
@@ -110,14 +127,8 @@ function CustomPage({
         >
           Open
         </Button>
-        <Button
-          kind="quiet"
-          disabled={busy}
-          onClick={() => {
-            onAnswer('Got it');
-          }}
-        >
-          Got it
+        <Button kind="quiet" disabled={busy} onClick={onDecline}>
+          Dismiss
         </Button>
       </Buttons>
     </>

@@ -91,7 +91,7 @@ if (process.argv[5] !== 'main') {
   await h[Symbol.asyncDispose]();
   process.exit();
 }
-await h.api.finishSetup({ outcome: 'nightly' });
+await h.api.finishSetup();
 await h.api.send({ agentId: 'main', text: 'What is waiting for me?' });
 await h.daemon.idle();
 console.log(`Main answered after ${seconds()} s`);

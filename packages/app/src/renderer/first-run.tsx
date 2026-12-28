@@ -10,11 +10,14 @@ import {
   type Account,
   type AgentDetail,
   type AppState,
+  type HeldAction,
   type Job,
 } from '@nightwatch/shared';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { AgentText } from './agent-text.tsx';
 import { Accounts } from './accounts.tsx';
+import { MoreConnections } from './connections.tsx';
+import { OpenAgent } from './open-agent.ts';
 import { ReviewItems } from './review-list.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -31,58 +34,68 @@ const own: Job = {
   connectNote: 'Both are optional',
 };
 
-/** The first conversation. It's written here, so it's the same every time. */
-export function FirstRun({
+const Mine = ({ children }: { children: ReactNode }) => (
+  <div className="mine">{children}</div>
+);
+
+/**
+ * The first conversation. It's written here, so it's the same every time.
+ * Like any conversation it only grows: what was said stays, and only the
+ * buttons that were answered go.
+ */
+export function Setup({
   state,
-  onSomethingOff,
+  items,
 }: {
   state: AppState;
-  onSomethingOff: () => void;
+  /** What the first run found, while it's this conversation's to show. */
+  items: HeldAction[];
 }) {
-  const { stage, firstRun, job: picked, agentId } = state.setup;
-  const [details, setDetails] = useState('');
+  const {
+    stage,
+    firstRun,
+    job: picked,
+    agentId,
+    details,
+    choice,
+  } = state.setup;
   const { busy, problem, act } = useAction();
-  // Without another model, everything waits for this one.
-  const downloading =
-    state.download !== null && state.download.id === state.model?.id;
+  const openAgent = useContext(OpenAgent);
   const job = jobs.find(({ id }) => id === picked?.id) ?? own;
   const agent = state.agents.find(({ id }) => id === agentId);
   const name = agent?.name ?? 'Your agent';
-  const uses = (Object.keys(job.accounts) as Account[]).sort(
-    (x, y) =>
-      Number(job.accounts[y] === 'needed') -
-      Number(job.accounts[x] === 'needed'),
+  const run = state.runs.find(each => each.agentId === agentId);
+  const missing = missingFor(job, state);
+  // Without another model, everything waits for this one.
+  const downloading =
+    state.download !== null && state.download.id === state.model?.id;
+  const start = () => {
+    if (agentId) act(() => call('runAgent', { agentId }));
+  };
+  const wait = (label: string) => (
+    <Button
+      kind={missing ? 'quiet' : 'plain'}
+      disabled={busy}
+      onClick={() => {
+        act(() => call('finishSetup'));
+      }}
+    >
+      {label}
+    </Button>
   );
-  const needed = uses.find(id => job.accounts[id] === 'needed');
-  const missing = needed && !state[needed] ? needed : undefined;
-  const needs = needed === 'calendar' ? 'calendar' : 'Gmail';
-  const connect = uses.length > 0 && (
-    <Accounts
-      state={state}
-      only={uses}
-      title={job.connectTitle ?? 'Connect what it needs'}
-      {...(job.connectNote ? { note: job.connectNote } : {})}
-    />
-  );
-  const alert = problem && (
-    <p className="nw-problem" role="alert">
-      {problem}
-    </p>
-  );
-  if (stage === 'job')
-    return (
-      <>
-        <div className="welcome">
-          <h1>Hi, I’m Main.</h1>
-          <p>
-            I set up agents that work while you’re away, then bring you a short
-            list of what needs you. They ask before doing anything you can’t
-            undo.
-          </p>
-          <p>
-            <strong>What should we start with?</strong>
-          </p>
-        </div>
+  return (
+    <>
+      <div className="welcome">
+        <p className="hello">Hi, I’m Main.</p>
+        <p>
+          I set up agents that work while you’re away, then bring you a short
+          list of what needs you. They ask before doing anything you can’t undo.
+        </p>
+        <p>
+          <strong>What should we start with?</strong>
+        </p>
+      </div>
+      {stage === 'job' && (
         <div className="jobs">
           {jobs.map(({ id, title, note }) => (
             <button
@@ -98,15 +111,179 @@ export function FirstRun({
             </button>
           ))}
         </div>
-        {alert}
-      </>
-    );
-  if (stage === 'connect')
-    return (
-      <>
-        <div className="mine">{picked?.text}</div>
-        <p>{job.intro}</p>
-        {job.question && (
+      )}
+      {stage !== 'job' && picked && (
+        <>
+          <Mine>{picked.text}</Mine>
+          <p>{job.intro}</p>
+          <ConnectStep
+            key={picked.id}
+            job={job}
+            state={state}
+            active={stage === 'connect'}
+          />
+        </>
+      )}
+      {agentId && agent && (
+        <>
+          {details && <Mine>{details}</Mine>}
+          <p>
+            I made an agent called{' '}
+            <button
+              type="button"
+              className="agent-link"
+              onClick={() => {
+                openAgent(agentId);
+              }}
+            >
+              {name}
+            </button>
+            . Here’s what I told it to do.
+          </p>
+          <NewAgentCard
+            agentId={agentId}
+            onOpen={() => {
+              openAgent(agentId);
+            }}
+          />
+          {missing && !choice ? (
+            <>
+              <p>
+                It needs your {missing === 'gmail' ? 'Gmail' : 'calendar'}{' '}
+                before it can run. You can connect it above.
+              </p>
+              <Buttons>{wait('Later')}</Buttons>
+            </>
+          ) : (
+            <p>
+              Run it once and see how it does.{' '}
+              {job.id === 'inbox'
+                ? 'It will go through the email that came in since yesterday, and ask you before it archives or sends anything.'
+                : 'It asks you before it sends anything.'}
+              {downloading && ' It can start as soon as the model is here.'}
+            </p>
+          )}
+          {stage === 'agent' && !missing && !choice && (
+            <Buttons>
+              <Button
+                kind="main"
+                disabled={busy || downloading}
+                onClick={start}
+              >
+                Run it once
+              </Button>
+              {wait('Wait for tonight')}
+            </Buttons>
+          )}
+          {choice && (
+            <Mine>{choice === 'run' ? 'Run it once' : 'Wait for tonight'}</Mine>
+          )}
+          {stage === 'running' && run && (
+            <>
+              <p>
+                {name} is running. You can leave this, and I’ll tell you when
+                it’s done.
+              </p>
+              <ProgressCard
+                icon={agent.icon}
+                run={run}
+                onOpen={() => {
+                  openAgent(agentId);
+                }}
+                onStop={() => {
+                  act(() => call('stop', { agentId }));
+                }}
+              />
+            </>
+          )}
+          {firstRun && (
+            <>
+              <p>
+                {firstRun.error
+                  ? `${name} stopped before it finished. ${firstRun.error}`
+                  : `${
+                      firstRun.emails
+                        ? `${name} went through ${plural(firstRun.emails, 'email')}.`
+                        : `${name} is done.`
+                    } ${items.length ? 'Here’s what it has for you.' : ''}`}
+              </p>
+              {!items.length && firstRun.said && (
+                <AgentText text={firstRun.said} />
+              )}
+              {items.length > 0 && (
+                <ReviewItems
+                  sections={[{ title: null, items }]}
+                  state={state}
+                />
+              )}
+              {firstRun.error && stage === 'agent' ? (
+                <Buttons>
+                  <Button kind="main" disabled={busy} onClick={start}>
+                    Try again
+                  </Button>
+                  {wait('Wait for tonight')}
+                </Buttons>
+              ) : (
+                stage === 'done' && (
+                  <p>
+                    From now on {name} does this every night, while you’re not
+                    using your Mac, and I’ll have a short list for you in the
+                    morning. Leave your Mac plugged in with the lid open. If
+                    something’s off, tell me or {name}.
+                  </p>
+                )
+              )}
+            </>
+          )}
+        </>
+      )}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+const missingFor = ({ accounts }: Job, state: AppState) =>
+  (Object.keys(accounts) as Account[]).find(
+    id => accounts[id] === 'needed' && !state[id],
+  );
+
+/** What the agent can use, and the way on. It stays once it's answered. */
+function ConnectStep({
+  job,
+  state,
+  active,
+}: {
+  job: Job;
+  state: AppState;
+  active: boolean;
+}) {
+  const [details, setDetails] = useState('');
+  const [picks, setPicks] = useState<Record<string, boolean>>({});
+  const { busy, problem, act } = useAction();
+  const uses = (Object.keys(job.accounts) as Account[]).sort(
+    (x, y) =>
+      Number(job.accounts[y] === 'needed') -
+      Number(job.accounts[x] === 'needed'),
+  );
+  const there = [
+    ...(['gmail', 'calendar'] as const).filter(
+      id => state[id] && !uses.includes(id),
+    ),
+    ...state.servers.map(({ id }) => id),
+  ];
+  // Something connected right here is meant for this agent.
+  const [before] = useState(there);
+  const also = there.filter(id => picks[id] ?? !before.includes(id));
+  const missing = missingFor(job, state);
+  const waiting = busy || state.connecting !== null;
+  return (
+    <>
+      {job.question &&
+        (active ? (
           <label className="question">
             <strong>{job.question.ask}</strong>
             <textarea
@@ -118,179 +295,82 @@ export function FirstRun({
               }}
             />
           </label>
-        )}
-        {connect}
-        {needed && !missing && (
+        ) : (
           <p>
-            {needed === 'gmail' ? 'Gmail' : 'Your calendar'} is connected. I’ll
-            set up an agent, then you can run it once and see how it does.
+            <strong>{job.question.ask}</strong>
           </p>
-        )}
-        <Buttons>
-          <Button
-            kind={missing ? 'quiet' : 'main'}
-            disabled={
-              busy ||
-              state.connecting !== null ||
-              (job.question !== undefined && !details.trim())
-            }
-            onClick={() => {
-              act(() => call('createFirstAgent', { details }));
-            }}
-          >
-            {missing
-              ? needed === 'gmail'
-                ? 'Skip, set it up without email'
-                : 'Skip, set it up without a calendar'
-              : 'See the agent'}
-          </Button>
-          <Button
-            kind="quiet"
-            disabled={busy || state.connecting !== null}
-            onClick={() => {
-              act(() => call('pickAnother'));
-            }}
-          >
-            Pick something else
-          </Button>
-        </Buttons>
-        {alert}
-      </>
-    );
-
-  const run = state.runs.find(each => each.agentId === agentId);
-  const finish = (outcome: 'nightly' | 'wait') => {
-    act(() => call('finishSetup', { outcome }));
-  };
-  const held = state.held.filter(each => each.agentId === agentId);
-  if (!agentId) return null;
-  return (
-    <>
-      <p>
-        I made an agent called <strong>{name}</strong>. Here’s what I told it to
-        do.
-      </p>
-      <NewAgentCard agentId={agentId} />
-      {stage === 'agent' && missing && (
-        <>
-          <p>It needs your {needs} before it can run.</p>
-          {connect}
-          <Buttons>
-            <Button
-              kind="quiet"
-              onClick={() => {
-                finish('wait');
-              }}
-            >
-              Later
-            </Button>
-          </Buttons>
-        </>
-      )}
-      {stage === 'agent' && !missing && (
-        <>
-          <p>
-            Run it once and see how it does.{' '}
-            {job.id === 'inbox'
-              ? 'It will go through the email that came in since yesterday, and ask you before it archives or sends anything.'
-              : 'It asks you before it sends anything.'}
-            {downloading && ' It can start as soon as the model is here.'}
-          </p>
-          <Buttons>
-            <Button
-              kind="main"
-              disabled={busy || downloading}
-              onClick={() => {
-                act(() => call('runAgent', { agentId }));
-              }}
-            >
-              Run it once
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                finish('wait');
-              }}
-            >
-              Wait for tonight
-            </Button>
-          </Buttons>
-        </>
-      )}
-      {stage === 'running' && run && (
-        <>
-          <p>
-            {name} is running. You can leave this, and I’ll tell you when it’s
-            done.
-          </p>
-          <ProgressCard
-            icon={agent?.icon ?? 'star'}
-            run={run}
-            onStop={() => {
-              act(() => call('stop', { agentId }));
-            }}
-          />
-        </>
-      )}
-      {stage === 'check' && firstRun && (
-        <>
-          <p>
-            {firstRun.error
-              ? `${name} stopped before it finished. ${firstRun.error}`
-              : `${
-                  firstRun.emails
-                    ? `${name} went through ${plural(firstRun.emails, 'email')}.`
-                    : `${name} is done.`
-                } ${
-                  held.some(({ action }) => action !== 'filed')
-                    ? 'It needs a yes on these.'
-                    : held.length
-                      ? 'It has this for you.'
-                      : 'Nothing in there needs you.'
-                }`}
-          </p>
-          {!firstRun.error && !held.length && firstRun.said && (
-            <AgentText text={firstRun.said} />
-          )}
-          {held.length > 0 && (
-            <ReviewItems
-              sections={[{ title: null, items: held }]}
-              state={state}
-            />
-          )}
-          <Buttons>
-            {firstRun.error ? (
-              <Button
-                kind="main"
-                disabled={busy}
-                onClick={() => {
-                  act(() => call('runAgent', { agentId }));
+        ))}
+      {(active || uses.length > 0) && (
+        <Accounts
+          state={state}
+          only={uses}
+          title={
+            job.connectTitle ??
+            (uses.length ? 'Connect what it needs' : 'It can use the web')
+          }
+          {...(job.connectNote
+            ? { note: job.connectNote }
+            : uses.length
+              ? {}
+              : { note: 'Nothing else is needed' })}
+        >
+          {active && (
+            <>
+              <MoreConnections
+                state={state}
+                besides={uses}
+                picked={also}
+                onPick={(id, on) => {
+                  setPicks({ ...picks, [id]: on });
                 }}
-              >
-                Try again
-              </Button>
-            ) : null}
-            <Button
-              kind={firstRun.error ? 'plain' : 'main'}
-              disabled={busy}
-              onClick={() => {
-                finish('nightly');
-              }}
-            >
-              Run it every night
-            </Button>
-            <Button kind="quiet" onClick={onSomethingOff}>
-              Something’s off
-            </Button>
-          </Buttons>
-        </>
+              />
+              <Buttons>
+                <Button
+                  kind={missing ? 'quiet' : 'main'}
+                  disabled={
+                    waiting || (job.question !== undefined && !details.trim())
+                  }
+                  onClick={() => {
+                    act(() => call('createFirstAgent', { details, also }));
+                  }}
+                >
+                  {missing
+                    ? missing === 'gmail'
+                      ? 'Skip, set it up without email'
+                      : 'Skip, set it up without a calendar'
+                    : 'Continue'}
+                </Button>
+                <Button
+                  kind="quiet"
+                  disabled={waiting}
+                  onClick={() => {
+                    act(() => call('pickAnother'));
+                  }}
+                >
+                  Pick something else
+                </Button>
+              </Buttons>
+              {problem && (
+                <p className="nw-problem" role="alert">
+                  {problem}
+                </p>
+              )}
+            </>
+          )}
+        </Accounts>
       )}
-      {alert}
     </>
   );
 }
 
-export function NewAgentCard({ agentId }: { agentId: string }) {
+export function NewAgentCard({
+  agentId,
+  onOpen,
+}: {
+  agentId: string;
+  /** Goes to its chat, when this isn't it. */
+  onOpen?: () => void;
+}) {
   const { state } = useView();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
   useEffect(() => {
@@ -301,6 +381,7 @@ export function NewAgentCard({ agentId }: { agentId: string }) {
       <AgentCard
         icon={state?.agents.find(({ id }) => id === agentId)?.icon ?? ''}
         agent={agent}
+        onOpen={onOpen}
         onSave={text => {
           void call('setInstructions', { agentId, text });
         }}

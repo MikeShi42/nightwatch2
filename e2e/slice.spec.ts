@@ -55,7 +55,8 @@ test('from first open to a first approved action', async ({ night, open }) => {
     .getByRole('textbox', { name: 'Your Gmail address' })
     .fill('maya@fernhill.example');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'See the agent' }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('region', { name: 'Inbox' })).toContainText(
     'Overnight, before 6 am',
   );
@@ -77,13 +78,39 @@ test('from first open to a first approved action', async ({ night, open }) => {
     'Thursday at 2:00 works for me.',
   ]);
 
-  await page.getByRole('button', { name: 'Run it every night' }).click();
+  // It was going to run every night anyway, and nothing that was said is gone.
+  await expect(page.getByText('From now on Inbox does this')).toBeVisible();
   await expect(page.getByText('Archive 2 emails')).toBeVisible();
+  await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
+  await expect(page.locator('.mine')).toHaveText([
+    'Clear my inbox',
+    'Run it once',
+  ]);
+  await expect(page.getByText('I need to see your Gmail')).toBeVisible();
+
+  // The agent's own chat has the same things to answer.
+  await page.getByRole('button', { name: 'Open Inbox' }).first().click();
+  await expect(page.getByRole('button', { name: /^Archive 2/ })).toHaveCount(2);
+  await expect(page.getByRole('tab', { name: 'Permissions' })).toBeVisible();
+});
+
+test('the conversation from setup folds away once there is a list', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  await throughNight(night);
+  const page = await open();
+  await expect(page.getByText('Hi, I’m Main.')).toBeHidden();
+  await page.getByRole('button', { name: 'How we set this up' }).click();
+  await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
+  await expect(page.locator('.mine').last()).toHaveText('Wait for tonight');
 });
 
 test('look, edit and approve, with the keyboard', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'nightly' });
+  await night.api.finishSetup();
   await throughNight(night);
   const page = await open();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
@@ -145,7 +172,7 @@ test('a night asleep is explained, and can be made up', async ({
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   await night.daemon.idle();
   night.system.sleeps = [
     {
@@ -185,14 +212,17 @@ test('chat streams, renders Markdown, and shows the work behind it', async ({
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.script(
     'Inbox',
     [{ call: 'search_email', args: { words: 'Priya' } }],
     'Priya asked about **Thursday**.',
   );
   const page = await open();
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('What did Priya want?');
@@ -208,7 +238,7 @@ test('once Main is asked something else, open items move to their agent', async 
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.script('Inbox', ...work);
   night.model.script('Main', publish, 'Done.');
   night.system.idle = 3600;
@@ -229,7 +259,7 @@ test('once Main is asked something else, open items move to their agent', async 
 
 test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Reset setup' }).click();
@@ -242,7 +272,7 @@ test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
 
 test('a problem is shown until it goes away', async ({ night, open }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.unavailable = 'Ollama isn’t running. Open it, then try again.';
   await night.restart();
   const page = await open();

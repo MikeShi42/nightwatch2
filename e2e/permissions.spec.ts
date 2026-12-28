@@ -9,9 +9,12 @@ test('a permission changed on the page changes what the agent does', async ({
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   const page = await open();
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('tab', { name: 'Permissions' }).click();
   const gmail = page.getByRole('region', { name: 'Gmail' });
   await gmail.getByRole('button', { name: /^Non-reversible/ }).click();
@@ -47,7 +50,7 @@ test('after a yes, the user can say not to ask about that person', async ({
   open,
 }) => {
   await night.setUpInbox();
-  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.finishSetup();
   night.model.script(
     'Inbox',
     reply('Thursday works.'),
@@ -68,7 +71,10 @@ test('after a yes, the user can say not to ask about that person', async ({
   await night.api.runAgent({ agentId: 'inbox' });
   expect(await night.pending()).toEqual([]);
   expect(night.mail.sent).toHaveLength(2);
-  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Inbox' })
+    .click();
   await page.getByRole('tab', { name: 'Permissions' }).click();
   await expect(page.getByText('priya@fernhill.example')).toBeVisible();
   await page.getByRole('button', { name: /^Ask again/ }).click();

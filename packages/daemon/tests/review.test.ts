@@ -6,7 +6,7 @@ const DAY = 24 * 60 * 60_000;
 async function ready() {
   const h = await startHarness();
   await h.setUpInbox();
-  await h.api.finishSetup({ outcome: 'wait' });
+  await h.api.finishSetup();
   await h.daemon.idle();
   return h;
 }
@@ -81,7 +81,7 @@ test('what the user has dealt with doesn’t come back unchanged', async () => {
   await using h = await ready();
   const [item] = await run(h, 'Inbox', tell(), 'OK.');
   const turns = h.model.turns.length;
-  await h.api.answer({ heldId: item?.id ?? '', answer: 'Got it' });
+  await h.api.decline({ heldId: item?.id ?? '' });
   await settle(h);
   // Reading something is no news for the agent.
   expect(h.model.turns).toHaveLength(turns);
@@ -107,9 +107,106 @@ test('an answer reaches the agent that asked, once', async () => {
   await expect(
     h.api.answer({ heldId, answer: 'Bayline Plumbing' }),
   ).rejects.toThrow('already answered');
+  // Right away, not half a minute later, and as the user's own words.
+  await h.daemon.idle();
+  expect(seen(h)).toContain(
+    'Pick a water heater quote: Ortega and Sons. Ask for a better price.',
+  );
+  const turns = h.model.turns.length;
   await settle(h);
-  expect(seen(h)).toContain('Ortega and Sons');
-  expect(seen(h)).toContain('Ask for a better price');
+  expect(h.model.turns).toHaveLength(turns);
+});
+
+const status = {
+  title: 'WordPress restarted again',
+  reason: 'The health check failed at 3:12',
+  topic: 'wordpress',
+};
+const offer = {
+  label: 'Check that it’s up',
+  does: 'open the site and tell you what it shows.',
+};
+const only = (h: Harness, id = '') =>
+  h.api.state().held.find(held => held.id === id);
+
+test('an offer is carried out when pressed, and its answer is on the item', async () => {
+  await using h = await ready();
+  const [item] = await run(h, 'Inbox', tell({ ...status, offer }), 'OK.');
+  expect(item).toMatchObject({ other: offer.label, does: offer.does });
+  const heldId = item?.id ?? '';
+  const paused = h.model.pause();
+  h.model.script('Inbox', 'It’s up. The home page opened.');
+  await h.api.answer({ heldId, answer: offer.label });
+  await paused.reached;
+  expect(only(h, heldId)?.status).toBe('executing');
+  paused.open();
+  await h.daemon.idle();
+  expect(seen(h)).toContain('Check that it’s up (about “WordPress restarted');
+  expect(seen(h)).not.toContain('Nothing more to do');
+  expect(only(h, heldId)).toMatchObject({
+    status: 'done',
+    result: 'It’s up. The home page opened.',
+  });
+});
+
+test('an offer that was cut off says so, and can be pressed again', async () => {
+  await using h = await ready();
+  const [item] = await run(h, 'Inbox', tell({ ...status, offer }), 'OK.');
+  const heldId = item?.id ?? '';
+  const paused = h.model.pause();
+  await h.api.answer({ heldId, answer: offer.label });
+  await paused.reached;
+  const stopped = h.api.stop({ agentId: 'inbox' });
+  paused.open();
+  await stopped;
+  await h.daemon.idle();
+  expect(only(h, heldId)).toMatchObject({
+    status: 'failed',
+    result: 'Stopped.',
+  });
+  h.model.script('Inbox', 'It’s up.');
+  await h.api.answer({ heldId, answer: offer.label });
+  await h.daemon.idle();
+  expect(only(h, heldId)).toMatchObject({ status: 'done', result: 'It’s up.' });
+});
+
+test('nothing is told that the user can’t do anything about', async () => {
+  await using h = await ready();
+  const bare = tell({ ...status, facts: undefined });
+  expect(await run(h, 'Inbox', bare, 'OK.')).toEqual([]);
+  expect(seen(h)).toContain('the user could do nothing about it');
+});
+
+test('an email the user should know about can be archived right there', async () => {
+  await using h = await ready();
+  const about = tell({ ...status, facts: undefined, emails: ['3'] });
+  const [item] = await run(h, 'Inbox', about, 'OK.');
+  expect(item?.emails).toEqual([
+    { id: '3', from: 'ParcelLine', subject: 'Delivered: your package' },
+  ]);
+  const heldId = item?.id ?? '';
+  await h.api.archive({ heldId });
+  expect(h.mail.archived.map(({ id }) => id)).toEqual(['3']);
+  expect(only(h, heldId)).toMatchObject({ status: 'done', answer: 'Archived' });
+  await expect(h.api.archive({ heldId })).rejects.toThrow('already answered');
+});
+
+test('archiving instead of replying sends nothing', async () => {
+  await using h = await ready();
+  const reply = {
+    call: 'reply_email',
+    args: { replies: [{ id: '1', body: 'Thursday works.' }] },
+  };
+  const [item] = await run(h, 'Inbox', [reply], 'OK.');
+  const heldId = item?.id ?? '';
+  await h.api.archive({ heldId });
+  expect(h.mail.sent).toEqual([]);
+  expect(h.mail.archived.map(({ id }) => id)).toEqual(['1']);
+  await expect(
+    h.api.approve({ heldId, include: ['1'], edits: {} }),
+  ).rejects.toThrow('already answered');
+  await settle(h);
+  expect(seen(h)).toContain('Nothing was sent');
 });
 
 test('a problem leaves the list once it is fixed', async () => {
