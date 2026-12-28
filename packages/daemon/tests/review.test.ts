@@ -148,9 +148,12 @@ test('an agent can’t fill the list, or link to anything but https', async () =
 test('items leave on their own day', async () => {
   await using h = await ready();
   await run(h, 'Inbox', tell({ until: '2026-12-29' }), 'OK.');
-  h.clock.advanceTo('2026-12-29T23:00:00-08:00');
+  // Nothing happens in between, so the hours needn't be lived through.
+  h.clock.sleepUntil('2026-12-29T23:58:00-08:00');
+  h.clock.advance(60_000);
   expect(await h.pending()).toHaveLength(1);
-  h.clock.advanceTo('2026-12-30T00:02:00-08:00');
+  h.clock.sleepUntil('2026-12-30T00:01:00-08:00');
+  h.clock.advance(60_000);
   expect(await h.pending()).toEqual([]);
 });
 

@@ -114,7 +114,8 @@ test('ask on a read waits, then lets it look for a day', async () => {
   await approveAll(h);
   expect(await runInbox(h, [read], 'Read it.')).toEqual([]);
   expect(h.model.turns.at(-1)?.seen).toContain('Does Thursday');
-  h.clock.advance(25 * 60 * 60_000);
+  h.clock.sleepUntil(h.clock.now() + 25 * 60 * 60_000);
+  h.clock.advance(60_000);
   expect(await runInbox(h, [read], 'Asked again.')).toHaveLength(1);
 });
 

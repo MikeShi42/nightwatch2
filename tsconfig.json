@@ -16,5 +16,12 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["packages/*/src", "packages/components/library", "packages/*/tests", "e2e", "evals", "*.ts"]
+  "include": [
+    "packages/*/src",
+    "packages/components/library",
+    "packages/*/tests",
+    "e2e",
+    "evals",
+    "*.ts"
+  ]
 }
