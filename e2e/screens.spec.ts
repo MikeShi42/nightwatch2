@@ -77,7 +77,7 @@ test('morning', async ({ night, open }) => {
       args: {
         summary:
           'Inbox went through 3 emails overnight. Priya is the only one waiting on you.',
-        topics: ['reply:1', 'archive-email'],
+        needs_you: ['reply:1', 'archive-email'],
       },
     },
   ]);
@@ -249,4 +249,142 @@ test('accounts and email', async ({ night, open }) => {
   await shot('41-move');
   await page.getByRole('button', { name: 'Connections' }).click();
   await shot('42-connections');
+});
+
+test('the full list, and coming back', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.connectCalendar();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.switchConnection({
+    agentId: 'inbox',
+    connection: 'calendar',
+    on: true,
+  });
+  await night.api.seen();
+  night.calendar.block('School pickup', '2026-12-31T15:00', '2026-12-31T15:30');
+  const file = (call: string, title: string, reason: string, more = {}) => ({
+    call,
+    args: { title, reason, topic: title, ...more },
+  });
+  night.model.script(
+    'Inbox',
+    [
+      file('ask_user', 'Pick a water heater quote', 'Same unit, $640 apart', {
+        answers: [
+          {
+            name: 'Bayline Plumbing',
+            detail: 'Can come Wednesday',
+            value: '$2,890',
+          },
+          {
+            name: 'Ortega and Sons',
+            detail: 'Booked until January 14',
+            value: '$2,250',
+          },
+        ],
+        button: 'Accept by email',
+        other_button: 'Ask for a better price',
+      }),
+      {
+        call: 'move_event',
+        args: {
+          id: 'review',
+          start: '2026-12-31T16:00',
+          end: '2026-12-31T17:00',
+          reason: 'It overlaps school pickup',
+        },
+      },
+      file('ask_user', 'Anything to skip this week?', 'Dinners for 5 nights', {
+        answers: [
+          { name: 'No fish' },
+          { name: 'No pasta' },
+          { name: 'Nothing, go ahead' },
+        ],
+      }),
+      file(
+        'report_problem',
+        'Your bank signed Money out',
+        'Stops at the 26th',
+        {
+          fix: 'Sign in again',
+        },
+      ),
+      file(
+        'tell_user',
+        'Your bike dropped to $1,180',
+        'Under your $1,200 target',
+        {
+          facts: [
+            { name: 'Last week', value: '$1,450' },
+            { name: 'Left in your size', value: '2' },
+          ],
+          link: { label: 'Open the listing', url: 'https://bikes.example/1' },
+        },
+      ),
+      {
+        call: 'edit_instructions',
+        args: {
+          agent: 'inbox',
+          instructions:
+            'Keep the inbox down to what needs me. Draft replies, and put deadlines first.\nLeave newsletters unread.',
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.setAccess({
+    agentId: 'inbox',
+    connection: 'itself',
+    actions: ['edit'],
+    access: 'ask',
+  });
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  night.model.script(
+    'Main',
+    [
+      file(
+        'suggest',
+        'Want an agent to plan dinners?',
+        'You’ve asked me for a shopping list four Sundays in a row.',
+      ),
+      {
+        call: 'offer_next_steps',
+        args: { ideas: ['Open the brief', 'Draft the numbers email'] },
+      },
+    ],
+    'Northwind starts in 15 minutes. They’ll ask about price.',
+  );
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('button', { name: /^Your bank/ }).waitFor();
+  await shot('50-problem');
+  for (const [name, title] of [
+    ['51-choice', /^Pick a water/],
+    ['52-event', /^Move Design/],
+    ['53-question', /^Anything to skip/],
+    ['54-edit', /^Change Inbox/],
+    ['55-update', /^Your bike/],
+  ] as const) {
+    await page.getByRole('button', { name: title }).click();
+    await shot(name);
+  }
+  await night.api.send({ agentId: 'main', text: 'What’s next?' });
+  await page.getByRole('button', { name: 'Draft the numbers email' }).waitFor();
+  await shot('56-next-steps');
+  night.clock.sleepUntil('2027-01-02T10:00:00-08:00');
+  night.model.script('Main', [
+    {
+      call: 'publish_list',
+      args: {
+        summary: 'Inbox kept sorting your email.',
+        needs_you: ['pick a water heater quote'],
+      },
+    },
+  ]);
+  await night.api.seen();
+  await night.daemon.idle();
+  await page.getByText('Inbox kept sorting your email.').waitFor();
+  await shot('57-back');
 });

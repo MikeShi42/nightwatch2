@@ -18,6 +18,7 @@ export interface AgentSummary {
   icon: string;
   running: boolean;
   temporary: boolean;
+  paused: boolean;
 }
 
 export interface RunProgress {
@@ -48,6 +49,8 @@ export interface HeldItem {
   detail: string;
   /** Shown when opened. For a message, this is the exact text that will be sent. */
   body: string;
+  /** What `body` takes the place of. */
+  before?: string;
   subject?: string;
   /** The email it is about, to show as its sender made it. */
   email?: string;
@@ -56,18 +59,52 @@ export interface HeldItem {
   error?: string;
 }
 
-/** An action the user has to approve, holding exactly what will happen. */
+/**
+ * One thing on the user's list. Most hold an action and exactly what it will
+ * do. The rest, with the action "filed", tell or ask the user something.
+ */
 export interface HeldAction {
   id: string;
   agentId: string;
   connection: string;
   action: string;
-  component: 'message' | 'batch' | 'permission';
+  component:
+    | 'message'
+    | 'batch'
+    | 'permission'
+    | 'event'
+    | 'edit'
+    | 'update'
+    | 'question'
+    | 'choice'
+    | 'problem'
+    | 'suggestion';
+  /** Nothing happens until the user answers. */
+  needsYou: boolean;
   topic: string;
   title: string;
   reason: string;
   verb: { one: string; many: string; past: string };
   items: HeldItem[];
+  /** An update's facts. */
+  rows?: { name: string; value: string }[];
+  /** What a question or a choice lets the user pick. */
+  options?: {
+    name: string;
+    detail?: string | undefined;
+    value?: string | undefined;
+  }[];
+  link?: { label: string; url: string };
+  /** A second thing the user can do with it. */
+  other?: string;
+  /** What the user picked. */
+  answer?: string;
+  event?: {
+    title: string;
+    from: string;
+    to: string;
+    nearby: { title: string; start: string }[];
+  };
   status: HeldStatus;
   createdAt: number;
   expiresAt: number;
@@ -104,9 +141,22 @@ export interface Email {
 export interface ReviewList {
   id: string;
   summary: string;
-  /** Held action topics, in the order Main chose. */
+  /** Topics in the order Main chose, those that need the user first. */
   topics: string[];
+  /** Good to know, but Main found them worth putting first. */
+  raised: string[];
+  /** What was let go after this is listed under it. */
+  since: number;
   createdAt: number;
+}
+
+/** The user was away long enough for the list to go quiet. */
+export interface Back {
+  days: number;
+  /** Days the Mac was on for a while. */
+  awake: number;
+  /** Agents that stopped because nobody was reading them. */
+  paused: string[];
 }
 
 export interface MissedNight {
@@ -147,6 +197,9 @@ export interface AppState {
   runs: RunProgress[];
   held: HeldAction[];
   list: ReviewList | null;
+  back: Back | null;
+  /** Left the list without an answer: too old, or not worth the user's time. */
+  letGo: { id: string; agentId: string; title: string; reason: string }[];
   missed: MissedNight | null;
   lastNight: { tokens: number; ran: boolean } | null;
   problems: Problem[];
@@ -194,6 +247,8 @@ export interface Conversation {
   agentId: string;
   entries: ChatEntry[];
   busy: boolean;
+  /** What the agent expects to be asked next. */
+  ideas: string[];
   /** Tokens used by the reply in progress. */
   tokens: number;
 }
@@ -207,6 +262,7 @@ export interface AgentDetail {
   runs: string;
   times: { id: string; when: string; task: string }[];
   whenBusy: 'wait' | 'run';
+  paused: boolean;
   /** A temporary agent's last day. */
   until: string | null;
   allowed: string[];
@@ -239,6 +295,7 @@ export interface Api {
   updateAgent(input: {
     agentId: string;
     whenBusy?: 'wait' | 'run' | undefined;
+    paused?: boolean | undefined;
     until?: string | null | undefined;
   }): void;
   /** One email in the user's inbox. */
@@ -262,7 +319,15 @@ export interface Api {
     include: string[];
     edits: Record<string, string>;
   }): void;
-  decline(input: { heldId: string }): void;
+  /** `answer` is the item's other button, such as "Another time". */
+  decline(input: { heldId: string; answer?: string | undefined }): void;
+  answer(input: {
+    heldId: string;
+    answer: string;
+    button?: string | undefined;
+  }): void;
+  /** The user is at the app. Without this, the list goes quiet. */
+  seen(): void;
   answerMissedNight(input: { answer: 'run' | 'wait' }): void;
   updateSchedulingSettings(input: Partial<AppState['settings']>): void;
 }

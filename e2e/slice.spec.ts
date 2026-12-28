@@ -25,7 +25,7 @@ const publish = [
     call: 'publish_list',
     args: {
       summary: 'Inbox went through 3 emails overnight.',
-      topics: ['reply:1', 'archive-email'],
+      needs_you: ['reply:1', 'archive-email'],
     },
   },
 ];

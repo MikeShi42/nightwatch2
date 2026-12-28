@@ -189,7 +189,12 @@ export function FirstRun({
                     : 'Nothing in there needs you.'
                 }`}
           </p>
-          {held.length > 0 && <ReviewItems items={held} state={state} />}
+          {held.length > 0 && (
+            <ReviewItems
+              sections={[{ title: null, items: held }]}
+              state={state}
+            />
+          )}
           <Buttons>
             {firstRun.error ? (
               <Button

@@ -15,6 +15,7 @@ export interface HoldItem {
   label: string;
   detail: string;
   body: string;
+  before?: string;
   subject?: string;
   email?: string;
   editable: boolean;
@@ -34,6 +35,11 @@ export interface HoldRequest {
   reason: string;
   verb: HeldRecord['verb'];
   items: HoldItem[];
+  event?: HeldRecord['event'];
+  /** A button that says no, and what would be better. */
+  other?: string;
+  /** When there is no point in it anymore. */
+  expiresAt?: number;
 }
 
 /** Does one approved item, with `body` as the user left it. */
@@ -72,7 +78,7 @@ export class Approvals {
     // It stopped part way, so nobody knows whether it happened.
     for (const held of this.#store.heldWithStatus('executing'))
       this.#store.saveHeld({ ...held, status: 'uncertain' });
-    if (this.#store.untold().length) this.#tellSoon();
+    if (this.#store.untold().length) this.tellSoon();
   }
 
   hold(request: HoldRequest): HeldRecord {
@@ -106,15 +112,18 @@ export class Approvals {
       connection: request.connection,
       action: request.action,
       component: request.component,
+      needsYou: true,
       topic: request.topic,
       title: request.title(items.size),
       reason: request.reason,
       verb: request.verb,
       items: [...items.values()],
       args,
+      ...(request.event ? { event: request.event } : {}),
+      ...(request.other ? { other: request.other } : {}),
       status: 'pending',
       createdAt: now,
-      expiresAt: now + 7 * DAY,
+      expiresAt: Math.min(now + 7 * DAY, request.expiresAt ?? Infinity),
       decidedAt: null,
       told: false,
     };
@@ -183,7 +192,7 @@ export class Approvals {
     if (held.status === 'done' && !Object.keys(edits).length)
       this.#askAboutNext(held, chosen);
     this.#save(held);
-    this.#tellSoon();
+    this.tellSoon();
   }
 
   /** Once per agent and action, so the question can't become a habit. */
@@ -246,7 +255,7 @@ export class Approvals {
   recheck(agentId: string) {
     const permissions = this.#files.permissions(agentId);
     for (const held of this.#store.heldWithStatus('pending')) {
-      if (held.agentId !== agentId) continue;
+      if (held.agentId !== agentId || held.action === 'filed') continue;
       const kept = held.items.filter(
         ({ key }) =>
           accessTo(permissions, held.args[key]?.$action as ActionId) !== 'deny',
@@ -262,18 +271,32 @@ export class Approvals {
     }
   }
 
-  decline(id: string) {
+  decline(id: string, answer?: string) {
     const held = this.#pending(id);
+    if (answer !== undefined) {
+      if (answer !== held.other || held.action === 'filed')
+        throw new Error('That isn’t one of the buttons.');
+      held.answer = answer;
+    }
+    // Nothing hangs on these, so the agent isn't woken for a no.
+    if (held.component === 'update' || held.component === 'suggestion')
+      held.told = true;
+    if (held.component === 'suggestion')
+      this.#store.set('ideas:no', [
+        ...this.#store.get<string[]>('ideas:no', []),
+        held.topic,
+      ]);
     held.status = 'declined';
     held.decidedAt = this.#clock.now();
     this.#save(held);
-    this.#tellSoon();
+    this.tellSoon();
   }
 
   expire() {
     const now = this.#clock.now();
     for (const held of this.#store.heldWithStatus('pending'))
-      if (held.expiresAt <= now) this.#save({ ...held, status: 'expired' });
+      if (held.expiresAt <= now)
+        this.#save({ ...held, status: 'expired', decidedAt: now });
   }
 
   #save(held: HeldRecord) {
@@ -282,7 +305,7 @@ export class Approvals {
   }
 
   /** Several answers in a row reach the agent as one message. */
-  #tellSoon() {
+  tellSoon() {
     this.#cancelTell?.();
     this.#cancelTell = this.#clock.after(TELL_AFTER, () => {
       const news = Map.groupBy(this.#store.untold(), held => held.agentId);
@@ -367,6 +390,10 @@ function nextTime(
 
 function outcome(held: HeldRecord): string {
   const what = `"${held.title}"`;
+  if (held.status === 'declined' && held.answer)
+    return `The user answered "${held.answer}" to ${what}. Find something that fits better, and offer that.`;
+  if (held.action === 'filed' && held.status === 'done')
+    return `The user answered ${what}: ${held.answer ?? ''}.${held.pressed ? ` They pressed "${held.pressed}".` : ''} Do that now. Anything that needs their yes still waits for it.`;
   if (held.status === 'declined')
     return `The user said "not now" to ${what}. Leave it unless they bring it up.`;
   if (held.status === 'uncertain')

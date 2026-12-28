@@ -5,13 +5,16 @@ import {
   Buttons,
   Card,
   Chevron,
+  Fact,
   ProgressCard,
+  SuggestionCard,
   Well,
 } from '@nightwatch/components';
 import {
   formatTokens,
   needsYouTitle,
   plural,
+  stillMattersTitle,
   type AppState,
   type ChatEntry,
   type HeldAction,
@@ -22,7 +25,7 @@ import remarkGfm from 'remark-gfm';
 import { Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
-import { KeyHints, ReviewItems } from './review-list.tsx';
+import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -36,22 +39,16 @@ function listName(createdAt: number): string {
   return hour >= 20 || hour < 12 ? 'This morning’s list' : 'Your list';
 }
 
-/** What needs the user, in Main's order, with what they already answered. */
+/** What is on the list, with what the user already answered. */
 function listItems(state: AppState): HeldAction[] {
-  const topics = state.list?.topics ?? [];
-  const place = (held: HeldAction) => {
-    const at = topics.indexOf(held.topic);
-    return at === -1 ? topics.length : at;
-  };
   const since = state.list?.createdAt ?? 0;
-  return state.held
-    .filter(
-      held =>
-        held.status === 'pending' ||
+  return state.held.filter(
+    held =>
+      held.component !== 'suggestion' &&
+      (held.status === 'pending' ||
         held.status === 'executing' ||
-        (held.status !== 'expired' && (held.decidedAt ?? 0) >= since),
-    )
-    .sort((a, b) => place(a) - place(b));
+        (held.status !== 'expired' && (held.decidedAt ?? 0) >= since)),
+  );
 }
 
 export function Chat({
@@ -156,11 +153,12 @@ export function Chat({
                 />
               )}
               {!isMain && own.length > 0 && !settingUp && (
-                <section className="needs">
-                  <h2>Needs you</h2>
-                  <ReviewItems items={own} state={state} />
-                </section>
+                <ReviewItems sections={inSections(own, state)} state={state} />
               )}
+              {!busy && !settingUp && conversation?.ideas.length ? (
+                <NextSteps agentId={agentId} ideas={conversation.ideas} />
+              ) : null}
+              {isMain && !settingUp && <Suggestion state={state} />}
               {busy && !run && (
                 <div className="thinking" role="status">
                   Thinking
@@ -197,6 +195,118 @@ export function Chat({
         model={state.model?.label ?? ''}
         onModel={settingUp ? undefined : onSettings}
       />
+    </>
+  );
+}
+
+/** What the user might ask next. A press sends those very words. */
+function NextSteps({ agentId, ideas }: { agentId: string; ideas: string[] }) {
+  const { busy, problem, act } = useAction();
+  return (
+    <>
+      <div className="chips" role="group" aria-label="Next steps">
+        {ideas.map(text => (
+          <button
+            type="button"
+            key={text}
+            className="nw-chip"
+            disabled={busy}
+            onClick={() => {
+              act(() => call('send', { agentId, text }));
+            }}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** An idea from Main, one at a time. */
+function Suggestion({ state }: { state: AppState }) {
+  const { busy, problem, act } = useAction();
+  const held = state.held.find(
+    ({ component, status }) =>
+      component === 'suggestion' && status === 'pending',
+  );
+  if (!held) return null;
+  return (
+    <SuggestionCard
+      held={held}
+      icon="star"
+      busy={busy}
+      problem={problem}
+      onAnswer={answer => {
+        act(() => call('answer', { heldId: held.id, answer }));
+      }}
+      onDecline={() => {
+        act(() => call('decline', { heldId: held.id }));
+      }}
+    />
+  );
+}
+
+/** What left the list without the user, so nothing is ever just gone. */
+function LetGo({ state }: { state: AppState }) {
+  const { busy, problem, act } = useAction();
+  const [open, setOpen] = useState(false);
+  const paused = (state.back?.paused ?? []).flatMap(id =>
+    state.agents.filter(agent => agent.id === id),
+  );
+  if (!state.letGo.length && !paused.length) return null;
+  return (
+    <>
+      {paused.length > 0 && (
+        <p>
+          I paused {paused.map(({ name }) => name).join(' and ')} on day 7,
+          since nobody was reading it.
+        </p>
+      )}
+      <div className="chips">
+        {paused.map(({ id, name }) => (
+          <button
+            type="button"
+            key={id}
+            className="nw-chip"
+            disabled={busy}
+            onClick={() => {
+              act(() => call('updateAgent', { agentId: id, paused: false }));
+            }}
+          >
+            Resume {name}
+          </button>
+        ))}
+        {state.letGo.length > 0 && (
+          <button
+            type="button"
+            className="nw-chip"
+            aria-expanded={open}
+            onClick={() => {
+              setOpen(!open);
+            }}
+          >
+            See what I let go
+          </button>
+        )}
+      </div>
+      {open && (
+        <Well label="Let go">
+          {state.letGo.map(({ id, title, reason }) => (
+            <Fact key={id} name={title} value={reason} />
+          ))}
+        </Well>
+      )}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
     </>
   );
 }
@@ -267,6 +377,7 @@ function MainEntries({
           ? list
           : null
         : null}
+      <LetGo state={state} />
       {at !== -1 && maker && draw(maker)}
       {(at === -1 ? earlier : after).map(draw)}
     </>
@@ -304,6 +415,22 @@ function Earlier({
   );
 }
 
+/** What the app knows for sure about the time away. */
+function backWords({ back, letGo }: AppState): string {
+  if (!back) return '';
+  const { days, awake } = back;
+  return [
+    awake === 0
+      ? `You were away ${plural(days, 'day')}, and your Mac was asleep.`
+      : awake < days
+        ? `You were away ${plural(days, 'day')}, and your Mac was awake for ${awake} of them.`
+        : `You were away ${plural(days, 'day')}.`,
+    letGo.length > 0 && `I let ${plural(letGo.length, 'older thing')} go.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 function TodaysList({
   items,
   state,
@@ -333,7 +460,10 @@ function TodaysList({
         </button>
         {open && left > 0 && (
           <ReviewItems
-            items={items.filter(({ status }) => status === 'pending')}
+            sections={inSections(
+              items.filter(({ status }) => status === 'pending'),
+              state,
+            )}
             state={state}
             closed
           />
@@ -341,29 +471,41 @@ function TodaysList({
       </div>
     );
   const running = state.runs[0];
+  const { back } = state;
+  const sections = inSections(items, state);
+  const needed = (
+    sections.find(({ title }) => title === 'Needs you')?.items ?? []
+  ).filter(({ status }) => status === 'pending').length;
   return (
     <>
       <div className="list-head">
         <h1>
-          {items.length || state.list
-            ? items.length === left || left === 0
-              ? items.length
-                ? needsYouTitle(left)
-                : 'Nothing needs you'
-              : needsYouTitle(left)
-            : 'All set for tonight'}
+          {back
+            ? stillMattersTitle(left)
+            : needed || left < items.length
+              ? needsYouTitle(needed)
+              : state.list || items.length
+                ? 'Nothing needs you'
+                : 'All set for tonight'}
         </h1>
         <p>
-          {state.list?.summary ??
-            'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.'}
+          {back
+            ? backWords(state)
+            : (state.list?.summary ??
+              'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.')}
         </p>
       </div>
       {items.length > 0 && (
-        <section className="needs">
-          <h2>Needs you</h2>
-          <ReviewItems items={items} state={state} />
-        </section>
+        <ReviewItems
+          sections={
+            back
+              ? [{ title: null, items: sections.flatMap(s => s.items) }]
+              : sections
+          }
+          state={state}
+        />
       )}
+      {back && state.list?.summary && <p>{state.list.summary}</p>}
       {left > 0 && <KeyHints />}
       {running && !state.missed && (
         <ProgressCard

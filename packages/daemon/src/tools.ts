@@ -1,4 +1,3 @@
-import type { ToolDefinition } from '@flue/runtime';
 import type { Access, NewTime, Permissions } from '@nightwatch/shared';
 import * as v from 'valibot';
 import {
@@ -12,12 +11,16 @@ import {
   type ConnectionId,
 } from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
+import type { Filed } from './filed.ts';
 import type { Files } from './files.ts';
+import { listTools, nextStepsTool, suggestTool } from './list-tools.ts';
+import { clip, tool, type AnyTool } from './tool.ts';
 import type { CalendarClient, CalendarEvent } from './calendar.ts';
 import type { MailClient } from './mail.ts';
 import type { AccountId } from './starters.ts';
 import type { Store } from './store.ts';
 
+const HOUR = 60 * 60_000;
 const ids = v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(100));
 const title = v.optional(
   v.pipe(
@@ -35,8 +38,6 @@ const reason = v.optional(
 );
 const waiting =
   'Waiting for the user to say yes. This is normal. Do not call it again for these. Keep going with other work.';
-const clip = (text: string, length: number) =>
-  text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
 
 /** What a run has seen, so its progress is measured and not claimed. */
 export interface RunWatch {
@@ -47,11 +48,18 @@ export interface RunWatch {
   trouble: string | null;
 }
 
+export interface ListInput {
+  summary: string;
+  needsYou: string[];
+  goodToKnow: string[];
+}
+
 export interface ToolContext {
   agentId: string;
   files: Files;
   store: Store;
   approvals: Approvals;
+  filed: Filed;
   mail: () => MailClient;
   calendar: () => CalendarClient;
   run: () => RunWatch | undefined;
@@ -67,7 +75,7 @@ export interface ToolContext {
   removeAgent: (agentId: string) => void;
   setAccess: (agentId: string, action: ActionId, access: Access) => void;
   now: () => number;
-  publishList: (input: { summary: string; topics: string[] }) => string;
+  publishList: (input: ListInput) => string;
 }
 
 const permissionsOf = ({ files, agentId }: ToolContext) =>
@@ -157,18 +165,6 @@ export interface AgentRequest {
   time?: NewTime | undefined;
 }
 
-type AnyTool = ToolDefinition;
-const tool = <T extends v.GenericSchema<Record<string, unknown>>>(definition: {
-  name: string;
-  description: string;
-  input: T;
-  run: (data: v.InferOutput<T>) => Promise<string> | string;
-}): AnyTool =>
-  ({
-    ...definition,
-    run: async ({ data }: { data: v.InferOutput<T> }) => definition.run(data),
-  }) as unknown as AnyTool;
-
 const text = (input: Record<string, unknown>, ...names: string[]) =>
   names.map(name => String(input[name])).join('\n');
 
@@ -223,6 +219,11 @@ export function agentTools(context: ToolContext, approved = false): AnyTool[] {
     ...(can('agents.change_permissions') ? [permissionTool(context)] : []),
     ...one('itself.remember', memoryTools, input => text(input, 'note')),
     ...(can('itself.more_access') ? accessTools(context) : []),
+    // Main talks to the user in chat, and puts the others' items in order.
+    ...(context.agentId === 'main'
+      ? [suggestTool(context.agentId, context.filed)]
+      : listTools(context.agentId, context.filed)),
+    nextStepsTool,
   ];
 }
 
@@ -683,11 +684,36 @@ function moveTool(context: ToolContext) {
       const others = event.guests.filter(
         ({ email }) => email !== me?.toLowerCase(),
       ).length;
+      const days = [event.start, start].map(time => time.slice(0, 10)).sort();
+      const sameDays = await calendar().list({
+        from: days[0] ?? '',
+        to: days[0] ?? '',
+      });
+      if (days[0] !== days[1])
+        sameDays.push(
+          ...(await calendar().list({
+            from: days[1] ?? '',
+            to: days[1] ?? '',
+          })),
+        );
+      const nearby = sameDays
+        .filter(each => each.id !== id && !each.allDay)
+        .filter(each =>
+          [event.start, start].some(
+            time =>
+              Math.abs(Date.parse(each.start) - Date.parse(time)) <= 2 * HOUR,
+          ),
+        )
+        .slice(0, 4)
+        .map(({ title: name, start: at }) => ({ title: name, start: at }));
       approvals.hold({
         agentId,
         connection: 'calendar',
         action: 'calendar.move',
-        component: 'message',
+        component: 'event',
+        other: 'Another time',
+        event: { title: event.title, from: event.start, to: start, nearby },
+        expiresAt: new Date(event.start).getTime(),
         topic: `move:${id}`,
         title: () => clip(`Move ${event.title}`, 50),
         reason: clip(why ?? inWords(start), 60),
@@ -697,8 +723,10 @@ function moveTool(context: ToolContext) {
             key: id,
             action: 'calendar.move',
             label: event.title,
-            detail: event.title,
-            body: `${inWords(start)}\nWas ${inWords(event.start)}${others ? `\nGoogle tells the ${others === 1 ? 'other guest' : `${others} other guests`}.` : ''}`,
+            detail: others
+              ? `Google tells the ${others === 1 ? 'other guest' : `${others} other guests`}.`
+              : '',
+            body: `${inWords(start)}\nWas ${inWords(event.start)}`,
             editable: false,
             args: { id, start, end },
           },
@@ -726,6 +754,7 @@ function answerTool(context: ToolContext) {
     }),
     async run({ answers, reason: why }) {
       const hold: HoldItem[] = [];
+      const starts: number[] = [];
       const results: string[] = [];
       for (const { id, answer } of answers) {
         const event = await calendar().read(id);
@@ -741,6 +770,7 @@ function answerTool(context: ToolContext) {
           results.push(`${event.title}: answered.`);
           continue;
         }
+        starts.push(new Date(event.start).getTime());
         hold.push({
           key: id,
           action: 'calendar.answer',
@@ -759,6 +789,7 @@ function answerTool(context: ToolContext) {
           action: 'calendar.answer',
           component: 'batch',
           topic: 'answer-invites',
+          expiresAt: Math.max(...starts),
           title: n => `Answer ${n} ${n === 1 ? 'invite' : 'invites'}`,
           reason: clip(why ?? 'Needs your yes', 60),
           verb: { one: 'Answer', many: 'Answer', past: 'Answered' },
@@ -852,7 +883,8 @@ function overviewTools({ agentId, files, store, publishList }: ToolContext) {
             const lines = held
               .filter(h => h.agentId === id)
               .map(
-                h => `  waiting: topic "${h.topic}": ${h.title} (${h.reason})`,
+                h =>
+                  `  ${h.needsYou ? 'needs the user' : 'good to know'}: topic "${h.topic}": ${h.title} (${h.reason})`,
               );
             const ran = last
               ? `last run read ${last.read} emails${last.error ? `, failed: ${last.error}` : ''}`
@@ -873,7 +905,7 @@ const listTool = (publishList: ToolContext['publishList']) =>
   tool({
     name: 'publish_list',
     description:
-      'Show the user their list. Nightwatch draws the items; you write one or two short sentences to go above them and put the topics in order, most urgent first. Topics come from see_agents.',
+      'Show the user their list. Nightwatch draws the items; you write one or two short sentences to go above them and put the topics in order, most urgent first. Topics come from see_agents. Leave out anything good to know that the user wouldn’t miss.',
     input: v.object({
       summary: v.pipe(
         v.string(),
@@ -881,10 +913,17 @@ const listTool = (publishList: ToolContext['publishList']) =>
           'What happened, in under 25 words. Do not list the items.',
         ),
       ),
-      topics: v.array(v.string()),
+      needs_you: v.pipe(
+        v.optional(v.array(v.string()), []),
+        v.description('Topics the user has to act on'),
+      ),
+      good_to_know: v.pipe(
+        v.optional(v.array(v.string()), []),
+        v.description('Topics worth reading'),
+      ),
     }),
-    run: ({ summary, topics }) =>
-      publishList({ summary: clip(summary, 240), topics }),
+    run: ({ summary, needs_you: needsYou, good_to_know: goodToKnow }) =>
+      publishList({ summary: clip(summary, 240), needsYou, goodToKnow }),
   });
 
 const runTools = ({ startRun }: ToolContext) => [
@@ -920,7 +959,7 @@ const instructionsTool = ({ agentId, files, approvals }: ToolContext) =>
         agentId,
         connection: 'agents',
         action: 'agents.edit_instructions',
-        component: 'message',
+        component: 'edit',
         topic: `instructions:${agent}`,
         title: () => clip(`Change ${name}’s instructions`, 50),
         reason: clip(why ?? 'From what you told me', 60),
@@ -933,6 +972,7 @@ const instructionsTool = ({ agentId, files, approvals }: ToolContext) =>
             label: name,
             detail: 'New instructions',
             body: instructions,
+            before: files.instructions(agent),
             editable: true,
             args: { agentId: agent },
           },

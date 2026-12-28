@@ -26,6 +26,14 @@ export class FakeCalendar implements CalendarClient {
   answered: Parameters<CalendarClient['answer']>[0][] = [];
   added: Parameters<CalendarClient['add']>[0][] = [];
 
+  /** Something else the user has on that day. */
+  block(title: string, start: string, end: string) {
+    this.events.push({
+      ...structuredClone(review),
+      ...{ id: title, title, start, end, organizer: null, guests: [] },
+    });
+  }
+
   #find(id: string) {
     const found = this.events.find(event => event.id === id);
     if (!found) throw new Error('That event is gone.');

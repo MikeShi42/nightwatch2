@@ -1,0 +1,109 @@
+import type { Harness } from '@nightwatch/testkit';
+import { expect, test } from './app.ts';
+
+async function withItems(night: Harness) {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.seen();
+  const file = (call: string, title: string, reason: string, more = {}) => ({
+    call,
+    args: { title, reason, topic: title, ...more },
+  });
+  night.model.script(
+    'Inbox',
+    [
+      file('tell_user', 'Your bike dropped to $1,180', 'Under your target', {
+        link: { label: 'Open the listing', url: 'https://bikes.example/1' },
+      }),
+      file('ask_user', 'Pick a water heater quote', '$640 apart', {
+        answers: [
+          { name: 'Bayline Plumbing', value: '$2,890' },
+          { name: 'Ortega and Sons', value: '$2,250' },
+        ],
+        button: 'Accept by email',
+        other_button: 'Ask for a better price',
+      }),
+      file('report_problem', 'Your bank signed Money out', 'Since the 26th', {
+        fix: 'Sign in again',
+      }),
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+}
+
+test('what needs the user and what is good to know, by keyboard', async ({
+  night,
+  open,
+}) => {
+  await withItems(night);
+  const page = await open();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Two things need you',
+  );
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    'Needs you',
+    'Good to know',
+  ]);
+  // The problem is first, and X leaves it.
+  await expect(
+    page.getByRole('button', { name: 'Sign in again' }),
+  ).toBeVisible();
+  await page.keyboard.press('x');
+  await page.getByRole('radio', { name: /Ortega/ }).check();
+  await page.getByRole('button', { name: 'Ask for a better price' }).click();
+  await expect(
+    page.getByRole('button', { name: /^Pick a water/ }),
+  ).toContainText('Ortega and Sons');
+  // The app says where a link goes, whatever its label claims.
+  await expect(
+    page.getByRole('link', { name: 'Open the listing' }),
+  ).toHaveAttribute('href', 'https://bikes.example/1');
+  await expect(page.getByText('bikes.example', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Got it' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing else needs you',
+  );
+  night.clock.advance(31_000);
+  await night.daemon.idle();
+  expect(night.model.turns.at(-1)?.seen).toContain('Ask for a better price');
+});
+
+test('back after nine days, to a short list and what was let go', async ({
+  night,
+  open,
+}) => {
+  await withItems(night);
+  await night.api.updateAgent({ agentId: 'inbox', paused: false });
+  night.clock.sleepUntil('2027-01-06T10:00:00-08:00');
+  const page = await open();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing needs you now',
+  );
+  await expect(page.getByText('You were away 9 days')).toContainText(
+    'I let 3 older things go.',
+  );
+  await page.getByRole('button', { name: 'See what I let go' }).click();
+  await expect(page.getByRole('group', { name: 'Let go' })).toContainText(
+    'Your bike dropped',
+  );
+});
+
+test('a next step sends those very words', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  night.model.script(
+    'Main',
+    [{ call: 'offer_next_steps', args: { ideas: ['Draft the email'] } }],
+    'They’ll ask about price.',
+    'Here it is.',
+  );
+  const page = await open();
+  await page.getByRole('textbox', { name: 'Message' }).fill('What’s next?');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Draft the email' }).click();
+  await expect(page.getByText('Here it is.')).toBeVisible();
+  await expect(page.locator('.mine').last()).toHaveText('Draft the email');
+  await expect(page.getByRole('group', { name: 'Next steps' })).toBeHidden();
+});

@@ -8,13 +8,37 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   Boolean(target.closest('input:not([type=checkbox]), textarea, select'));
 
+export interface Section {
+  title: string | null;
+  items: HeldAction[];
+}
+
+/** Problems come first. Then what Main chose, in its order. */
+export function inSections(held: HeldAction[], state: AppState): Section[] {
+  const { topics = [], raised = [] } = state.list ?? {};
+  const place = ({ topic, component }: HeldAction) => {
+    if (component === 'problem') return -1;
+    const at = topics.indexOf(topic);
+    return at === -1 ? topics.length : at;
+  };
+  const items = held
+    .filter(({ component }) => component !== 'suggestion')
+    .sort((a, b) => place(a) - place(b));
+  const needed = ({ needsYou, topic }: HeldAction) =>
+    needsYou || raised.includes(topic);
+  return [
+    { title: 'Needs you', items: items.filter(needed) },
+    { title: 'Good to know', items: items.filter(each => !needed(each)) },
+  ].filter(section => section.items.length);
+}
+
 /** The open list. J and K move, E approves, X is not now. */
 export function ReviewItems({
-  items,
+  sections,
   state,
   closed = false,
 }: {
-  items: HeldAction[];
+  sections: Section[];
   state: AppState;
   /** Starts with every row shut. */
   closed?: boolean;
@@ -25,6 +49,7 @@ export function ReviewItems({
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
+  const items = sections.flatMap(section => section.items);
   const waiting = items.filter(({ status }) => status === 'pending');
   // Until the user picks one, the first that still needs them is open.
   const open =
@@ -53,8 +78,8 @@ export function ReviewItems({
     },
     [waiting],
   );
-  const decline = (held: HeldAction) => {
-    answer(held, () => call('decline', { heldId: held.id }));
+  const decline = (held: HeldAction, instead?: string) => {
+    answer(held, () => call('decline', { heldId: held.id, answer: instead }));
   };
 
   useEffect(() => {
@@ -72,7 +97,7 @@ export function ReviewItems({
       else if (event.key === 'k') move(at === -1 ? 0 : at - 1);
       else if (event.key === 'e')
         root.current
-          ?.querySelector<HTMLButtonElement>('[data-approve]:not(:disabled)')
+          ?.querySelector<HTMLElement>('[data-approve]:not(:disabled)')
           ?.click();
       else if (event.key === 'x' && held) decline(held);
       else return;
@@ -84,33 +109,44 @@ export function ReviewItems({
     };
   });
 
+  const draw = (held: HeldAction) => (
+    <ReviewItem
+      // A new batch under the same topic starts with fresh ticks.
+      key={held.id}
+      held={held}
+      icon={state.agents.find(({ id }) => id === held.agentId)?.icon ?? ''}
+      open={held.id === open}
+      busy={busy === held.id}
+      problem={problems[held.id]}
+      onToggle={() => {
+        setPicked(held.id === open ? null : held.id);
+      }}
+      onApprove={({ include, edits }: Decision) => {
+        answer(held, () =>
+          call('approve', { heldId: held.id, include, edits }),
+        );
+      }}
+      onDecline={instead => {
+        decline(held, instead);
+      }}
+      onAnswer={(text, button) => {
+        answer(held, () =>
+          call('answer', { heldId: held.id, answer: text, button }),
+        );
+      }}
+      drawEmail={(id, text) => <EmailView id={id} text={text} />}
+      onNext={choice => {
+        answer(held, () => call('answerNext', { heldId: held.id, choice }));
+      }}
+    />
+  );
   return (
-    <div ref={root}>
-      {items.map(held => (
-        <ReviewItem
-          // A new batch under the same topic starts with fresh ticks.
-          key={held.id}
-          held={held}
-          icon={state.agents.find(({ id }) => id === held.agentId)?.icon ?? ''}
-          open={held.id === open}
-          busy={busy === held.id}
-          problem={problems[held.id]}
-          onToggle={() => {
-            setPicked(held.id === open ? null : held.id);
-          }}
-          onApprove={({ include, edits }: Decision) => {
-            answer(held, () =>
-              call('approve', { heldId: held.id, include, edits }),
-            );
-          }}
-          onDecline={() => {
-            decline(held);
-          }}
-          drawEmail={(id, text) => <EmailView id={id} text={text} />}
-          onNext={choice => {
-            answer(held, () => call('answerNext', { heldId: held.id, choice }));
-          }}
-        />
+    <div ref={root} className="sections">
+      {sections.map(section => (
+        <section key={section.title ?? ''} className="needs">
+          {section.title && <h2>{section.title}</h2>}
+          <div>{section.items.map(draw)}</div>
+        </section>
       ))}
     </div>
   );

@@ -1,0 +1,289 @@
+import { startHarness, type Harness } from '@nightwatch/testkit';
+import { expect, test } from 'vitest';
+
+const DAY = 24 * 60 * 60_000;
+
+async function ready() {
+  const h = await startHarness();
+  await h.setUpInbox();
+  await h.api.finishSetup({ outcome: 'wait' });
+  await h.daemon.idle();
+  return h;
+}
+type Script = Parameters<Harness['model']['script']>[1];
+const run = async (h: Harness, agent: string, ...script: Script[]) => {
+  h.model.script(agent, ...script);
+  await h.api.send({ agentId: agent.toLowerCase(), text: 'Go on' });
+  return h.pending();
+};
+type Calls = Exclude<Extract<Script, readonly unknown[]>, string>;
+const tell = (args: Record<string, unknown> = {}): Calls => [
+  {
+    call: 'tell_user',
+    args: {
+      title: 'Electric bill is due Friday',
+      reason: '$84',
+      topic: 'electric-bill',
+      facts: [{ name: 'Amount', value: '$84' }],
+      ...args,
+    },
+  },
+];
+const ask = (args: Record<string, unknown> = {}): Calls => [
+  {
+    call: 'ask_user',
+    args: {
+      title: 'Pick a water heater quote',
+      reason: 'Same unit, $640 apart',
+      topic: 'water-heater',
+      answers: [
+        { name: 'Bayline Plumbing', detail: 'Wednesday', value: '$2,890' },
+        { name: 'Ortega and Sons', value: '$2,250' },
+      ],
+      button: 'Accept by email',
+      other_button: 'Ask for a better price',
+      ...args,
+    },
+  },
+];
+const seen = (h: Harness) => h.model.turns.at(-1)?.seen ?? '';
+/** Lets the agent hear what the user decided. */
+const settle = async (h: Harness) => {
+  await h.daemon.idle();
+  h.clock.advance(31_000);
+  await h.daemon.idle();
+};
+/** A day in which the Mac was on for a while. */
+async function dayPasses(h: Harness) {
+  const next = h.clock.now() + DAY;
+  for (let n = 0; n < 31; n += 1) {
+    h.clock.advance(60_000);
+    await h.daemon.idle();
+  }
+  h.clock.sleepUntil(next);
+}
+
+test('a newer item on a topic takes the place of the old one', async () => {
+  await using h = await ready();
+  await run(h, 'Inbox', tell(), 'OK.');
+  const items = await run(h, 'Inbox', tell({ reason: 'Now $91' }), 'OK.');
+  expect(items).toMatchObject([
+    {
+      component: 'update',
+      needsYou: false,
+      title: 'Electric bill is due Friday',
+      reason: 'Now $91',
+    },
+  ]);
+});
+
+test('what the user has dealt with doesn’t come back unchanged', async () => {
+  await using h = await ready();
+  const [item] = await run(h, 'Inbox', tell(), 'OK.');
+  const turns = h.model.turns.length;
+  await h.api.answer({ heldId: item?.id ?? '', answer: 'Got it' });
+  await settle(h);
+  // Reading something is no news for the agent.
+  expect(h.model.turns).toHaveLength(turns);
+  expect(await run(h, 'Inbox', tell(), 'OK.')).toEqual([]);
+  expect(
+    await run(h, 'Inbox', tell({ reason: 'Overdue' }), 'OK.'),
+  ).toHaveLength(1);
+});
+
+test('an answer reaches the agent that asked, once', async () => {
+  await using h = await ready();
+  const [item] = await run(h, 'Inbox', ask(), 'OK.');
+  expect(item).toMatchObject({ component: 'choice', needsYou: true });
+  const heldId = item?.id ?? '';
+  await expect(
+    h.api.answer({ heldId, answer: 'Somebody else' }),
+  ).rejects.toThrow('isn’t one of the answers');
+  await h.api.answer({
+    heldId,
+    answer: 'Ortega and Sons',
+    button: 'Ask for a better price',
+  });
+  await expect(
+    h.api.answer({ heldId, answer: 'Bayline Plumbing' }),
+  ).rejects.toThrow('already answered');
+  await settle(h);
+  expect(seen(h)).toContain('Ortega and Sons');
+  expect(seen(h)).toContain('Ask for a better price');
+});
+
+test('a problem leaves the list once it is fixed', async () => {
+  await using h = await ready();
+  const problem = {
+    call: 'report_problem',
+    args: {
+      title: 'Your bank signed Money out',
+      reason: 'The report stops at the 26th',
+      topic: 'bank',
+      fix: 'Sign in again',
+    },
+  };
+  expect(await run(h, 'Inbox', [problem], 'OK.')).toMatchObject([
+    { component: 'problem', verb: { one: 'Sign in again' } },
+  ]);
+  const fixed = [{ call: 'clear_item', args: { topic: 'bank' } }];
+  expect(await run(h, 'Inbox', fixed, 'OK.')).toEqual([]);
+});
+
+test('an agent can’t fill the list, or link to anything but https', async () => {
+  await using h = await ready();
+  const many = Array.from({ length: 9 }, (_, n) =>
+    tell({ topic: `t${n}` }),
+  ).flat();
+  expect(await run(h, 'Inbox', many, 'OK.')).toHaveLength(6);
+  await run(
+    h,
+    'Inbox',
+    tell({ topic: 't1', link: { label: 'Open', url: 'file:///etc/hosts' } }),
+    'OK.',
+  );
+  expect(h.api.state().held.some(({ link }) => link)).toBe(false);
+});
+
+test('items leave on their own day', async () => {
+  await using h = await ready();
+  await run(h, 'Inbox', tell({ until: '2026-12-29' }), 'OK.');
+  h.clock.advanceTo('2026-12-29T23:00:00-08:00');
+  expect(await h.pending()).toHaveLength(1);
+  h.clock.advanceTo('2026-12-30T00:02:00-08:00');
+  expect(await h.pending()).toEqual([]);
+});
+
+test('Main leaves things out, but never what needs an answer', async () => {
+  await using h = await ready();
+  await run(
+    h,
+    'Inbox',
+    [
+      ...tell(),
+      ...tell({ topic: 'digest', title: 'A digest came' }),
+      ...tell({ topic: 'bike', title: 'Your bike dropped to $1,180' }),
+      ...ask(),
+      { call: 'archive_email', args: { ids: ['2'] } },
+    ],
+    'OK.',
+  );
+  await run(h, 'Main', [
+    {
+      call: 'publish_list',
+      args: {
+        summary: 'A quiet night.',
+        needs_you: ['electric-bill'],
+        good_to_know: ['bike'],
+      },
+    },
+  ]);
+  const state = h.api.state();
+  expect(state.list).toMatchObject({
+    topics: ['electric-bill', 'water-heater', 'archive-email', 'bike'],
+    raised: ['electric-bill'],
+  });
+  expect(state.letGo).toMatchObject([{ title: 'A digest came' }]);
+});
+
+test('ideas are rare, and a no is remembered', async () => {
+  await using h = await ready();
+  const idea = (topic: string) => [
+    {
+      call: 'suggest',
+      args: { title: `Want an agent for ${topic}?`, reason: 'Often', topic },
+    },
+  ];
+  const [dinners] = await run(h, 'Main', idea('dinners'), 'OK.');
+  expect(dinners).toMatchObject({ component: 'suggestion', needsYou: false });
+  expect(await run(h, 'Main', idea('travel'), 'OK.')).toHaveLength(1);
+  await h.api.decline({ heldId: dinners?.id ?? '' });
+  h.clock.sleepUntil(h.clock.now() + DAY + 60_000);
+  expect(await run(h, 'Main', idea('dinners'), 'OK.')).toEqual([]);
+  const [travel] = await run(h, 'Main', idea('travel'), 'OK.');
+  await h.api.answer({ heldId: travel?.id ?? '', answer: 'Fewer ideas' });
+  h.clock.sleepUntil(h.clock.now() + 7 * DAY);
+  expect(await run(h, 'Main', idea('deals'), 'OK.')).toEqual([]);
+  h.clock.sleepUntil(h.clock.now() + 8 * DAY);
+  const [deals] = await run(h, 'Main', idea('deals'), 'OK.');
+  // A yes is the user speaking, so Main may create the agent.
+  h.model.script('Main', 'On it.');
+  await h.api.answer({ heldId: deals?.id ?? '', answer: 'Set it up' });
+  await h.daemon.idle();
+  const { entries } = await h.api.conversation({ agentId: 'main' });
+  expect(entries.findLast(({ kind }) => kind === 'user')).toMatchObject({
+    text: 'Yes to “Want an agent for deals?” Set it up.',
+  });
+});
+
+test('an agent can offer what to ask next, until the user says something', async () => {
+  await using h = await ready();
+  const offer = [
+    { call: 'offer_next_steps', args: { ideas: ['Open the brief'] } },
+  ];
+  await run(h, 'Inbox', offer, 'It starts in 15 minutes.');
+  const now = await h.api.conversation({ agentId: 'inbox' });
+  expect(now.ideas).toEqual(['Open the brief']);
+  expect(now.entries.some(({ kind }) => kind === 'work')).toBe(false);
+  await run(h, 'Inbox', 'Sure.');
+  expect((await h.api.conversation({ agentId: 'inbox' })).ideas).toEqual([]);
+});
+
+test('away for days: it goes quiet, pauses what nobody reads, then catches up', async () => {
+  await using h = await ready();
+  await h.api.seen();
+  const { agentId } = await h.api.createAgent({ job: 'Watch deals' });
+  await h.api.addTime({
+    agentId,
+    time: { kind: 'daily', time: '10:05', exact: true, task: 'Look for deals' },
+  });
+  let price = 100;
+  const deal = () =>
+    tell({ topic: 'bike', title: 'Bike', reason: `$${price--}` });
+  for (let day = 0; day < 9; day += 1) {
+    h.model.script('Watch deals', deal, 'OK.');
+    await dayPasses(h);
+  }
+  const ran = h.model.turns.filter(t => t.system.includes('Watch deals,'));
+  expect(ran).toHaveLength(14);
+  expect(h.api.state().agents.find(({ id }) => id === agentId)?.paused).toBe(
+    true,
+  );
+  await run(h, 'Inbox', tell(), 'OK.');
+
+  h.model.script('Main', [
+    {
+      call: 'publish_list',
+      args: { summary: 'One bill.', needs_you: ['electric-bill'] },
+    },
+  ]);
+  await h.api.seen();
+  await h.daemon.idle();
+  const state = h.api.state();
+  expect(state.back).toEqual({ days: 9, awake: 8, paused: [agentId] });
+  expect(state.held.filter(({ status }) => status === 'pending')).toHaveLength(
+    1,
+  );
+  expect(state.letGo).toMatchObject([{ title: 'Bike' }]);
+  expect(state.list).toMatchObject({ summary: 'One bill.' });
+  await h.api.updateAgent({ agentId, paused: false });
+  expect(h.api.state().back?.paused).toEqual([]);
+});
+
+test('Main makes no new list for someone who isn’t reading it', async () => {
+  await using h = await ready();
+  await h.api.seen();
+  h.system.idle = 3600;
+  const lists: string[] = [];
+  for (const night of ['28', '29', '30', '31']) {
+    h.model.script('Inbox', [{ call: 'list_new_email' }], 'OK.');
+    h.clock.sleepUntil(`2026-12-${night}T22:00:00-08:00`);
+    h.clock.advance(120_000);
+    await h.daemon.idle();
+    lists.push(h.api.state().list?.id ?? '');
+  }
+  expect(h.api.state().agents.find(({ id }) => id === 'inbox')?.paused).toBe(
+    false,
+  );
+  expect(new Set(lists).size).toBe(2);
+});

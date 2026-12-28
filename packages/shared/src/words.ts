@@ -19,6 +19,14 @@ export function needsYouTitle(left: number): string {
   return left === 1 ? 'One thing needs you' : `${count} things need you`;
 }
 
+/** The same, for someone back after days away. */
+export function stillMattersTitle(left: number): string {
+  if (left === 0) return 'Nothing needs you now';
+  return left === 1
+    ? 'One thing still matters'
+    : `${small[left] ?? String(left)} things still matter`;
+}
+
 export const plural = (count: number, one: string, many = `${one}s`) =>
   `${count} ${count === 1 ? one : many}`;
 

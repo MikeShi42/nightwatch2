@@ -1,0 +1,309 @@
+import type { HeldAction } from '@nightwatch/shared';
+import { useId, useState } from 'react';
+import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
+
+interface FiledProps {
+  held: HeldAction;
+  busy: boolean | undefined;
+  onAnswer: (answer: string, button?: string) => void;
+  onDecline: () => void;
+}
+
+/** The middle and the buttons of whatever an agent wants to tell or ask. */
+export function FiledBody(props: FiledProps) {
+  switch (props.held.component) {
+    case 'choice':
+      return <Choice {...props} />;
+    case 'question':
+      return <Question {...props} />;
+    case 'problem':
+      return <Problem {...props} />;
+    default:
+      return <Update {...props} />;
+  }
+}
+
+function Update({ held, busy, onAnswer }: FiledProps) {
+  const { rows, link, other } = held;
+  return (
+    <>
+      {rows && (
+        <Well>
+          {rows.map(({ name, value }) => (
+            <Fact key={name} name={name} value={value} />
+          ))}
+        </Well>
+      )}
+      <Buttons>
+        {link && (
+          <a
+            className="nw-button nw-main"
+            href={link.url}
+            title={link.url}
+            target="_blank"
+            rel="noreferrer"
+            data-approve
+            onClick={() => {
+              onAnswer('Opened');
+            }}
+          >
+            {link.label}
+          </a>
+        )}
+        {other && (
+          <Button
+            kind={link ? 'plain' : 'main'}
+            disabled={busy}
+            data-approve={link ? undefined : true}
+            onClick={() => {
+              onAnswer(other);
+            }}
+          >
+            {other}
+          </Button>
+        )}
+        <Button
+          kind={link || other ? 'quiet' : 'plain'}
+          disabled={busy}
+          data-approve={link || other ? undefined : true}
+          onClick={() => {
+            onAnswer('Got it');
+          }}
+        >
+          Got it
+        </Button>
+        {link && (
+          // The agent wrote the label, so the app says where it goes.
+          <span className="nw-host">{new URL(link.url).host}</span>
+        )}
+      </Buttons>
+    </>
+  );
+}
+
+function Question({ held, busy, onAnswer }: FiledProps) {
+  return (
+    <div className="nw-buttons" role="group" aria-label="Answers">
+      {held.options?.map(({ name }) => (
+        <button
+          type="button"
+          key={name}
+          className="nw-chip"
+          disabled={busy}
+          onClick={() => {
+            onAnswer(name);
+          }}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Choice({ held, busy, onAnswer, onDecline }: FiledProps) {
+  const { options = [], verb, other } = held;
+  const [picked, setPicked] = useState(options[0]?.name ?? '');
+  const name = useId();
+  return (
+    <>
+      <div className="nw-options" role="radiogroup" aria-label={held.title}>
+        {options.map(option => (
+          <label key={option.name} className="nw-option">
+            <input
+              type="radio"
+              name={name}
+              checked={picked === option.name}
+              onChange={() => {
+                setPicked(option.name);
+              }}
+            />
+            <span className="nw-grow">
+              <span className="nw-line nw-medium">{option.name}</span>
+              {option.detail && (
+                <span className="nw-line nw-muted">{option.detail}</span>
+              )}
+            </span>
+            {option.value && <span className="nw-medium">{option.value}</span>}
+          </label>
+        ))}
+      </div>
+      <Buttons>
+        <Button
+          kind="main"
+          disabled={busy}
+          data-approve
+          onClick={() => {
+            onAnswer(picked, verb.one);
+          }}
+        >
+          {verb.one}
+        </Button>
+        {other && (
+          <Button
+            disabled={busy}
+            onClick={() => {
+              onAnswer(picked, other);
+            }}
+          >
+            {other}
+          </Button>
+        )}
+        <Button kind="quiet" disabled={busy} onClick={onDecline}>
+          Not now
+        </Button>
+      </Buttons>
+    </>
+  );
+}
+
+function Problem({ held, busy, onAnswer, onDecline }: FiledProps) {
+  return (
+    <Buttons>
+      <Button
+        kind="main"
+        disabled={busy}
+        data-approve
+        onClick={() => {
+          onAnswer(held.verb.one);
+        }}
+      >
+        {held.verb.one}
+      </Button>
+      <Button kind="quiet" disabled={busy} onClick={onDecline}>
+        Leave it
+      </Button>
+    </Buttons>
+  );
+}
+
+/** An idea from Main. It stands apart, because nothing depends on it. */
+export function SuggestionCard(
+  props: FiledProps & { icon: string; problem: string | null },
+) {
+  const { held, icon, busy, problem, onAnswer, onDecline } = props;
+  return (
+    <Card icon={icon} title={held.title} note={held.reason}>
+      <Buttons>
+        <Button
+          kind="main"
+          disabled={busy}
+          onClick={() => {
+            onAnswer(held.verb.one);
+          }}
+        >
+          {held.verb.one}
+        </Button>
+        <Button kind="quiet" disabled={busy} onClick={onDecline}>
+          No thanks
+        </Button>
+        <Button
+          kind="quiet"
+          disabled={busy}
+          onClick={() => {
+            onAnswer('Fewer ideas');
+          }}
+        >
+          Fewer ideas
+        </Button>
+      </Buttons>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+const clock = (time: string) =>
+  new Date(time).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+const dayName = (time: string) =>
+  new Date(time).toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+
+/** Where an event goes, where it was, and what is around it. */
+export function EventMove({
+  event,
+}: {
+  event: NonNullable<HeldAction['event']>;
+}) {
+  const { title, from, to, nearby } = event;
+  const rows = [
+    { kind: 'to', title, start: to },
+    { kind: 'from', title, start: from },
+    ...nearby.map(each => ({ kind: 'near', ...each })),
+  ].sort((a, b) => a.start.localeCompare(b.start));
+  const days = [...new Set(rows.map(({ start }) => start.slice(0, 10)))];
+  return (
+    <div className="nw-event">
+      {days.map(day => (
+        <div key={day} role="group" aria-label={dayName(`${day}T00:00`)}>
+          <div className="nw-muted">{dayName(`${day}T00:00`)}</div>
+          {rows
+            .filter(({ start }) => start.startsWith(day))
+            .map(row => (
+              <div key={`${row.kind}-${row.start}-${row.title}`}>
+                <span>{row.start.includes('T') ? clock(row.start) : ''}</span>
+                <div data-kind={row.kind}>
+                  {row.kind === 'from' ? <s>{row.title}</s> : row.title}
+                </div>
+              </div>
+            ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Lines only the old text has, in the place they were, then all of the new. */
+export function changedLines(before: string, after: string) {
+  const [old, next] = [before.split('\n'), after.split('\n')];
+  const common = old.map(() => next.map(() => 0));
+  const at = (i: number, j: number) => common[i]?.[j] ?? 0;
+  for (let i = old.length - 1; i >= 0; i -= 1)
+    for (let j = next.length - 1; j >= 0; j -= 1) {
+      const row = common[i];
+      if (row)
+        row[j] =
+          old[i] === next[j]
+            ? at(i + 1, j + 1) + 1
+            : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  const lines: { kind: 'gone' | 'new' | 'same'; text: string }[] = [];
+  let [i, j] = [0, 0];
+  while (i < old.length || j < next.length) {
+    if (i < old.length && j < next.length && old[i] === next[j]) {
+      lines.push({ kind: 'same', text: next[j] ?? '' });
+      i += 1;
+      j += 1;
+    } else if (
+      j >= next.length ||
+      (i < old.length && at(i + 1, j) >= at(i, j + 1))
+    ) {
+      lines.push({ kind: 'gone', text: old[i] ?? '' });
+      i += 1;
+    } else {
+      lines.push({ kind: 'new', text: next[j] ?? '' });
+      j += 1;
+    }
+  }
+  return lines.filter(({ text }) => text.trim());
+}
+
+export const Changes = ({ before, after }: { before: string; after: string }) =>
+  changedLines(before, after).map(({ kind, text }, index) =>
+    kind === 'gone' ? (
+      <s key={index}>{text}</s>
+    ) : (
+      <span key={index} data-kind={kind}>
+        {text}
+      </span>
+    ),
+  );

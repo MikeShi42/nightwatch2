@@ -64,6 +64,7 @@ test('it sees events, and guests only when that is allowed', async () => {
 
 test('moving an event shows both times and waits', async () => {
   await using h = await ready();
+  h.calendar.block('School pickup', '2026-12-31T15:00', '2026-12-31T15:30');
   const [held] = await ask(
     h,
     [
@@ -79,9 +80,11 @@ test('moving an event shows both times and waits', async () => {
     'Asked.',
   );
   expect(held?.title).toBe('Move Design review');
-  expect(held?.items[0]?.body).toMatch(
-    /4:00.PM[^]*Was[^]*2:00.PM[^]*other guest\./,
-  );
+  expect(held?.items[0]?.body).toMatch(/4:00.PM[^]*Was[^]*2:00.PM/);
+  expect(held?.items[0]?.detail).toBe('Google tells the other guest.');
+  expect(held?.event?.nearby).toEqual([
+    { title: 'School pickup', start: '2026-12-31T15:00' },
+  ]);
   expect(h.calendar.events[0]?.start).toBe('2026-12-31T14:00');
   await approve(h);
   expect(h.calendar.events[0]?.start).toBe('2026-12-31T16:00');
@@ -122,4 +125,18 @@ test('an event with guests is an invite, which starts out denied', async () => {
   ]);
   await approve(h);
   expect(h.calendar.added).toMatchObject([{ ...event, guests: [] }]);
+});
+
+test('“Another time” is a no that says what would help', async () => {
+  await using h = await ready();
+  const move = {
+    call: 'move_event',
+    args: { id: 'review', start: '2026-12-31T16:00', end: '2026-12-31T17:00' },
+  };
+  const [held] = await ask(h, [move], 'Asked.');
+  await h.api.decline({ heldId: held?.id ?? '', answer: 'Another time' });
+  h.clock.advance(31_000);
+  await h.daemon.idle();
+  expect(h.model.turns.at(-1)?.seen).toContain('Another time');
+  expect(h.calendar.events[0]?.start).toBe('2026-12-31T14:00');
 });

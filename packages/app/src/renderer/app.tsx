@@ -13,6 +13,7 @@ import { NewAgent } from './agent-pages.tsx';
 import { Chat, type Tab } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { Connections, Settings } from './settings.tsx';
+import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
 
 /** An agent's id, or one of the two pages that aren't agents. */
@@ -43,6 +44,7 @@ export function App() {
 }
 
 function Main({ state }: { state: AppState }) {
+  usePresence();
   const [page, setPage] = useState<Page>({ agent: 'main' });
   const [tab, setTab] = useState<Tab>('chat');
   const [adding, setAdding] = useState(false);

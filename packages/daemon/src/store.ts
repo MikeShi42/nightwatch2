@@ -8,6 +8,8 @@ export interface HeldRecord extends HeldAction {
   args: Record<string, Record<string, unknown>>;
   /** Whether the agent has heard what the user decided. */
   told: boolean;
+  /** Which button the user pressed, when there were two. */
+  pressed?: string;
 }
 
 export interface RunRecord {
@@ -96,6 +98,23 @@ export class Store {
       .map(row => JSON.parse(String(row.data)) as HeldRecord);
 
   heldWithStatus = (status: HeldStatus) => this.#heldRows('status = ?', status);
+
+  /** The newest thing an agent filed on a topic. */
+  lastOn = (agentId: string, topic: string): HeldRecord | undefined =>
+    this.#heldRows(
+      "agent_id = ? AND json_extract(data, '$.action') = 'filed' AND json_extract(data, '$.topic') = ?",
+      agentId,
+      topic,
+    ).at(-1);
+
+  heldFrom = (agentId: string, since: number) =>
+    this.#heldRows('agent_id = ? AND created_at >= ?', agentId, since);
+
+  letGoSince = (time: number) =>
+    this.#heldRows(
+      "status = 'expired' AND json_extract(data, '$.decidedAt') >= ?",
+      time,
+    );
 
   heldSince = (time: number) =>
     this.#heldRows("status = 'pending' OR created_at >= ?", time);

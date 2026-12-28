@@ -40,7 +40,7 @@ export class FakeClock implements Clock {
   }
 
   /** The Mac slept: time passed, and no timer ran while it did. */
-  sleepUntil(time: string) {
+  sleepUntil(time: string | number) {
     this.#now = new Date(time).getTime();
   }
 }

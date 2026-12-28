@@ -98,7 +98,7 @@ const emailSteps = `Go through the new email now.
 1. Call list_new_email until there is no more.
 2. Read what could need the user. Skip reading obvious newsletters and receipts.
 3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
-4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several.
+4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several. Never agree to a time, a price or a plan the user hasn’t: ask them with ask_user instead.
 5. Call archive_email once with every email that needs nothing.
 6. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
@@ -129,7 +129,10 @@ export const runBrief = (task: string, steps?: string) =>
   [
     `Do this now: ${task}.`,
     steps ??
-      'Follow your instructions. Finish with one or two sentences on what you found and what the user should know.',
+      'Follow your instructions. If the user should know or decide something, put it on their list. If nothing changed, add nothing. Finish with one or two sentences on what you found and what the user should know.',
   ].join('\n');
 
 export const listBrief = `Your agents have finished. Call see_agents, then publish_list. Then stop, and say nothing more.`;
+
+export const backBrief = (days: number) =>
+  `The user is back after ${days} days away. Call see_agents, then publish_list with only what still matters today. Use the summary to say in one or two sentences what your agents did meanwhile. Then stop, and say nothing more.`;

@@ -5,6 +5,7 @@ import type { ApiInput, ApiMethod } from './protocol.ts';
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 const agent = v.object({ agentId: id });
 const none = v.undefined();
+const words = v.pipe(v.string(), v.maxLength(200));
 
 /** What each call accepts. The daemon checks it before doing anything. */
 export const AppMethods = {
@@ -43,6 +44,7 @@ export const AppMethods = {
   removeTime: v.object({ agentId: id, timeId: id }),
   updateAgent: v.object({
     agentId: id,
+    paused: v.optional(v.boolean()),
     whenBusy: v.optional(v.picklist(['wait', 'run'])),
     until: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
   }),
@@ -72,7 +74,13 @@ export const AppMethods = {
     include: v.array(v.string()),
     edits: v.record(v.string(), v.pipe(v.string(), v.maxLength(100_000))),
   }),
-  decline: v.object({ heldId: id }),
+  decline: v.object({ heldId: id, answer: v.optional(words) }),
+  answer: v.object({
+    heldId: id,
+    answer: words,
+    button: v.optional(words),
+  }),
+  seen: none,
   answerMissedNight: v.object({ answer: v.picklist(['run', 'wait']) }),
   updateSchedulingSettings: v.partial(
     v.object({

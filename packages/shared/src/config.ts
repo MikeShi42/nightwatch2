@@ -128,5 +128,7 @@ export const ScheduleSchema = v.object({
   runs: v.array(TimeSchema),
   /** What to do when the Mac is in use at a time that isn't exact. */
   whenBusy: v.optional(v.picklist(['wait', 'run']), 'wait'),
+  /** A paused agent runs only when asked. */
+  paused: v.optional(v.boolean(), false),
 });
 export type Schedule = v.InferOutput<typeof ScheduleSchema>;

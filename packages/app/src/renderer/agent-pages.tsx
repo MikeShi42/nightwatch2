@@ -161,6 +161,19 @@ export function Instructions({
         <section className="rows">
           <h2>How it runs</h2>
           <label className="setting">
+            <span className="nw-grow">On its own</span>
+            <select
+              value={agent.paused ? 'paused' : 'runs'}
+              onChange={event => {
+                const paused = event.target.value === 'paused';
+                act(() => call('updateAgent', { agentId, paused }));
+              }}
+            >
+              <option value="runs">Runs at its times</option>
+              <option value="paused">Paused</option>
+            </select>
+          </label>
+          <label className="setting">
             <span className="nw-grow">If your Mac is busy</span>
             <select
               value={agent.whenBusy}

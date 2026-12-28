@@ -409,6 +409,17 @@ strong {
 .list-head p {
   color: var(--muted);
 }
+
+.sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .needs {
   display: flex;
   flex-direction: column;

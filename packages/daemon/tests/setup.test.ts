@@ -128,7 +128,7 @@ test('Main’s list stands alone, without chatter after it', async () => {
   await h.setUpInbox();
   h.model.script(
     'Main',
-    [{ call: 'publish_list', args: { summary: 'All quiet.', topics: [] } }],
+    [{ call: 'publish_list', args: { summary: 'All quiet.', needs_you: [] } }],
     'I have published it.',
   );
   await h.api.send({ agentId: 'main', text: 'What needs me?' });

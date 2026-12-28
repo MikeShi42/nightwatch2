@@ -82,6 +82,14 @@ function step(tool: ToolCallState): WorkStep {
         return ['Checked when it runs', ''];
       case 'task':
         return ['Handed work to a helper', ''];
+      case 'tell_user':
+      case 'ask_user':
+      case 'report_problem':
+        return ['Added to your list', String(args.title)];
+      case 'clear_item':
+        return ['Cleared something from your list', ''];
+      case 'suggest':
+        return ['Had an idea', String(args.title)];
       case 'save_memory':
         return ['Saved to memory', '1 line'];
       default:
@@ -113,10 +121,11 @@ export function toConversation(
   agentId: string,
   view: ConversationView | undefined,
 ): Conversation {
-  if (!view) return { agentId, entries: [], busy: false, tokens: 0 };
+  if (!view) return { agentId, entries: [], busy: false, ideas: [], tokens: 0 };
   const entries: ChatEntry[] = [];
   let work: Extract<ChatEntry, { kind: 'work' }> | undefined;
   let cause: string | null = null;
+  let ideas: string[] = [];
   /** Once Main has shown the list, anything more it says is noise. */
   let listShown = false;
   const close = (at: number) => {
@@ -127,6 +136,7 @@ export function toConversation(
     if (message.type === 'user') {
       const delivered = message.message;
       close(0);
+      ideas = [];
       listShown = false;
       cause = null;
       if (delivered.kind === 'signal')
@@ -145,6 +155,15 @@ export function toConversation(
         if (tool.name === 'publish_list') {
           const listId = /list:(\S+)/.exec(resultText(tool))?.[1];
           if (listId) lists.push(listId);
+          continue;
+        }
+        if (tool.name === 'offer_next_steps') {
+          if (
+            tool.result &&
+            !tool.result.isError &&
+            Array.isArray(tool.args.ideas)
+          )
+            ideas = tool.args.ideas.map(String);
           continue;
         }
         if (!work) {
@@ -224,6 +243,7 @@ export function toConversation(
     agentId,
     entries,
     busy: live?.run !== undefined,
+    ideas,
     tokens: tokensUsed(view),
   };
 }

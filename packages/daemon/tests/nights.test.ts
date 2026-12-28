@@ -39,7 +39,7 @@ test('the night’s work runs once, and Main brings a list', async () => {
         call: 'publish_list',
         args: {
           summary: 'Inbox went through 3 emails.',
-          topics: ['archive-email'],
+          needs_you: ['archive-email'],
         },
       },
     ],

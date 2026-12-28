@@ -131,6 +131,7 @@ export class Files {
     this.#json(`agents/${id}/schedule.json`, ScheduleSchema, {
       runs: [],
       whenBusy: 'wait',
+      paused: false,
     });
 
   instructions = (id: string) =>

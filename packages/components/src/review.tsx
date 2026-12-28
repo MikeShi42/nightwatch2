@@ -1,5 +1,6 @@
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
+import { Changes, EventMove, FiledBody } from './filed.tsx';
 import { AgentIcon, Chevron } from './icons.tsx';
 import { Button, Buttons } from './ui.tsx';
 
@@ -14,10 +15,12 @@ export interface ReviewItemProps {
   open: boolean;
   onToggle: () => void;
   onApprove: (decision: Decision) => void;
-  onDecline: () => void;
-  /** The answer to whether it needs asking next time. */
+  onDecline: (answer?: string) => void;
+  /** The user's answer to something an agent told or asked them. */
+  onAnswer: (answer: string, button?: string) => void;
   /** Draws an email as its sender made it. */
   drawEmail?: (id: string, text: string) => ReactNode;
+  /** The answer to whether it needs asking next time. */
   onNext: (choice: NextChoice | 'ask') => void;
   /** Why the last try didn't work. */
   problem?: string | undefined;
@@ -26,6 +29,7 @@ export interface ReviewItemProps {
 
 /** What the row says on the right, once it has been answered. */
 export function resultText(held: HeldAction): string {
+  if (held.answer && held.status !== 'pending') return held.answer;
   const done = held.items.filter(item => item.status === 'done').length;
   const failed = held.items.filter(item => item.status === 'failed').length;
   switch (held.status) {
@@ -52,7 +56,8 @@ export function resultText(held: HeldAction): string {
  * buttons, so an agent can't fake them. The middle is one of the components.
  */
 export function ReviewItem(props: ReviewItemProps) {
-  const { held, icon, open, onToggle, onApprove, onDecline, onNext } = props;
+  const { held, icon, open, onToggle, onApprove, onDecline, onNext, onAnswer } =
+    props;
   const { problem, busy, drawEmail } = props;
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -61,7 +66,7 @@ export function ReviewItem(props: ReviewItemProps) {
   const shown = open && (waiting || held.status === 'failed');
   const chosen = held.items.filter(item => !left.has(item.key));
   const [only] = held.items;
-  const single = held.component === 'message' && only;
+  const single = held.component !== 'batch' && held.items.length < 2 && only;
   const count = chosen.length;
   const verb =
     held.items.length === 1
@@ -93,7 +98,24 @@ export function ReviewItem(props: ReviewItemProps) {
         <span className="nw-item-title">{held.title}</span>
         <span className="nw-item-result">{resultText(held)}</span>
       </button>
-      {shown && (
+      {shown && held.action === 'filed' && (
+        <div className="nw-item-body">
+          <FiledBody
+            held={held}
+            busy={busy}
+            onAnswer={onAnswer}
+            onDecline={() => {
+              onDecline();
+            }}
+          />
+          {problem && (
+            <p className="nw-problem" role="alert">
+              {problem}
+            </p>
+          )}
+        </div>
+      )}
+      {shown && held.action !== 'filed' && (
         <form
           className="nw-item-body"
           onSubmit={event => {
@@ -102,7 +124,12 @@ export function ReviewItem(props: ReviewItemProps) {
               onApprove({ include: chosen.map(item => item.key), edits });
           }}
         >
-          {single ? (
+          {held.event && only ? (
+            <>
+              <EventMove event={held.event} />
+              {only.detail && <div className="nw-note">{only.detail}</div>}
+            </>
+          ) : single ? (
             <Message
               item={only}
               toPerson={held.connection === 'gmail'}
@@ -161,7 +188,23 @@ export function ReviewItem(props: ReviewItemProps) {
                   {left.size ? 'Select all' : 'Select none'}
                 </Button>
               )}
-              <Button kind="quiet" onClick={onDecline} disabled={busy}>
+              {held.other && (
+                <Button
+                  disabled={busy}
+                  onClick={() => {
+                    onDecline(held.other);
+                  }}
+                >
+                  {held.other}
+                </Button>
+              )}
+              <Button
+                kind="quiet"
+                disabled={busy}
+                onClick={() => {
+                  onDecline();
+                }}
+              >
                 Not now
               </Button>
             </Buttons>
@@ -270,7 +313,15 @@ export function Message(props: {
       <div className="nw-muted">
         {toPerson ? `To ${item.label}` : item.detail}
       </div>
-      {editing ? <Editor {...props} /> : <div className="nw-text">{text}</div>}
+      {editing ? (
+        <Editor {...props} />
+      ) : item.before === undefined ? (
+        <div className="nw-text">{text}</div>
+      ) : (
+        <div className="nw-text nw-changes">
+          <Changes before={item.before} after={text} />
+        </div>
+      )}
     </div>
   );
 }
