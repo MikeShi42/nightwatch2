@@ -358,6 +358,17 @@ export class Store {
     return row && (JSON.parse(String(row.data)) as StoredPage);
   }
 
+  /** Everything about one agent, but not the tokens it used. */
+  forgetAgent(agentId: string) {
+    for (const table of ['held', 'runs', 'versions', 'pages'])
+      this.#db.prepare(`DELETE FROM ${table} WHERE agent_id = ?`).run(agentId);
+    this.#db
+      .prepare(
+        "DELETE FROM edits WHERE json_extract(data, '$.target') LIKE '%:' || ?",
+      )
+      .run(agentId);
+  }
+
   /** Tokens stay counted. They were used, whatever happens to the agents. */
   clear() {
     this.#db.exec(

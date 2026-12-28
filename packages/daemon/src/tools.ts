@@ -96,7 +96,7 @@ export interface ToolContext {
   addTime: (agentId: string, time: NewTime) => string;
   removeTime: (agentId: string, timeId: string) => string;
   timesOf: (agentId: string) => string;
-  removeAgent: (agentId: string) => void;
+  archiveAgent: (agentId: string) => void;
   setAccess: (agentId: string, action: ActionId, access: Access) => void;
   now: () => number;
   made: Made;
@@ -270,8 +270,8 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
     ...(can('agents.edit_instructions', 'itself.edit')
       ? [instructionsTool(context), ...timeTools(context)]
       : []),
-    ...(can('agents.remove_temporary', 'agents.remove_lasting')
-      ? [removeTool(context)]
+    ...(can('agents.archive_temporary', 'agents.archive_lasting')
+      ? [archiveAgentTool(context)]
       : []),
     ...(can('agents.change_permissions') ? [permissionTool(context)] : []),
     ...one('agents.settings', settingsTools, input =>
@@ -365,7 +365,7 @@ export function carriers(
     create: (args: Record<string, unknown>) => void;
     addTime: (agentId: string, time: NewTime) => void;
     removeTime: (agentId: string, timeId: string) => void;
-    removeAgent: (agentId: string) => void;
+    archiveAgent: (agentId: string) => void;
     setAccess: (agentId: string, action: ActionId, access: Access) => void;
     /** Lets an agent look at something for a day. */
     grant: (agentId: string, action: string) => void;
@@ -409,8 +409,8 @@ export function carriers(
       own.addTime(String(agentId), time as NewTime);
       return Promise.resolve();
     },
-    'agents.remove': ({ agentId }) => {
-      own.removeAgent(String(agentId));
+    'agents.archive': ({ agentId }) => {
+      own.archiveAgent(String(agentId));
       return Promise.resolve();
     },
     'agents.set_access': ({ agentId, action, access }) => {
@@ -1217,45 +1217,46 @@ const messageTools = ({ messageAgent }: ToolContext) => [
   }),
 ];
 
-const removeTool = (context: ToolContext) =>
+const archiveAgentTool = (context: ToolContext) =>
   tool({
-    name: 'remove_agent',
-    description: 'Remove an agent whose work is over. Its files are kept.',
+    name: 'archive_agent',
+    description:
+      'Archive an agent whose work is over. The user can bring it back.',
     input: v.object({
       agent: v.pipe(v.string(), v.description('Its id')),
       reason,
     }),
     async run({ agent, reason: why }) {
       const { agentId, files, approvals } = context;
-      if (agent === 'main') return 'Main can’t be removed.';
-      if (agent === agentId) return 'You can’t remove yourself.';
+      if (agent === 'main') return 'Main can’t be archived.';
+      if (agent === agentId) return 'You can’t archive yourself.';
       if (!files.agentIds().includes(agent))
         return `There is no agent ${agent}.`;
       const { name, until } = files.agent(agent);
       const action: ActionId = until
-        ? 'agents.remove_temporary'
-        : 'agents.remove_lasting';
+        ? 'agents.archive_temporary'
+        : 'agents.archive_lasting';
       const access = await decide(context, action);
       if (access === 'deny') return refusal(context, action);
       if (access === 'allow') {
-        context.removeAgent(agent);
-        return 'Removed.';
+        context.archiveAgent(agent);
+        return 'Archived.';
       }
       approvals.hold({
         agentId,
         connection: 'agents',
-        action: 'agents.remove',
+        action: 'agents.archive',
         component: 'message',
-        topic: `remove:${agent}`,
-        title: () => clip(`Remove ${name}`, 50),
-        reason: clip(why ?? 'It stops for good', 60),
-        verb: { one: 'Remove it', many: 'Remove them', past: 'Removed' },
+        topic: `archive:${agent}`,
+        title: () => clip(`Archive ${name}`, 50),
+        reason: clip(why ?? 'It stops working', 60),
+        verb: { one: 'Archive', many: 'Archive', past: 'Archived' },
         items: [
           {
             key: agent,
             action,
             label: name,
-            detail: 'It stops working. Its files are kept.',
+            detail: 'It stops working. You can bring it back.',
             body: files.instructions(agent),
             editable: false,
             args: { agentId: agent },

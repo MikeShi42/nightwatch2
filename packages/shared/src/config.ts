@@ -105,8 +105,10 @@ const day = v.pipe(v.string(), v.isoDate('Use YYYY-MM-DD.'));
 export const AgentFileSchema = v.object({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
   icon: v.optional(v.string(), 'star'),
-  /** A temporary agent's last day, such as 2027-01-15. Null lasts until removed. */
+  /** A temporary agent's last day, such as 2027-01-15. Null has no last day. */
   until: v.optional(v.nullable(day), null),
+  /** When it was archived. Only there while it is. */
+  archivedAt: v.optional(v.number()),
 });
 export type AgentFile = v.InferOutput<typeof AgentFileSchema>;
 

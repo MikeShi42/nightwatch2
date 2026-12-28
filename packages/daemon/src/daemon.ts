@@ -455,8 +455,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       addTime: (agentId, time) => void addTime(agentId, time),
       removeTime: (agentId, timeId) => void removeTime(agentId, timeId),
-      removeAgent(agentId) {
-        inBackground(removeAgent(agentId));
+      archiveAgent(agentId) {
+        inBackground(archiveAgent(agentId));
       },
       setAccess,
       grant(agentId, action) {
@@ -557,8 +557,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     removeTime,
     timesOf,
     publishList,
-    removeAgent(target) {
-      inBackground(removeAgent(target));
+    archiveAgent(target) {
+      inBackground(archiveAgent(target));
     },
     setAccess,
     now: () => clock.now(),
@@ -726,7 +726,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   /** Saves a new agent. Its conversation starts the first time it is used. */
   function addAgent(request: AgentRequest, permissions: Permissions): string {
     const used = files.agentIds().map(id => files.agent(id).icon);
-    const id = files.freeId(request.name);
+    const id = files.freeId(request.name, store.get<string[]>('gone', []));
     files.createAgent({
       id,
       file: {
@@ -799,13 +799,63 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     return waiting;
   }
 
-  /** Stops an agent for good. Its files move aside, in case it was a mistake. */
-  async function removeAgent(agentId: string) {
+  /** Stops an agent and puts it away. What it was waiting for is let go. */
+  async function archiveAgent(agentId: string) {
     await agents.stopWork(agentId);
+    // Its last day and the user can both archive it at the same moment.
+    if (!files.agentIds().includes(agentId)) return;
     for (const held of store.heldWithStatus('pending'))
       if (held.agentId === agentId) approvals.decline(held.id);
     active.delete(agentId);
-    files.removeAgent(agentId);
+    files.archiveAgent(agentId, clock.now());
+    changed();
+  }
+
+  const needArchived = (agentId: string) => {
+    if (!files.archived().some(({ id }) => id === agentId))
+      throw new Error('That agent isn’t in the archive.');
+  };
+
+  async function restoreAgent(agentId: string) {
+    needArchived(agentId);
+    const now = clock.now();
+    const names = files
+      .agentIds()
+      .map(id => files.agent(id).name.toLowerCase());
+    files.restoreAgent(agentId);
+    const { name, until } = files.agent(agentId);
+    let free = name;
+    for (let n = 2; names.includes(free.toLowerCase()); n += 1)
+      free = `${name.slice(0, 36)} ${n}`;
+    files.updateAgent(agentId, {
+      name: free,
+      // A last day that has passed would put it straight back.
+      until: until && until < dayOf(now) ? null : until,
+    });
+    // It carries on from here, without making up for the time it was away.
+    store.set(`restored:${agentId}`, now);
+    files.setSchedule(agentId, {
+      runs: files
+        .schedule(agentId)
+        .runs.filter(
+          entry =>
+            entry.kind !== 'once' || !latestTime({ ...entry, addedAt: 0 }, now),
+        )
+        .map(entry =>
+          entry.kind === 'nightly' ? entry : { ...entry, addedAt: now },
+        ),
+    });
+    await agents.open(agentId);
+    changed();
+  }
+
+  function deleteAgent(agentId: string) {
+    needArchived(agentId);
+    store.set('gone', [...store.get<string[]>('gone', []), agentId]);
+    files.deleteAgent(agentId);
+    agents.eraseOne(agentId);
+    data.eraseOne(agentId);
+    store.forgetAgent(agentId);
     changed();
   }
 
@@ -1145,7 +1195,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     for (const agentId of files.agentIds()) {
       const { until } = files.agent(agentId);
       if (agentId !== 'main' && until && until < today && !active.has(agentId))
-        await removeAgent(agentId);
+        await archiveAgent(agentId);
     }
   }
 
@@ -1212,7 +1262,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           nightRuns(agentId, night).length < TRIES_PER_NIGHT
         )
           due.push({ agentId, night });
-      } else {
+      } else if (night.end > store.get(`restored:${agentId}`, 0)) {
         await noteMissed(night);
       }
     }
@@ -1393,6 +1443,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         temporary: files.agent(id).until !== null,
         paused: files.schedule(id).paused,
       })),
+      archived: files.archived(),
       runs: [...active.values()].map(current => {
         const { found, read, pages } = current.watch;
         return {
@@ -1519,9 +1570,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     usage: reading(({ days }) =>
       tokenUse(
         store.usage(days ? dayOf(clock.now() - (days - 1) * DAY) : ''),
-        Object.fromEntries(
-          files.agentIds().map(id => [id, files.agent(id).name]),
-        ),
+        Object.fromEntries([
+          ...files
+            .archived()
+            .map(({ id, name }) => [id, `${name}, archived`] as const),
+          ...files.agentIds().map(id => [id, files.agent(id).name] as const),
+        ]),
       ),
     ),
     chooseModel: later(chooseModel),
@@ -1786,10 +1840,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         ),
       };
     }),
-    removeAgent: later(async ({ agentId }) => {
+    archiveAgent: later(async ({ agentId }) => {
       needAgent(agentId);
-      if (agentId === 'main') throw new Error('Main can’t be removed.');
-      await removeAgent(agentId);
+      if (agentId === 'main') throw new Error('Main can’t be archived.');
+      await archiveAgent(agentId);
+    }),
+    restoreAgent: later(({ agentId }) => restoreAgent(agentId)),
+    deleteAgent: later(({ agentId }) => {
+      deleteAgent(agentId);
     }),
     addTime: later(async ({ agentId, time }) => {
       const title = `Added a time for ${nameOf(agentId)}`;
@@ -2043,6 +2101,22 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     );
     if (current.some(({ steps }, at) => steps !== runs[at]?.steps))
       files.setSchedule(id, { runs: current });
+    // Agents were removed, not archived, before 28 December 2026.
+    const { agents: say } = files.permissions(id);
+    if (say && 'remove_lasting' in say.actions) {
+      const { remove_temporary, remove_lasting, ...actions } = say.actions;
+      files.setPermissions(id, {
+        ...files.permissions(id),
+        agents: {
+          ...say,
+          actions: {
+            ...actions,
+            archive_temporary: remove_temporary ?? 'deny',
+            archive_lasting: remove_lasting,
+          },
+        },
+      });
+    }
     // New since 28 December 2026. It only ever asks, unless archiving is off.
     const { gmail, ...others } = files.permissions(id);
     if (gmail && !('unsubscribe' in gmail.actions))

@@ -61,13 +61,7 @@ function summary({ actions }: Group): string {
     .join(', ');
 }
 
-export function Permissions({
-  agentId,
-  name,
-}: {
-  agentId: string;
-  name: string;
-}) {
+export function Permissions({ agentId }: { agentId: string }) {
   const { state } = useView();
   const [page, setPage] = useState<PermissionPage | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -91,7 +85,6 @@ export function Permissions({
   };
   return (
     <>
-      <h1>What {name} can do</h1>
       {problem && (
         <p className="nw-problem" role="alert">
           {problem}

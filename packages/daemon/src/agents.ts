@@ -16,6 +16,7 @@ import {
   type FlueClient,
 } from '@flue/sdk';
 import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { tokensUsed } from './conversation.ts';
 
 export interface AgentSetup {
@@ -164,6 +165,17 @@ export class Agents {
     this.#clients.clear();
     this.#admitted.clear();
     this.#views.clear();
+  }
+
+  /** Forgets one conversation. Its id must never be used again. */
+  eraseOne(agentId: string) {
+    this.#clients.delete(agentId);
+    this.#admitted.delete(agentId);
+    this.#views.delete(agentId);
+    // As Flue names them: a folder for the function, a file for each id.
+    const file = join(this.#folder, 'Worker', `${agentId}.sqlite`);
+    for (const end of ['', '-wal', '-shm', '-journal'])
+      rmSync(`${file}${end}`, { force: true });
   }
 
   /** Forgets every conversation. */

@@ -70,7 +70,9 @@ export const AppMethods = {
   createAgent: v.object({
     job: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
   }),
-  removeAgent: agent,
+  archiveAgent: agent,
+  restoreAgent: agent,
+  deleteAgent: agent,
   addTime: v.object({ agentId: id, time: NewTimeSchema }),
   removeTime: v.object({ agentId: id, timeId: id }),
   updateAgent: v.object({

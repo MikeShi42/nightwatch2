@@ -165,15 +165,13 @@ export function Chat({
           {tab === 'general' && (
             <General
               agentId={agentId}
-              onRemoved={() => {
+              onArchived={() => {
                 onTab('chat');
               }}
             />
           )}
           {tab === 'instructions' && <Instructions agentId={agentId} />}
-          {tab === 'permissions' && (
-            <Permissions agentId={agentId} name={name} />
-          )}
+          {tab === 'permissions' && <Permissions agentId={agentId} />}
           {tab === 'memory' && <Memory agentId={agentId} />}
           {tab === 'chat' && (
             <>

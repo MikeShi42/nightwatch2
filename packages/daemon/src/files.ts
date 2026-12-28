@@ -1,3 +1,4 @@
+import type { ArchivedAgent } from '@nightwatch/shared';
 import {
   AgentFileSchema,
   MadeFileSchema,
@@ -61,6 +62,12 @@ export class Files {
   constructor(home: string) {
     this.home = home;
     mkdirSync(join(home, 'agents'), { recursive: true, mode: 0o700 });
+    // What the archive was called before 28 December 2026.
+    if (
+      existsSync(join(home, 'removed')) &&
+      !existsSync(join(home, 'archived'))
+    )
+      renameSync(join(home, 'removed'), join(home, 'archived'));
   }
 
   problems = (): Problem[] => [...this.#problems.values()];
@@ -263,7 +270,7 @@ export class Files {
   }
 
   /** An id nobody has had, so a new agent can't inherit an old conversation. */
-  freeId(name: string): string {
+  freeId(name: string, gone: string[]): string {
     const base =
       name
         .toLowerCase()
@@ -272,7 +279,8 @@ export class Files {
         .slice(0, 40)
         .replaceAll(/^-+|-+$/g, '') || 'agent';
     const taken = (id: string) =>
-      ['agents', 'removed'].some(folder =>
+      gone.includes(id) ||
+      ['agents', 'archived'].some(folder =>
         existsSync(join(this.home, folder, id)),
       );
     let id = base;
@@ -280,10 +288,33 @@ export class Files {
     return id;
   }
 
-  /** Moves an agent's files aside. The user can still find them. */
-  removeAgent(id: string) {
-    mkdirSync(join(this.home, 'removed'), { recursive: true, mode: 0o700 });
-    renameSync(join(this.home, 'agents', id), join(this.home, 'removed', id));
+  archived(): ArchivedAgent[] {
+    const folder = join(this.home, 'archived');
+    if (!existsSync(folder)) return [];
+    return readdirSync(folder)
+      .flatMap(id => {
+        const text = read(join(folder, id, 'agent.json'));
+        if (!text) return [];
+        let file: unknown;
+        try {
+          file = JSON.parse(text);
+        } catch {
+          file = {};
+        }
+        const { success, output } = v.safeParse(AgentFileSchema, file);
+        const { name, icon, archivedAt } = success
+          ? output
+          : { name: id, icon: 'star', archivedAt: undefined };
+        return [{ id, name, icon, archivedAt: archivedAt ?? 0 }];
+      })
+      .sort((a, b) => b.archivedAt - a.archivedAt);
+  }
+
+  /** Puts an agent's files away, or brings them back. */
+  archiveAgent(id: string, archivedAt: number) {
+    this.updateAgent(id, { archivedAt });
+    mkdirSync(join(this.home, 'archived'), { recursive: true, mode: 0o700 });
+    renameSync(join(this.home, 'agents', id), join(this.home, 'archived', id));
     for (const path of [...this.#good.keys(), ...this.#problems.keys()])
       if (path.startsWith(`agents/${id}/`)) {
         this.#good.delete(path);
@@ -291,8 +322,18 @@ export class Files {
       }
   }
 
+  restoreAgent(id: string) {
+    renameSync(join(this.home, 'archived', id), join(this.home, 'agents', id));
+    this.updateAgent(id, { archivedAt: undefined });
+  }
+
+  deleteAgent(id: string) {
+    rmSync(join(this.home, 'archived', id), { recursive: true, force: true });
+  }
+
   removeAgents() {
-    rmSync(join(this.home, 'agents'), { recursive: true, force: true });
+    for (const folder of ['agents', 'archived'])
+      rmSync(join(this.home, folder), { recursive: true, force: true });
     mkdirSync(join(this.home, 'agents'), { recursive: true, mode: 0o700 });
     this.#good.clear();
     this.#problems.clear();

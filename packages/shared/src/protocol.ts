@@ -17,6 +17,13 @@ export interface AgentSummary {
   paused: boolean;
 }
 
+export interface ArchivedAgent {
+  id: string;
+  name: string;
+  icon: string;
+  archivedAt: number;
+}
+
 export interface RunProgress {
   runId: string;
   agentId: string;
@@ -260,6 +267,8 @@ export interface AppState {
   /** MCP servers the user added. */
   servers: { id: string; name: string; address: string }[];
   agents: AgentSummary[];
+  /** Newest first. */
+  archived: ArchivedAgent[];
   runs: RunProgress[];
   held: HeldAction[];
   list: ReviewList | null;
@@ -436,7 +445,11 @@ export interface Api {
   setMemory(input: { agentId: string; text: string }): void;
   /** The user's own request, so it needs no approval. */
   createAgent(input: { job: string }): { agentId: string };
-  removeAgent(input: { agentId: string }): void;
+  /** Stops it and puts it away, with its chat, memory and settings. */
+  archiveAgent(input: { agentId: string }): void;
+  restoreAgent(input: { agentId: string }): void;
+  /** Deletes an archived agent for good. */
+  deleteAgent(input: { agentId: string }): void;
   addTime(input: { agentId: string; time: NewTime }): void;
   removeTime(input: { agentId: string; timeId: string }): void;
   updateAgent(input: {

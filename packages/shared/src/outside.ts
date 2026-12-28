@@ -3,7 +3,8 @@ import type { ApiMethod } from './protocol.ts';
 /**
  * What another program on this Mac can do through the MCP server, in the words
  * it is offered with. Left out on purpose: anything that answers for the user
- * (approving, declining, chatting as them), sign-ins, and keys.
+ * (approving, declining, chatting as them), sign-ins, keys, and what can't be
+ * taken back, such as deleting an agent.
  */
 export const outside = {
   state:
@@ -25,7 +26,10 @@ export const outside = {
   setModelServer:
     'Use another server that speaks OpenAI’s API, or null for none.',
   createAgent: 'Create an agent from a description of its job.',
-  removeAgent: 'Stop and remove an agent. Its files are moved aside.',
+  archiveAgent:
+    'Stop an agent and put it away. Its chat, memory and settings are kept.',
+  restoreAgent:
+    'Bring an archived agent back. Ids come from archived in nightwatch_state.',
   setInstructions: 'Replace an agent’s instructions with new text.',
   setMemory: 'Replace an agent’s memory with new text.',
   addTime: 'Add a time for an agent to run.',

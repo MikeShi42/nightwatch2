@@ -28,22 +28,21 @@ function TextPage(props: {
   const { busy, problem, act } = useAction();
   return (
     <>
-      <div className="page-title">
-        <h1>{title}</h1>
-        {draft === null && (
-          <Button
-            onClick={() => {
-              setDraft(text);
-            }}
-          >
-            Edit
-          </Button>
-        )}
-      </div>
       {draft === null ? (
-        <div className="markdown">
-          {text ? <Markdown>{text}</Markdown> : <p>{empty}</p>}
-        </div>
+        <>
+          <div className="markdown">
+            {text ? <Markdown>{text}</Markdown> : <p>{empty}</p>}
+          </div>
+          <Buttons>
+            <Button
+              onClick={() => {
+                setDraft(text);
+              }}
+            >
+              Edit
+            </Button>
+          </Buttons>
+        </>
       ) : (
         <form
           className="page-edit"
@@ -119,59 +118,41 @@ export function Instructions({ agentId }: { agentId: string }) {
   );
 }
 
-/** Its name, changed right where it stands. */
+/** Its name, in a field that is always there to type in. */
 function Name({ agent }: { agent: AgentDetail }) {
   const [draft, setDraft] = useState<string | null>(null);
   const { busy, problem, act } = useAction();
+  const changed = draft !== null && draft.trim() !== agent.name;
   return (
-    <section className="rows">
-      <form
-        className="setting"
-        onSubmit={event => {
-          event.preventDefault();
-          if (!draft?.trim()) return;
-          act(async () => {
-            await call('updateAgent', { agentId: agent.id, name: draft });
-            setDraft(null);
-          });
-        }}
-      >
-        <label className="nw-grow" htmlFor="agent-name">
-          Name
-        </label>
-        {draft === null ? (
+    <form
+      className="name-field"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!changed || !draft.trim()) return;
+        act(async () => {
+          await call('updateAgent', { agentId: agent.id, name: draft });
+          setDraft(null);
+        });
+      }}
+    >
+      <label htmlFor="agent-name">Agent’s name</label>
+      <div>
+        <input
+          id="agent-name"
+          maxLength={40}
+          value={draft ?? agent.name}
+          onChange={event => {
+            setDraft(event.target.value);
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape') setDraft(null);
+          }}
+        />
+        {changed && (
           <>
-            <span id="agent-name">{agent.name}</span>
-            <Button
-              onClick={() => {
-                setDraft(agent.name);
-              }}
-            >
-              Rename
-            </Button>
-          </>
-        ) : (
-          <>
-            <input
-              id="agent-name"
-              className="name-input"
-              autoFocus
-              maxLength={40}
-              value={draft}
-              onChange={event => {
-                setDraft(event.target.value);
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Escape') setDraft(null);
-              }}
-            />
-            <button
-              type="submit"
-              className="nw-button nw-main"
-              disabled={busy || !draft.trim()}
-            >
+            <Button kind="main" type="submit" disabled={busy || !draft.trim()}>
               Save
-            </button>
+            </Button>
             <Button
               kind="quiet"
               onClick={() => {
@@ -182,32 +163,42 @@ function Name({ agent }: { agent: AgentDetail }) {
             </Button>
           </>
         )}
-      </form>
+      </div>
       {problem && (
         <p className="nw-problem" role="alert">
           {problem}
         </p>
       )}
-    </section>
+    </form>
   );
 }
 
 /** Everything about an agent but its words, its access and its memory. */
 export function General({
   agentId,
-  onRemoved,
+  onArchived,
 }: {
   agentId: string;
-  onRemoved: () => void;
+  onArchived: () => void;
 }) {
   const agent = useAgent(agentId);
-  const [removing, setRemoving] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const { busy, problem, act } = useAction();
+  const { state } = useView();
   if (!agent) return null;
   const isMain = agentId === 'main';
+  const waiting =
+    state?.held.filter(
+      held => held.agentId === agentId && held.status === 'pending',
+    ).length ?? 0;
+  const archive = () => {
+    act(async () => {
+      await call('archiveAgent', { agentId });
+      onArchived();
+    });
+  };
   return (
     <>
-      <h1>General</h1>
       {!isMain && <Name agent={agent} />}
       <section className="rows">
         <h2>When it runs</h2>
@@ -282,7 +273,7 @@ export function General({
                 act(() => call('updateAgent', { agentId, until }));
               }}
             >
-              <option value="stop">Until you stop it</option>
+              <option value="stop">Until you archive it</option>
               <option value="day">Until a day</option>
             </select>
             {agent.until && (
@@ -299,27 +290,22 @@ export function General({
           </div>
           <div className="setting">
             <span className="nw-grow">
-              {removing ? `Remove ${agent.name}?` : 'Remove this agent'}
-              <small>Its files stay in the removed folder.</small>
+              {archiving ? `Archive ${agent.name}?` : 'Archive this agent'}
+              <small>
+                {archiving
+                  ? `${waiting === 1 ? 'The item' : `The ${waiting} items`} it has waiting for you will be let go.`
+                  : 'It stops and leaves the sidebar. Its chat, memory and settings are kept, so you can bring it back.'}
+              </small>
             </span>
-            {removing ? (
+            {archiving ? (
               <>
-                <Button
-                  kind="main"
-                  disabled={busy}
-                  onClick={() => {
-                    act(async () => {
-                      await call('removeAgent', { agentId });
-                      onRemoved();
-                    });
-                  }}
-                >
-                  Remove it
+                <Button kind="main" disabled={busy} onClick={archive}>
+                  Archive
                 </Button>
                 <Button
                   kind="quiet"
                   onClick={() => {
-                    setRemoving(false);
+                    setArchiving(false);
                   }}
                 >
                   Cancel
@@ -328,11 +314,13 @@ export function General({
             ) : (
               <Button
                 kind="quiet"
+                disabled={busy}
                 onClick={() => {
-                  setRemoving(true);
+                  if (waiting) setArchiving(true);
+                  else archive();
                 }}
               >
-                Remove
+                Archive
               </Button>
             )}
           </div>
@@ -341,7 +329,7 @@ export function General({
       <Built agent={agent} />
       {isMain && (
         <p className="nw-note">
-          Main works like any other agent, except that you can’t remove it.
+          Main works like any other agent, except that you can’t archive it.
         </p>
       )}
       {problem && (

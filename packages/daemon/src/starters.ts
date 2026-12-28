@@ -87,14 +87,14 @@ export const newAgentPermissions = (
       edit_instructions: 'deny',
       change_permissions: 'deny',
       settings: 'deny',
-      remove_temporary: 'deny',
-      remove_lasting: 'deny',
+      archive_temporary: 'deny',
+      archive_lasting: 'deny',
     },
   },
   itself,
 });
 
-/** Main comes with the app. It works like any other agent, but can't be removed. */
+/** Main comes with the app. It works like any other agent, but can't be archived. */
 export const main: NewAgent = {
   id: 'main',
   file: { name: 'Main', icon: 'star' },
@@ -116,8 +116,8 @@ Write like a person. One pick, one reason, no reports in chat.`,
         edit_instructions: 'ask',
         change_permissions: 'ask',
         settings: 'allow',
-        remove_temporary: 'allow',
-        remove_lasting: 'ask',
+        archive_temporary: 'allow',
+        archive_lasting: 'ask',
       },
     },
     itself,

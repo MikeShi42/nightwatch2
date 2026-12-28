@@ -240,15 +240,15 @@ test('Main can change permissions, and more freedom always needs a yes', async (
   );
 });
 
-test('Main asks before it removes an agent that stays', async () => {
+test('Main asks before it archives an agent that stays', async () => {
   await using h = await ready();
   h.model.script(
     'Main',
-    [{ call: 'remove_agent', args: { agent: 'inbox' } }],
+    [{ call: 'archive_agent', args: { agent: 'inbox' } }],
     'Asked.',
   );
-  await h.api.send({ agentId: 'main', text: 'Remove Mailroom' });
-  expect(await h.pending()).toMatchObject([{ title: 'Remove Mailroom' }]);
+  await h.api.send({ agentId: 'main', text: 'Archive Mailroom' });
+  expect(await h.pending()).toMatchObject([{ title: 'Archive Mailroom' }]);
   expect(h.api.state().agents).toHaveLength(2);
   await approveAll(h);
   await h.daemon.idle();

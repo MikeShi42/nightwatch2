@@ -139,7 +139,7 @@ test('an agent opens at its latest, also after its settings', async ({
   const last = page.getByText('The very last line.');
   await expect(last).toBeInViewport();
   await page.getByRole('tab', { name: 'Settings' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
+  await expect(page.getByRole('tab', { name: 'General' })).toBeInViewport();
   await page.getByRole('tab', { name: 'Chat' }).click();
   await expect(last).toBeInViewport();
 });

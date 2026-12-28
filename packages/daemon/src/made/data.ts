@@ -71,6 +71,11 @@ export class AgentData {
     return said === 'No rows.' ? '' : said;
   }
 
+  eraseOne(agentId: string) {
+    for (const end of ['', '-wal', '-shm', '-journal'])
+      rmSync(`${this.#path(agentId)}${end}`, { force: true });
+  }
+
   erase() {
     rmSync(this.#folder, { recursive: true, force: true });
   }

@@ -303,6 +303,10 @@ strong {
 .agents > button > :nth-child(2) {
   flex: 1;
 }
+.agents > .archived-link {
+  color: #a4a4aa;
+  font-size: 13px;
+}
 .unread {
   flex: none;
   width: 6px;
@@ -858,10 +862,30 @@ strong {
   font-size: 13px;
   color: var(--muted);
 }
-.page-title {
+.name-field {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+}
+.name-field label {
+  font-size: 14px;
+  font-weight: 500;
+}
+.name-field > div {
+  display: flex;
+  gap: 8px;
+}
+.name-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  box-sizing: border-box;
+  border: 1px solid #333338;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--text);
+  font-size: 15px;
+  padding: 0 11px;
 }
 .page-edit {
   display: flex;

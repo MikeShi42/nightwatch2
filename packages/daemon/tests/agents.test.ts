@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { expect, test } from 'vitest';
 
@@ -50,9 +51,9 @@ test('the user can make an agent, talk to it and remove it', async () => {
   await h.daemon.idle();
   expect(await said(h, agentId)).toEqual(['Which kind of job?']);
 
-  await h.api.removeAgent({ agentId });
+  await h.api.archiveAgent({ agentId });
   expect(h.api.state().agents.map(({ id }) => id)).toEqual(['main', 'inbox']);
-  await expect(h.api.removeAgent({ agentId: 'main' })).rejects.toThrow();
+  await expect(h.api.archiveAgent({ agentId: 'main' })).rejects.toThrow();
 
   // The next one with the same name starts from nothing.
   const next = await h.api.createAgent({ job: 'watch for new job openings' });
@@ -300,4 +301,79 @@ test('an agent can be renamed, once per name, and back', async () => {
   const [change] = h.api.state().changes;
   await h.api.undo({ changeId: change?.id ?? 0 });
   expect(name()).toBe('Mailroom');
+});
+
+test('an archived agent comes back as it was, and carries on from there', async () => {
+  await using h = await ready();
+  h.model.script('Mailroom', 'Noted.');
+  await h.api.send({ agentId: 'inbox', text: 'Call me Maya' });
+  await h.daemon.idle();
+  await h.api.setMemory({ agentId: 'inbox', text: 'Goes by Maya' });
+  await h.api.addTime({
+    agentId: 'inbox',
+    time: { kind: 'once', date: '2026-12-29', time: '09:00', task: 'Look' },
+  });
+  await h.api.archiveAgent({ agentId: 'inbox' });
+  expect(h.api.state()).toMatchObject({
+    agents: [{ id: 'main' }],
+    archived: [{ id: 'inbox', name: 'Mailroom', archivedAt: h.clock.now() }],
+  });
+  // Two nights and its one time go by.
+  h.system.idle = 3600;
+  h.clock.sleepUntil(h.clock.now() + 2 * 24 * 60 * 60_000);
+  await h.daemon.idle();
+  await h.restart();
+  await h.daemon.idle();
+  expect(h.api.state().runs).toEqual([]);
+
+  // Someone else has its name by now.
+  const other = await h.api.createAgent({ job: 'Read the news' });
+  await h.api.updateAgent({ agentId: other.agentId, name: 'Mailroom' });
+  await h.api.restoreAgent({ agentId: 'inbox' });
+  await h.daemon.idle();
+  expect(h.api.state().archived).toEqual([]);
+  expect(h.api.state().missed).toBeNull();
+  const back = await h.api.agent({ agentId: 'inbox' });
+  expect(back).toMatchObject({ name: 'Mailroom 2', memory: 'Goes by Maya' });
+  expect(back.times).toHaveLength(1);
+  expect(await said(h, 'inbox')).toContain('Noted.');
+});
+
+test('a temporary agent is archived after its last day, and can stay', async () => {
+  await using h = await ready();
+  await h.api.updateAgent({ agentId: 'inbox', until: '2026-12-28' });
+  h.clock.sleepUntil('2026-12-30T00:01:00-08:00');
+  await pass(h, '2026-12-30T00:03:00-08:00');
+  expect(h.api.state().archived).toMatchObject([{ id: 'inbox' }]);
+  await h.api.restoreAgent({ agentId: 'inbox' });
+  h.clock.advance(5 * 60_000);
+  await h.daemon.idle();
+  expect(h.api.state().agents).toMatchObject([
+    { id: 'main' },
+    { id: 'inbox', temporary: false },
+  ]);
+});
+
+test('only an archived agent can be deleted, and nothing of it is left', async () => {
+  await using h = await ready();
+  h.model.script('Mailroom', 'A secret word.');
+  await h.api.send({ agentId: 'inbox', text: 'Hi' });
+  await h.daemon.idle();
+  await expect(h.api.deleteAgent({ agentId: 'inbox' })).rejects.toThrow(
+    'isn’t in the archive',
+  );
+  await h.api.archiveAgent({ agentId: 'inbox' });
+  await h.api.deleteAgent({ agentId: 'inbox' });
+  expect(h.api.state().archived).toEqual([]);
+  const left = (await readdir(h.root, { recursive: true })).filter(name =>
+    /(^|\/)inbox(\.|$|\/)/.test(name),
+  );
+  expect(left).toEqual([]);
+  // Its tokens were still used.
+  const { agents } = await h.api.usage({ days: null });
+  expect(agents.map(({ name }) => name)).toContain('Mailroom, deleted');
+  await h.restart();
+  // Its id is never used again, so nobody takes over what it was.
+  const next = await h.api.createAgent({ job: 'inbox' });
+  expect(next.agentId).toBe('inbox-2');
 });

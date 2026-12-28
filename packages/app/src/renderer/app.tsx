@@ -11,6 +11,7 @@ import {
 import { formatTokens, type AppState } from '@nightwatch/shared';
 import { useState } from 'react';
 import { NewAgent } from './agent-pages.tsx';
+import { Archived } from './archived.tsx';
 import { Chat, type Tab } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { DownloadBar, inCloud } from './models.tsx';
@@ -20,8 +21,13 @@ import { OpenAgent } from './open-agent.ts';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
 
-/** An agent's id, or one of the two pages that aren't agents. */
-type Page = { agent: string } | 'connections' | 'settings';
+/** An agent's id, or one of the pages that aren't agents. */
+type Page = { agent: string } | keyof typeof pageNames;
+const pageNames = {
+  archived: 'Archived',
+  connections: 'Connections',
+  settings: 'Settings',
+};
 
 export function App() {
   const { state, lost } = useView();
@@ -147,6 +153,15 @@ function Main({ state }: { state: AppState }) {
                   )}
                 </button>
               ))}
+              {state.archived.length > 0 && (
+                <button
+                  type="button"
+                  className="archived-link"
+                  {...link('archived')}
+                >
+                  {state.archived.length} archived
+                </button>
+              )}
             </div>
             <div className="sidebar-end">
               <button type="button" disabled={early} {...link('connections')}>
@@ -185,11 +200,7 @@ function Main({ state }: { state: AppState }) {
           {agent && <AgentIcon icon={agent.icon} />}
           <span className="nw-grow">
             {agent?.name ??
-              (page === 'settings'
-                ? 'Settings'
-                : page === 'connections'
-                  ? 'Connections'
-                  : 'Main')}
+              (typeof page === 'string' ? pageNames[page] : 'Main')}
           </span>
           {agentId && (agentId !== 'main' || state.setup.stage === 'done') && (
             <div className="tabs" role="tablist">
@@ -221,6 +232,14 @@ function Main({ state }: { state: AppState }) {
           <Settings state={state} />
         ) : page === 'connections' ? (
           <Connections state={state} />
+        ) : page === 'archived' ? (
+          <Archived
+            state={state}
+            onRestored={agentId => {
+              setTab('chat');
+              setPage({ agent: agentId });
+            }}
+          />
         ) : (
           <OpenAgent
             value={agentId => {

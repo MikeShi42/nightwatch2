@@ -62,7 +62,7 @@ export const connections = {
       create_asked: {
         name: 'Create lasting agents you ask for',
         group: 'Reversible',
-        about: 'Agents that stay until you remove them.',
+        about: 'Agents that stay until you archive them.',
       },
       create_unasked: {
         name: 'Create lasting agents you didn’t ask for',
@@ -74,15 +74,15 @@ export const connections = {
       },
       change_permissions: { name: 'Change permissions', group: 'Reversible' },
       settings: { name: 'Change Nightwatch’s settings', group: 'Reversible' },
-      remove_temporary: {
-        name: 'Remove temporary agents',
-        group: 'Non-reversible',
+      archive_temporary: {
+        name: 'Archive temporary agents',
+        group: 'Reversible',
         about:
-          'Agents with a last day. They also leave by themselves after it.',
+          'Agents with a last day. They are also archived by themselves after it.',
       },
-      remove_lasting: {
-        name: 'Remove lasting agents',
-        group: 'Non-reversible',
+      archive_lasting: {
+        name: 'Archive lasting agents',
+        group: 'Reversible',
         about: 'Agents that have no last day, such as the ones you set up.',
       },
     },

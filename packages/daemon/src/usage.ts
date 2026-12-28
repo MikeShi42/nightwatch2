@@ -45,7 +45,7 @@ export const tokenUse = (
       id,
       name:
         names[id] ??
-        (own.at(-1)?.agent ? `${own.at(-1)?.agent ?? ''}, removed` : 'Other'),
+        (own.at(-1)?.agent ? `${own.at(-1)?.agent ?? ''}, deleted` : 'Other'),
       ...add(own),
     })),
   ),

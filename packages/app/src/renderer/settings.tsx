@@ -104,7 +104,7 @@ export function Settings({ state }: { state: AppState }) {
           <h2>Start over</h2>
           <Row
             title="Reset Nightwatch and run setup again"
-            note="Clears agents, permissions and memory. Keeps connections and downloaded models."
+            note="Deletes agents, archived ones too, with their permissions and memory. Keeps connections and downloaded models."
           >
             {resetting ? (
               <>

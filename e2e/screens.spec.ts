@@ -210,7 +210,7 @@ test('permissions', async ({ night, open }) => {
   await shot('31-permissions');
   await page.getByRole('button', { name: 'Main' }).click();
   await agentSettings(page, 'Permissions');
-  await page.getByText('What Main can do').waitFor();
+  await page.getByText('Your agents', { exact: true }).waitFor();
   await shot('32-main-permissions');
 });
 

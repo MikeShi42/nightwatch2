@@ -8,7 +8,7 @@ async function ready(night: Harness) {
   await night.api.finishSetup();
 }
 
-test('make an agent, try it, give it times, and remove it', async ({
+test('make an agent, try it, give it times, archive it and delete it', async ({
   night,
   open,
 }) => {
@@ -47,8 +47,7 @@ test('make an agent, try it, give it times, and remove it', async ({
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(page.getByText('Every weekday at 9:30 am')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove it' }).click();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(
     page.getByRole('button', { name: 'Watch the bike' }),
   ).toBeHidden();
@@ -56,6 +55,22 @@ test('make an agent, try it, give it times, and remove it', async ({
     'placeholder',
     'Message Main',
   );
+
+  await page.getByRole('button', { name: '1 archived' }).click();
+  const archived = page.getByRole('group', { name: 'Watch the bike' });
+  await expect(archived).toContainText('Archived December 2');
+  if (shots) await page.screenshot({ path: `${shots}/87-archived.png` });
+  await archived.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByText('It’s $1,180 today.')).toBeVisible();
+
+  await agentSettings(page, 'General');
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await page.getByRole('button', { name: '1 archived' }).click();
+  await archived.getByRole('button', { name: 'Delete' }).click();
+  await expect(archived).toContainText('This can’t be undone.');
+  await archived.getByRole('button', { name: 'Delete for good' }).click();
+  await expect(page.getByText('Nothing here.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'archived' })).toBeHidden();
 });
 
 test('memory can be read, edited, and corrected by chat', async ({
@@ -117,8 +132,7 @@ test('an agent is renamed where its settings are', async ({ night, open }) => {
   const agents = page.getByRole('navigation');
   await agents.getByRole('button', { name: 'Mailroom' }).click();
   await page.getByRole('tab', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Rename' }).click();
-  const name = page.getByRole('textbox', { name: 'Name' });
+  const name = page.getByRole('textbox', { name: 'Agent’s name' });
   await name.fill('watch the Bike');
   await name.press('Enter');
   await expect(page.getByRole('alert')).toContainText('already is an agent');
@@ -176,7 +190,7 @@ test('unsubscribing is asked for, sender by sender', async ({
 
   await agentSettings(page, 'Permissions');
   await page
-    .getByRole('button', { name: /Non-reversible.*Remove temporary/ })
+    .getByRole('button', { name: /^Reversible.*allow, 2 ask, 6 deny/ })
     .click();
   await expect(page.getByText('Agents with a last day.')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });

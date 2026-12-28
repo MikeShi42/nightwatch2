@@ -239,7 +239,13 @@ test('a setup from before is finished, and its steps are brought up to date', as
   await h.daemon.idle();
   const permissions = join(h.root, 'home/agents/inbox/permissions.json');
   const access = await readFile(permissions, 'utf8');
-  await writeFile(permissions, access.replace(/\s*"unsubscribe": "ask",/, ''));
+  await writeFile(
+    permissions,
+    access
+      .replace(/\s*"unsubscribe": "ask",/, '')
+      .replace('archive_temporary', 'remove_temporary')
+      .replace('"archive_lasting": "deny"', '"remove_lasting": "ask"'),
+  );
   const agentFile = join(h.root, 'home/agents/inbox/agent.json');
   await writeFile(
     agentFile,
@@ -256,6 +262,9 @@ test('a setup from before is finished, and its steps are brought up to date', as
   });
   expect(steps(await readFile(file, 'utf8'))).toBe(steps(now));
   expect(await readFile(permissions, 'utf8')).toContain('"unsubscribe": "ask"');
+  const now2 = await readFile(permissions, 'utf8');
+  expect(now2).toContain('"archive_lasting": "ask"');
+  expect(now2).not.toContain('remove_');
   expect(h.api.state().agents[1]?.name).toBe('Mailroom');
   // Steps the user changed are theirs, and so is a name.
   await h.api.updateAgent({ agentId: 'inbox', name: 'Inbox' });
