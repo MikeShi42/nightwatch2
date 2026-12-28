@@ -1,0 +1,52 @@
+import type { Block, PageSummary, PageView } from '@nightwatch/shared';
+import type { Store } from '../store.ts';
+import type { Made, MadeThing } from './made.ts';
+import { compile } from './render.ts';
+
+export interface StoredPage extends PageSummary {
+  name: string;
+  blocks: Block[];
+  /** Which version of each of the agent's own components it was made with. */
+  looks: Record<string, number>;
+}
+
+/** A page as the app draws it. `look` tries an earlier version of a part. */
+export function pageView(
+  id: string,
+  { store, made }: { store: Store; made: Made },
+  look?: number,
+): PageView {
+  const page = store.page(id);
+  if (!page) throw new Error('That page is gone.');
+  const { looks, ...rest } = page;
+  const wanted = look === undefined ? undefined : store.version(look);
+  const shown = { ...looks };
+  if (
+    wanted &&
+    wanted.agentId === page.agentId &&
+    wanted.kind === 'component' &&
+    wanted.name in looks
+  )
+    shown[wanted.name] = wanted.id;
+  return {
+    ...rest,
+    code: Object.fromEntries(
+      Object.entries(shown).flatMap(([name, version]) => {
+        const data = store.version(version)?.data;
+        return data
+          ? [[name, compile((JSON.parse(data) as MadeThing).code)]]
+          : [];
+      }),
+    ),
+    versions: Object.keys(looks).flatMap(component =>
+      made
+        .versions(page.agentId, 'component', component)
+        .map(({ id: version, at }) => ({
+          id: version,
+          component,
+          at,
+          current: version === shown[component],
+        })),
+    ),
+  };
+}

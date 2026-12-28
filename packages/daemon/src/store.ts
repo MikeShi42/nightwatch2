@@ -1,5 +1,6 @@
-import type { HeldAction, HeldStatus } from '@nightwatch/shared';
+import type { HeldAction, HeldStatus, MadeKind } from '@nightwatch/shared';
 import { mkdirSync } from 'node:fs';
+import type { StoredPage } from './made/pages.ts';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -28,6 +29,38 @@ export interface RunRecord {
   error: string | null;
 }
 
+/** One look a tool or component has had. */
+export interface Version {
+  id: number;
+  agentId: string;
+  kind: MadeKind;
+  name: string;
+  at: number;
+  /** Its file and code, as JSON. */
+  data: string;
+  uses: number;
+  /** Why it failed the last time it was used. */
+  error: string | null;
+  errorAt: number | null;
+}
+
+/** One change to how Nightwatch works, kept so it can be undone. */
+export interface Edit {
+  id: number;
+  at: number;
+  /** An agent's id, "user", or "outside" for another program. */
+  by: string;
+  /** What was changed, such as "setting:idleMinutes" or "instructions:inbox". */
+  target: string;
+  title: string;
+  before: unknown;
+  after: unknown;
+  /** The same two, as the user reads them. */
+  was: string;
+  now: string;
+  undone: boolean;
+}
+
 /** Everything that changes while agents work. */
 export class Store {
   #db: DatabaseSync;
@@ -50,9 +83,17 @@ export class Store {
       CREATE TABLE IF NOT EXISTS facts (
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS changes (
-        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, agent_id TEXT,
-        what TEXT NOT NULL, before TEXT NOT NULL, after TEXT NOT NULL
+      CREATE TABLE IF NOT EXISTS edits (
+        id INTEGER PRIMARY KEY, data TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS versions (
+        id INTEGER PRIMARY KEY, agent_id TEXT NOT NULL, kind TEXT NOT NULL,
+        name TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL,
+        uses INTEGER NOT NULL DEFAULT 0, error TEXT, error_at INTEGER
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS pages (
+        id TEXT PRIMARY KEY, agent_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL, data TEXT NOT NULL
       ) STRICT;
     `);
   }
@@ -165,23 +206,110 @@ export class Store {
         error: row.error === null ? null : String(row.error),
       }));
 
-  recordChange(change: {
-    at: number;
+  addEdit(edit: Omit<Edit, 'id'>): number {
+    return Number(
+      this.#db
+        .prepare('INSERT INTO edits (data) VALUES (?)')
+        .run(JSON.stringify(edit)).lastInsertRowid,
+    );
+  }
+
+  saveEdit({ id, ...edit }: Edit) {
+    this.#db
+      .prepare('UPDATE edits SET data = ? WHERE id = ?')
+      .run(JSON.stringify(edit), id);
+  }
+
+  #edit = (row: Record<string, unknown>) => ({
+    ...(JSON.parse(String(row.data)) as Omit<Edit, 'id'>),
+    id: Number(row.id),
+  });
+
+  edit(id: number): Edit | undefined {
+    const row = this.#db.prepare('SELECT * FROM edits WHERE id = ?').get(id);
+    return row && this.#edit(row);
+  }
+
+  /** Newest first. */
+  edits = (limit = 200): Edit[] =>
+    this.#db
+      .prepare('SELECT * FROM edits ORDER BY id DESC LIMIT ?')
+      .all(limit)
+      .map(this.#edit);
+
+  addVersion(version: {
     agentId: string;
-    what: string;
-    before: string;
-    after: string;
+    kind: MadeKind;
+    name: string;
+    at: number;
+    data: string;
   }) {
+    const { agentId, kind, name, at, data } = version;
     this.#db
       .prepare(
-        'INSERT INTO changes (at, agent_id, what, before, after) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO versions (agent_id, kind, name, at, data) VALUES (?, ?, ?, ?, ?)',
       )
-      .run(change.at, change.agentId, change.what, change.before, change.after);
+      .run(agentId, kind, name, at, data);
+  }
+
+  #version = (row: Record<string, unknown>): Version => ({
+    id: Number(row.id),
+    agentId: String(row.agent_id),
+    kind: row.kind as MadeKind,
+    name: String(row.name),
+    at: Number(row.at),
+    data: String(row.data),
+    uses: Number(row.uses),
+    error: typeof row.error === 'string' ? row.error : null,
+    errorAt: row.error_at === null ? null : Number(row.error_at),
+  });
+
+  /** Newest first. */
+  versions = (agentId: string, kind: MadeKind, name: string): Version[] =>
+    this.#db
+      .prepare(
+        'SELECT * FROM versions WHERE agent_id = ? AND kind = ? AND name = ? ORDER BY id DESC',
+      )
+      .all(agentId, kind, name)
+      .map(this.#version);
+
+  version(id: number): Version | undefined {
+    const row = this.#db.prepare('SELECT * FROM versions WHERE id = ?').get(id);
+    return row && this.#version(row);
+  }
+
+  /** Counts a use. Working again clears the last error. */
+  useVersion(id: number, at: number, error: string | null) {
+    this.#db
+      .prepare(
+        'UPDATE versions SET uses = uses + 1, error = ?, error_at = ? WHERE id = ?',
+      )
+      .run(error, error === null ? null : at, id);
+  }
+
+  /** It was drawn, and that failed. Being drawn again isn't another use. */
+  versionFailed(id: number, at: number, error: string) {
+    this.#db
+      .prepare('UPDATE versions SET error = ?, error_at = ? WHERE id = ?')
+      .run(error, at, id);
+  }
+
+  savePage(page: StoredPage) {
+    this.#db
+      .prepare(
+        'INSERT OR REPLACE INTO pages (id, agent_id, created_at, data) VALUES (?, ?, ?, ?)',
+      )
+      .run(page.id, page.agentId, page.createdAt, JSON.stringify(page));
+  }
+
+  page(id: string): StoredPage | undefined {
+    const row = this.#db.prepare('SELECT data FROM pages WHERE id = ?').get(id);
+    return row && (JSON.parse(String(row.data)) as StoredPage);
   }
 
   clear() {
     this.#db.exec(
-      'DELETE FROM held; DELETE FROM runs; DELETE FROM facts; DELETE FROM changes;',
+      'DELETE FROM held; DELETE FROM runs; DELETE FROM facts; DELETE FROM edits; DELETE FROM versions; DELETE FROM pages;',
     );
   }
 

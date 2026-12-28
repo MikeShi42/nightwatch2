@@ -7,6 +7,9 @@ const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 const agent = v.object({ agentId: id });
 const none = v.undefined();
 const words = v.pipe(v.string(), v.maxLength(200));
+const whole = v.pipe(v.number(), v.integer(), v.minValue(0));
+const days = (low: number, high: number) =>
+  v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
 
 /** What each call accepts. The daemon checks it before doing anything. */
 export const AppMethods = {
@@ -108,12 +111,29 @@ export const AppMethods = {
   }),
   seen: none,
   answerMissedNight: v.object({ answer: v.picklist(['run', 'wait']) }),
-  updateSchedulingSettings: v.partial(
+  updateSettings: v.partial(
     v.object({
       idleMinutes: v.pipe(v.number(), v.minValue(0), v.maxValue(240)),
       onlyWhenPluggedIn: v.boolean(),
       keepAwake: v.boolean(),
       startAtLogin: v.boolean(),
+      quietAfterDays: days(1, 14),
+      ideasEveryDays: days(0, 60),
     }),
   ),
+  undo: v.object({ changeId: whole }),
+  page: v.object({ pageId: id, look: v.optional(whole) }),
+  useLook: v.object({ pageId: id, look: whole }),
+  pressPage: v.object({ pageId: id, button: words }),
+  pageFailed: v.object({
+    pageId: id,
+    component: id,
+    error: v.pipe(v.string(), v.maxLength(2000)),
+  }),
+  restoreBuilt: v.object({ agentId: id, versionId: whole }),
+  removeBuilt: v.object({
+    agentId: id,
+    kind: v.picklist(['tool', 'component']),
+    name: id,
+  }),
 } satisfies { [M in ApiMethod]: v.GenericSchema<unknown, ApiInput<M>> };

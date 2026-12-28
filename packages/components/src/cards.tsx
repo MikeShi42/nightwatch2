@@ -1,6 +1,8 @@
 import {
   formatTokens,
+  plural,
   type AgentDetail,
+  type Change,
   type RunProgress,
 } from '@nightwatch/shared';
 import { useState } from 'react';
@@ -206,6 +208,67 @@ export function ConnectCard(props: {
         ))}
       </Well>
       {problem && !connecting && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+/** What was changed, and a way back. The app fills this in, never an agent. */
+export function ReceiptCard(props: {
+  changes: Change[];
+  busy: boolean;
+  problem: string | null;
+  onUndo: (id: number) => void;
+}) {
+  const { changes, busy, problem, onUndo } = props;
+  const one = changes.length === 1;
+  return (
+    <Card
+      icon="star"
+      title={`Changed ${plural(changes.length, changes.every(({ now }) => now) ? 'setting' : 'thing')}`}
+      note={
+        one
+          ? 'You asked for it'
+          : `You asked for ${changes.length === 2 ? 'both' : 'these'}`
+      }
+    >
+      <Well>
+        {changes.map(({ id, title, was, now, undone }) => (
+          <div
+            className="nw-connection"
+            key={id}
+            role="group"
+            aria-label={title}
+          >
+            <span className="nw-grow">
+              <span className="nw-line nw-medium">{title}</span>
+              {now && (
+                <span className="nw-line nw-muted">
+                  {was} to {now}
+                </span>
+              )}
+            </span>
+            {undone ? (
+              <span className="nw-muted">Undone</span>
+            ) : (
+              <Button
+                kind="quiet"
+                disabled={busy}
+                aria-label={`Undo ${title}`}
+                onClick={() => {
+                  onUndo(id);
+                }}
+              >
+                Undo
+              </Button>
+            )}
+          </div>
+        ))}
+      </Well>
+      {problem && (
         <p className="nw-problem" role="alert">
           {problem}
         </p>

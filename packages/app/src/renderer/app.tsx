@@ -15,6 +15,7 @@ import { ChooseModel } from './choose-model.tsx';
 import { DownloadBar, inCloud } from './models.tsx';
 import { Connections } from './connections.tsx';
 import { Settings } from './settings.tsx';
+import { OpenAgent } from './open-agent.ts';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
 
@@ -201,16 +202,23 @@ function Main({ state }: { state: AppState }) {
         ) : page === 'connections' ? (
           <Connections state={state} />
         ) : (
-          <Chat
-            key={agent?.id ?? 'main'}
-            agentId={agent?.id ?? 'main'}
-            state={state}
-            tab={tab}
-            onTab={setTab}
-            onSettings={() => {
-              setPage('settings');
+          <OpenAgent
+            value={agentId => {
+              setTab('chat');
+              setPage({ agent: agentId });
             }}
-          />
+          >
+            <Chat
+              key={agent?.id ?? 'main'}
+              agentId={agent?.id ?? 'main'}
+              state={state}
+              tab={tab}
+              onTab={setTab}
+              onSettings={() => {
+                setPage('settings');
+              }}
+            />
+          </OpenAgent>
         )}
       </main>
     </div>

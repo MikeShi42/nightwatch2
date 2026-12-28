@@ -1,4 +1,4 @@
-import { AppMethods, type DaemonEvent } from '@nightwatch/shared';
+import { AppMethods, outside, type DaemonEvent } from '@nightwatch/shared';
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
@@ -6,8 +6,6 @@ import * as v from 'valibot';
 import type { Daemon } from './daemon.ts';
 import { readLines } from './socket-lines.ts';
 
-/** What other tools on this Mac may do: look, and nothing else. */
-const readOnly = ['state', 'conversation', 'agent'] as const;
 const RequestSchema = v.object({
   id: v.number(),
   method: v.string(),
@@ -20,13 +18,15 @@ const RequestSchema = v.object({
 export async function listen(options: {
   path: string;
   daemon: Daemon;
-  /** Off for the inspection socket. */
+  /** Off for other programs, which can't answer for the user. */
   full: boolean;
 }): Promise<{ close(): Promise<void> }> {
   const { path, daemon, full } = options;
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   rmSync(path, { force: true });
-  const allowed = new Set<string>(full ? Object.keys(AppMethods) : readOnly);
+  const allowed = new Set<string>(
+    full ? Object.keys(AppMethods) : Object.keys(outside),
+  );
   const open = new Set<Socket>();
   const server: Server = createServer(socket => {
     open.add(socket);
@@ -57,7 +57,8 @@ export async function listen(options: {
         throw new Error(`${request.method} isn’t available here.`);
       const method = request.method as keyof typeof AppMethods;
       const input = v.parse(AppMethods[method], request.input);
-      const call = daemon.api[method] as (input: unknown) => unknown;
+      const api = full ? daemon.api : daemon.outside;
+      const call = api[method] as (input: unknown) => unknown;
       return { id, result: (await call(input)) ?? null };
     } catch (error) {
       return {

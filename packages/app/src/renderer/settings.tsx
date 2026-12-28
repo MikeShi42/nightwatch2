@@ -28,7 +28,7 @@ export function Settings({ state }: { state: AppState }) {
   const [resetting, setResetting] = useState(false);
   const { busy, problem, act } = useAction();
   const change = (next: Partial<AppState['settings']>) => {
-    act(() => call('updateSchedulingSettings', next));
+    act(() => call('updateSettings', next));
   };
   const flip = (
     name: string,

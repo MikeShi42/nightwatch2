@@ -163,9 +163,18 @@ test('a night asleep is explained, and can be made up', async ({
   await expect(
     page.getByText('asleep from 11:04 pm to 7:42 am, with the lid closed'),
   ).toBeVisible();
-  night.model.script('Inbox', ...work);
+  const finish = Promise.withResolvers<string>();
+  night.model.script('Inbox', ...work.slice(0, -1), () => finish.promise);
   night.model.script('Main', publish, 'Done.');
   await page.getByRole('button', { name: 'Run now' }).click();
+  // What it finds shows up while it works, under the same one title.
+  await expect(
+    page.getByRole('button', { name: /Reply to Priya/ }),
+  ).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing ran last night',
+  );
+  finish.resolve('Done.');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Two things need you',
   );

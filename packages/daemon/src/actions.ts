@@ -67,6 +67,7 @@ export const connections = {
         group: 'Reversible',
       },
       change_permissions: { name: 'Change permissions', group: 'Reversible' },
+      settings: { name: 'Change Nightwatch’s settings', group: 'Reversible' },
       remove_temporary: {
         name: 'Remove temporary agents',
         group: 'Non-reversible',
@@ -82,6 +83,10 @@ export const connections = {
     actions: {
       edit: { name: 'Edit its instructions and times', group: 'Reversible' },
       remember: { name: 'Save memories', group: 'Reversible' },
+      build: {
+        name: 'Keep data and build its own tools and pages',
+        group: 'Reversible',
+      },
       more_access: { name: 'Ask for more access', group: 'Reversible' },
     },
   },

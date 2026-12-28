@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { build } from 'esbuild';
-import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
 import { build as buildPages } from 'vite';
 
@@ -34,6 +35,7 @@ await Promise.all([
     entryPoints: {
       daemon: at('packages/daemon/src/main.ts'),
       mcp: at('packages/daemon/src/mcp.ts'),
+      'data-query': at('packages/daemon/src/made/data-query.ts'),
     },
     outdir: out,
     outExtension: { '.js': '.mjs' },
@@ -42,6 +44,32 @@ await Promise.all([
     banner: {
       js: "import { createRequire as nwRequire } from 'node:module'; const require = nwRequire(import.meta.url);",
     },
+  }),
+  // Pi's sandbox for code agents write. It starts a thread from this file.
+  build({
+    ...node,
+    format: 'esm',
+    stdin: {
+      contents: "import '@earendil-works/pi-codemode/worker';",
+      resolveDir: at('packages/daemon'),
+    },
+    outfile: `${out}/codemode-worker.mjs`,
+  }),
+  build({
+    bundle: true,
+    minify: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'chrome150',
+    logLevel: 'warning',
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+    loader: { '.woff2': 'dataurl', '.woff': 'empty' },
+    entryPoints: [
+      at('packages/app/src/frame/frame.tsx'),
+      at('packages/app/src/frame/frame.css'),
+    ],
+    outdir: `${out}/frame`,
   }),
   buildPages({
     configFile: false,
@@ -52,6 +80,17 @@ await Promise.all([
     build: { outDir: `${out}/renderer`, emptyOutDir: true },
   }),
 ]);
+
+cpSync(at('packages/app/src/frame/frame.html'), `${out}/frame/frame.html`);
+// Agents read these, to copy and change.
+cpSync(at('packages/components/library'), `${out}/library`, {
+  recursive: true,
+});
+const sandbox = createRequire(
+  realpathSync(at('packages/daemon/node_modules/@earendil-works/pi-codemode')) +
+    '/package.json',
+);
+cpSync(sandbox.resolve('quickjs-wasi/quickjs.wasm'), `${out}/quickjs.wasm`);
 
 // Only the model server and its libraries, not the archive's other tools.
 const llama = at('vendor/llama');

@@ -1,5 +1,5 @@
 import { Button, Buttons } from '@nightwatch/components';
-import type { AgentDetail, NewTime } from '@nightwatch/shared';
+import { plural, type AgentDetail, type NewTime } from '@nightwatch/shared';
 import { useCallback, useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
 import { call, useView } from './store.ts';
@@ -157,6 +157,7 @@ export function Instructions({
         ))}
         {!isMain && <AddTime agentId={agentId} />}
       </section>
+      {isMain && <ListSettings />}
       {!isMain && (
         <section className="rows">
           <h2>How it runs</h2>
@@ -253,6 +254,7 @@ export function Instructions({
           </div>
         </section>
       )}
+      <Built agent={agent} />
       {isMain && (
         <p className="nw-note">
           Main works like any other agent, except that you can’t remove it.
@@ -264,6 +266,146 @@ export function Instructions({
         </p>
       )}
     </>
+  );
+}
+
+/** How Main keeps the list, and how often it has ideas. */
+function ListSettings() {
+  const { state } = useView();
+  const { problem, act } = useAction();
+  if (!state) return null;
+  const { quietAfterDays, ideasEveryDays } = state.settings;
+  const choices = (usual: number[], now: number) =>
+    [...new Set([...usual, now])].sort((a, b) => a - b);
+  return (
+    <section className="rows">
+      <h2>How it runs</h2>
+      <label className="setting">
+        <span className="nw-grow">
+          If you don’t answer
+          <small>Updates the same list, then goes quiet</small>
+        </span>
+        <select
+          value={quietAfterDays}
+          onChange={event => {
+            const days = Number(event.target.value);
+            act(() => call('updateSettings', { quietAfterDays: days }));
+          }}
+        >
+          {choices([1, 2, 3, 7], quietAfterDays).map(days => (
+            <option key={days} value={days}>
+              After {plural(days, 'day')}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="setting">
+        <span className="nw-grow">Ideas for new agents</span>
+        <select
+          value={ideasEveryDays}
+          onChange={event => {
+            const days = Number(event.target.value);
+            act(() => call('updateSettings', { ideasEveryDays: days }));
+          }}
+        >
+          {choices([0, 1, 7, 14, 30], ideasEveryDays).map(days => (
+            <option key={days} value={days}>
+              {days === 0
+                ? 'None'
+                : days === 1
+                  ? 'One a day at most'
+                  : days === 7
+                    ? 'One a week at most'
+                    : `One every ${days} days at most`}
+            </option>
+          ))}
+        </select>
+      </label>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** What the agent has built for itself, down to the code. */
+function Built({ agent }: { agent: AgentDetail }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const { busy, problem, act } = useAction();
+  if (!agent.built.length) return null;
+  const agentId = agent.id;
+  return (
+    <section className="rows">
+      <h2>Tools it built</h2>
+      {agent.built.map(({ kind, name, title, about, code, ...rest }) => (
+        <div key={name} role="group" aria-label={title}>
+          <button
+            type="button"
+            className="setting built"
+            aria-expanded={open === name}
+            onClick={() => {
+              setOpen(open === name ? null : name);
+            }}
+          >
+            <span className="nw-grow">
+              {title}
+              {rest.error && <small>Didn’t work the last time</small>}
+            </span>
+            <small>
+              {kind === 'component' ? 'for its pages, ' : ''}used{' '}
+              {plural(rest.uses, 'time')}
+            </small>
+          </button>
+          {open === name && (
+            <div className="built-more">
+              <p>{about}</p>
+              {rest.error && <p className="nw-problem">{rest.error}</p>}
+              <pre>{code}</pre>
+              <Buttons>
+                {rest.versions
+                  .filter(({ current }) => !current)
+                  .slice(0, 3)
+                  .map(({ id, at }) => (
+                    <Button
+                      key={id}
+                      disabled={busy}
+                      onClick={() => {
+                        act(() =>
+                          call('restoreBuilt', { agentId, versionId: id }),
+                        );
+                      }}
+                    >
+                      Go back to{' '}
+                      {new Date(at).toLocaleString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}
+                    </Button>
+                  ))}
+                <Button
+                  kind="quiet"
+                  disabled={busy}
+                  onClick={() => {
+                    act(() => call('removeBuilt', { agentId, kind, name }));
+                  }}
+                >
+                  Remove
+                </Button>
+              </Buttons>
+            </div>
+          )}
+        </div>
+      ))}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </section>
   );
 }
 

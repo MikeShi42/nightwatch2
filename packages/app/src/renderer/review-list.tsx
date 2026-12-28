@@ -1,7 +1,9 @@
 import { ReviewItem, type Decision } from '@nightwatch/components';
 import type { AppState, HeldAction } from '@nightwatch/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { EmailView } from './email.tsx';
+import { OpenAgent } from './open-agent.ts';
+import { PagePreview } from './page-view.tsx';
 import { call } from './store.ts';
 
 const typing = (target: EventTarget | null) =>
@@ -48,6 +50,7 @@ export function ReviewItems({
   );
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const openAgent = useContext(OpenAgent);
   const root = useRef<HTMLDivElement>(null);
   const items = sections.flatMap(section => section.items);
   const waiting = items.filter(({ status }) => status === 'pending');
@@ -133,6 +136,10 @@ export function ReviewItems({
         answer(held, () =>
           call('answer', { heldId: held.id, answer: text, button }),
         );
+      }}
+      drawPage={pageId => <PagePreview pageId={pageId} />}
+      onOpenPage={() => {
+        openAgent(held.agentId);
       }}
       drawEmail={(id, text) => <EmailView id={id} text={text} />}
       onNext={choice => {

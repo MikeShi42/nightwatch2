@@ -106,6 +106,30 @@ function step(tool: ToolCallState): WorkStep {
         return ['Had an idea', String(args.title)];
       case 'save_memory':
         return ['Saved to memory', '1 line'];
+      case 'run_code':
+        return ['Worked something out with code', ''];
+      case 'use_database':
+        return ['Used its own database', ''];
+      case 'build_tool':
+        return [
+          `${text.startsWith('Saved') ? 'Built' : 'Tried to build'} a tool: ${String(args.title)}`,
+          '',
+        ];
+      case 'build_component':
+        return [
+          `${text.startsWith('Saved') ? 'Built' : 'Tried to build'} a part for its pages: ${String(args.name)}`,
+          '',
+        ];
+      case 'show_page':
+        return ['Tried to make a page', 'Didn’t work'];
+      case 'see_built':
+        return ['Looked at what it built', ''];
+      case 'see_settings':
+        return ['Checked the settings', ''];
+      case 'change_setting':
+        return ['Changed a setting', held ? 'Asked you' : ''];
+      case 'change_permission':
+        return ['Change a permission', held ? 'Asked you' : ''];
       default:
         return [
           tool.name.replace(/^mcp__(.+?)__/, '$1: ').replaceAll('_', ' '),
@@ -126,6 +150,11 @@ function step(tool: ToolCallState): WorkStep {
     failed,
   };
 }
+
+const receipts = new Set([
+  ...['change_setting', 'edit_instructions', 'change_permission'],
+  ...['add_time', 'remove_time'],
+]);
 
 const failures: Record<string, string> = {
   aborted: 'Stopped.',
@@ -168,12 +197,25 @@ export function toConversation(
     } else if (message.type === 'assistant') {
       const at = message.message.timestamp;
       const lists: string[] = [];
+      const pages: string[] = [];
+      const changes: number[] = [];
       for (const tool of message.tools) {
         if (tool.name === 'publish_list') {
           const listId = /list:(\S+)/.exec(resultText(tool))?.[1];
           if (listId) lists.push(listId);
           continue;
         }
+        const said = tool.result?.isError ? '' : resultText(tool);
+        const pageId =
+          tool.name === 'show_page' && / page:(\S+)$/.exec(said)?.[1];
+        if (pageId) {
+          pages.push(pageId);
+          continue;
+        }
+        // Only Nightwatch's own tools can say this.
+        const change =
+          receipts.has(tool.name) && / change:(\d+)$/.exec(said)?.[1];
+        if (change) changes.push(Number(change));
         if (tool.name === 'offer_next_steps') {
           if (
             tool.result &&
@@ -218,6 +260,20 @@ export function toConversation(
           streaming: message.streaming,
         });
       }
+      if (changes.length) {
+        const last = entries.at(-1);
+        // Changes made one after another share a receipt.
+        if (last?.kind === 'receipt') last.changes.push(...changes);
+        else
+          entries.push({
+            kind: 'receipt',
+            id: `receipt-${message.id}`,
+            changes,
+            at,
+          });
+      }
+      for (const pageId of pages)
+        entries.push({ kind: 'page', id: `page-${pageId}`, pageId, at });
       for (const listId of lists) {
         entries.push({ kind: 'list', id: `list-${listId}`, listId, at });
         listShown = true;

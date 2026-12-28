@@ -706,6 +706,9 @@ strong {
   min-height: 48px;
   border-top: 1px solid var(--line);
 }
+.setting select {
+  field-sizing: content;
+}
 .setting select,
 .switch {
   min-height: 34px;
@@ -1176,4 +1179,88 @@ strong {
 .connection-form input {
   flex: 1;
   min-width: 0;
+}
+
+.page-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #1a1a1c;
+  padding: 24px 28px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.page-card h2 {
+  margin: 0;
+  font: 400 30px/1.2 var(--serif);
+  color: var(--text);
+}
+.page-card > p {
+  margin: -10px 0 0;
+  color: var(--muted);
+}
+.page-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  color-scheme: dark;
+}
+.page-preview {
+  max-height: 220px;
+  overflow: hidden;
+  padding: 14px 0;
+  pointer-events: none;
+}
+.page-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.page-foot button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  padding: 6px 0;
+}
+.page-foot button:hover {
+  color: var(--text);
+}
+.looks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.looks [aria-pressed='true'] {
+  border-color: var(--primary);
+}
+.built {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.built-more {
+  padding: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.built-more p {
+  margin: 0;
+}
+.built-more pre {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--well);
+  padding: 12px 14px;
+  font-size: 13px;
 }

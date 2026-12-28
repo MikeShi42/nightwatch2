@@ -1,4 +1,5 @@
 import type { Access, ModelPlace, ModelRef, NewTime } from './config.ts';
+import type { MadeKind, PageView } from './made.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
@@ -78,7 +79,9 @@ export interface HeldAction {
     | 'question'
     | 'choice'
     | 'problem'
-    | 'suggestion';
+    | 'suggestion'
+    /** A page an agent made. */
+    | 'page';
   /** Nothing happens until the user answers. */
   needsYou: boolean;
   topic: string;
@@ -95,6 +98,7 @@ export interface HeldAction {
     value?: string | undefined;
   }[];
   link?: { label: string; url: string };
+  pageId?: string;
   /** A second thing the user can do with it. */
   other?: string;
   /** What the user picked. */
@@ -250,7 +254,22 @@ export interface AppState {
     onlyWhenPluggedIn: boolean;
     keepAwake: boolean;
     startAtLogin: boolean;
+    quietAfterDays: number;
+    ideasEveryDays: number;
   };
+  /** The latest changes to how Nightwatch works, newest first. */
+  changes: Change[];
+}
+
+export interface Change {
+  id: number;
+  at: number;
+  /** An agent's id, "user", or "outside" for another program. */
+  by: string;
+  title: string;
+  was: string;
+  now: string;
+  undone: boolean;
 }
 
 export interface WorkStep {
@@ -283,6 +302,9 @@ export type ChatEntry =
   /** Why the agent spoke, when the user hadn't. */
   | { kind: 'note'; id: string; text: string }
   | { kind: 'list'; id: string; listId: string; at: number }
+  | { kind: 'page'; id: string; pageId: string; at: number }
+  /** What the agent changed about Nightwatch. */
+  | { kind: 'receipt'; id: string; changes: number[]; at: number }
   | { kind: 'error'; id: string; text: string; at: number };
 
 export interface Conversation {
@@ -310,6 +332,17 @@ export interface AgentDetail {
   allowed: string[];
   asks: string[];
   denied: string[];
+  /** Tools and components it built. */
+  built: {
+    kind: MadeKind;
+    name: string;
+    title: string;
+    about: string;
+    code: string;
+    uses: number;
+    error: string | null;
+    versions: { id: number; at: number; current: boolean }[];
+  }[];
 }
 
 /** Every call the app can make. */
@@ -397,7 +430,17 @@ export interface Api {
   /** The user is at the app. Without this, the list goes quiet. */
   seen(): void;
   answerMissedNight(input: { answer: 'run' | 'wait' }): void;
-  updateSchedulingSettings(input: Partial<AppState['settings']>): void;
+  updateSettings(input: Partial<AppState['settings']>): void;
+  undo(input: { changeId: number }): void;
+  /** `look` shows it with an earlier version of the agent's own part. */
+  page(input: { pageId: string; look?: number | undefined }): PageView;
+  /** Goes back to an earlier look, for this page and the ones to come. */
+  useLook(input: { pageId: string; look: number }): void;
+  pressPage(input: { pageId: string; button: string }): void;
+  /** Drawing a page failed. The agent sees why. */
+  pageFailed(input: { pageId: string; component: string; error: string }): void;
+  restoreBuilt(input: { agentId: string; versionId: number }): void;
+  removeBuilt(input: { agentId: string; kind: MadeKind; name: string }): void;
 }
 
 export type ApiMethod = keyof Api;

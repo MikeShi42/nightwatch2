@@ -18,6 +18,8 @@ import { jobs, type Account, type ModelRef } from '@nightwatch/shared';
 import { startHarness } from '@nightwatch/testkit';
 import { join } from 'node:path';
 
+/** Long enough to see what a model is up to. */
+const LONGEST = 100_000;
 const [id = 'inbox', details = '', given = 'gemma4:e4b'] =
   process.argv.slice(2);
 const job = jobs.find(each => each.id === id);
@@ -49,8 +51,13 @@ for (const account of Object.keys(job.accounts) as Account[]) {
 await h.api.createFirstAgent({ details });
 const agentId = h.api.state().setup.agentId ?? '';
 console.log(`${given} loaded after ${seconds()} s`);
+const stop = systemClock.after(LONGEST, () => {
+  console.log('Taking too long. Stopped here.');
+  void h.api.stop({ agentId });
+});
 await h.api.runAgent({ agentId });
 await h.daemon.idle();
+stop();
 console.log(`${agentId} finished after ${seconds()} s`);
 const show = async (agentId: string) => {
   for (const entry of (await h.api.conversation({ agentId })).entries) {

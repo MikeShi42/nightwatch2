@@ -58,7 +58,7 @@ test('it starts at login once there is a night to run', async () => {
   expect(h.system.atLogin).toBe(false);
   await h.api.finishSetup({ outcome: 'nightly' });
   expect(h.system.atLogin).toBe(true);
-  await h.api.updateSchedulingSettings({ startAtLogin: false });
+  await h.api.updateSettings({ startAtLogin: false });
   expect(h.system.atLogin).toBe(false);
 });
 

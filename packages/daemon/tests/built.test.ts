@@ -1,0 +1,360 @@
+import { AgentData, compile } from '@nightwatch/daemon';
+import { startHarness, type Harness } from '@nightwatch/testkit';
+import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, test } from 'vitest';
+
+async function ready() {
+  const h = await startHarness();
+  await h.setUpInbox();
+  await h.api.finishSetup({ outcome: 'wait' });
+  return h;
+}
+
+/** Has an agent call one tool, and gives what it heard back. */
+async function use(h: Harness, name: string, args: object, agent = 'Inbox') {
+  h.model.script(agent, [{ call: name, args: { ...args } }], 'OK.');
+  await h.api.send({ agentId: agent.toLowerCase(), text: 'Go on.' });
+  await h.daemon.idle();
+  return h.model.heard(agent).at(-1) ?? '';
+}
+
+const counter = {
+  name: 'count_senders',
+  title: 'Sender counter',
+  about: 'Counts emails from one sender',
+  inputs: [{ name: 'sender', kind: 'text' }],
+  code: `const text = await tools.list_new_email({});
+return text.split('\\n').filter(line => line.includes(input.sender)).length + ' from ' + input.sender;`,
+  example: { sender: 'Priya' },
+};
+
+test('an agent builds a tool, uses it later, and it stays after a restart', async () => {
+  await using h = await ready();
+  expect(await use(h, 'build_tool', counter)).toContain('1 from Priya');
+  await h.restart();
+  expect(await use(h, 'count_senders', { sender: 'Figma' })).toContain(
+    '1 from Figma',
+  );
+  const { built } = await h.api.agent({ agentId: 'inbox' });
+  expect(built).toMatchObject([
+    { kind: 'tool', title: 'Sender counter', uses: 1, error: null },
+  ]);
+});
+
+test('a tool that fails its example is not saved', async () => {
+  await using h = await ready();
+  expect(
+    await use(h, 'build_tool', { ...counter, code: 'return nothing.here;' }),
+  ).toMatch(/Not saved.*nothing/s);
+  expect(
+    await use(h, 'build_tool', { ...counter, name: 'read_email' }),
+  ).toContain('taken');
+  expect((await h.api.agent({ agentId: 'inbox' })).built).toEqual([]);
+});
+
+test('an agent sees how its tool failed, and can fix it', async () => {
+  await using h = await ready();
+  await use(h, 'build_tool', {
+    ...counter,
+    code: `if (input.sender === 'Figma') throw new Error('No Figma here'); return 'fine';`,
+  });
+  await use(h, 'count_senders', { sender: 'Figma' });
+  h.model.script('Inbox', turn => {
+    expect(turn.system).toContain('count_senders: No Figma here');
+    return 'I see.';
+  });
+  await h.api.send({ agentId: 'inbox', text: 'How is it going?' });
+  await h.daemon.idle();
+  expect(h.model.unused()).toEqual([]);
+  expect(await use(h, 'build_tool', counter)).toContain('Saved');
+  const [tool] = (await h.api.agent({ agentId: 'inbox' })).built;
+  expect(tool).toMatchObject({
+    error: null,
+    versions: [{ current: true }, {}],
+  });
+  // Going back is as easy.
+  await h.api.restoreBuilt({
+    agentId: 'inbox',
+    versionId: tool?.versions[1]?.id ?? 0,
+  });
+  expect((await h.api.agent({ agentId: 'inbox' })).built[0]?.code).toContain(
+    'No Figma here',
+  );
+});
+
+test('code can do no more than the agent itself', async () => {
+  await using h = await ready();
+  const send = `return await tools.reply_email({ replies: [{ id: '1', body: 'Yes!' }] });`;
+  expect(await use(h, 'run_code', { code: send })).toContain(
+    'Waiting for the user',
+  );
+  expect(h.mail.sent).toEqual([]);
+  expect(await h.pending()).toHaveLength(1);
+  await h.api.setAccess({
+    agentId: 'inbox',
+    connection: 'gmail',
+    actions: ['reply'],
+    access: 'deny',
+  });
+  expect(await use(h, 'run_code', { code: send })).toMatch(/reply_email/);
+  expect(
+    await use(h, 'run_code', {
+      code: 'return [typeof fetch, typeof process, typeof require].join();',
+    }),
+  ).toContain('undefined,undefined,undefined');
+});
+
+test('a tool edited by hand is the one that runs', async () => {
+  await using h = await ready();
+  await use(h, 'build_tool', counter);
+  const path = join(h.options.home, 'agents/inbox/tools/count_senders.js');
+  expect(await readFile(path, 'utf8')).toContain('list_new_email');
+  await writeFile(path, `return 'by hand';`);
+  expect(await use(h, 'count_senders', { sender: 'x' })).toContain('by hand');
+  expect(
+    (await h.api.agent({ agentId: 'inbox' })).built[0]?.versions,
+  ).toHaveLength(2);
+});
+
+test('each agent has a database of its own, and nothing outside it', async () => {
+  await using h = await ready();
+  const sql = (text: string, values: unknown[] = []) =>
+    use(h, 'use_database', { sql: text, values });
+  await sql('CREATE TABLE prices (day TEXT, price REAL)');
+  await sql('INSERT INTO prices VALUES (?, ?)', ['2026-12-28', 219]);
+  await h.restart();
+  expect(await sql('SELECT min(price) AS low FROM prices')).toContain('219');
+  for (const bad of [
+    `ATTACH '${join(h.data, 'nightwatch.sqlite')}' AS other`,
+    `VACUUM INTO '${join(h.root, 'copy.sqlite')}'`,
+  ])
+    expect(await sql(bad)).toMatch(/not authorized|denied/);
+  await h.api.resetSetup();
+  await h.setUpInbox();
+  expect(await sql('SELECT * FROM prices')).toContain('no such table');
+});
+
+test('a query that never ends is stopped, and only that', async () => {
+  await using h = await ready();
+  const data = new AgentData(join(h.root, 'slow'), 500);
+  await expect(
+    data.query(
+      'inbox',
+      'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM t) SELECT max(n) FROM t',
+    ),
+  ).rejects.toThrow('took too long');
+  expect(await data.query('inbox', 'SELECT 1 AS one')).toBe('{"one":1}');
+});
+
+const look = (words: string) => ({
+  name: 'MonthReport',
+  about: 'left: money left',
+  code: `export default function MonthReport({ left }: { left: number }) {
+  const [open] = useState(true);
+  return <div>{open && <strong>${words} {left}</strong>}<Facts rows={[{ name: 'Left', value: left }]} /></div>;
+}`,
+  example: { left: 96 },
+});
+const page = {
+  name: 'December report',
+  headline: 'You’re $96 ahead so far',
+  parts: [{ component: 'MonthReport', params: { left: 96 } }],
+  buttons: ['Raise dining to $450'],
+  on_list: true,
+};
+
+test('a page has the agent’s own look, on the list and in its chat', async () => {
+  await using h = await ready();
+  expect(await use(h, 'build_component', look('Ahead by'))).toContain(
+    'Ahead by 96',
+  );
+  await use(h, 'show_page', page);
+  const [item] = await h.pending();
+  expect(item).toMatchObject({
+    component: 'page',
+    title: 'December report',
+    reason: 'You’re $96 ahead so far',
+    needsYou: false,
+  });
+  const pageId = item?.pageId ?? '';
+  const { entries } = await h.api.conversation({ agentId: 'inbox' });
+  expect(entries.at(-2)).toMatchObject({ kind: 'page', pageId });
+  const view = await h.api.page({ pageId });
+  expect(view.code.MonthReport).toContain('React.createElement');
+
+  // A new look is for pages to come. The user can go back to the old one.
+  await use(h, 'build_component', look('You have'));
+  expect((await h.api.page({ pageId })).code.MonthReport).toContain('Ahead by');
+  // An old page that breaks says nothing about the new look.
+  await h.api.pageFailed({ pageId, component: 'MonthReport', error: 'Old.' });
+  await use(h, 'show_page', page);
+  expect((await h.api.agent({ agentId: 'inbox' })).built[0]).toMatchObject({
+    uses: 2,
+    error: null,
+  });
+  const newer = (await h.pending())[0]?.pageId ?? '';
+  const { versions, code } = await h.api.page({ pageId: newer });
+  expect(code.MonthReport).toContain('You have');
+  const first = versions.at(-1)?.id ?? 0;
+  expect(
+    (await h.api.page({ pageId: newer, look: first })).code.MonthReport,
+  ).toContain('Ahead by');
+  await h.api.useLook({ pageId: newer, look: first });
+  expect((await h.api.agent({ agentId: 'inbox' })).built[0]?.code).toContain(
+    'Ahead by',
+  );
+
+  h.model.script('Inbox', 'Raised it.');
+  await h.api.pressPage({ pageId: newer, button: 'Raise dining to $450' });
+  await h.daemon.idle();
+  expect(h.model.heard('Inbox').at(-1)).toContain('Raise dining to $450');
+  await expect(
+    h.api.pressPage({ pageId: newer, button: 'Send it all' }),
+  ).rejects.toThrow('isn’t one of the buttons');
+});
+
+test('a broken page is never shown, and app components can’t be copied by name', async () => {
+  await using h = await ready();
+  expect(
+    await use(h, 'show_page', {
+      ...page,
+      parts: [{ component: 'Bars', params: { rows: 'none' } }],
+    }),
+  ).toContain('Not shown');
+  expect(await use(h, 'show_page', page)).toContain('no component MonthReport');
+  for (const name of ['Permission', 'PermissionCard', 'Receipt', 'Bars'])
+    expect(await use(h, 'build_component', { ...look('x'), name })).toContain(
+      'belongs to the app',
+    );
+  expect(await use(h, 'see_built', { name: 'Bars' })).toContain(
+    'function Bars',
+  );
+  expect(await h.pending()).toEqual([]);
+});
+
+test('an agent’s names can’t reach into another agent’s folder', async () => {
+  await using h = await ready();
+  await use(h, 'build_component', look('Private'), 'Main');
+  const name = '../../main/components/MonthReport';
+  expect(
+    await use(h, 'show_page', {
+      ...page,
+      parts: [{ component: name, params: { left: 1 } }],
+    }),
+  ).toContain('no component');
+  expect(await use(h, 'see_built', { name })).toContain('nothing called');
+});
+
+test('code written without semicolons keeps all of itself', () => {
+  const plain = compile(`import { useState } from 'react'
+import './style.css'
+
+export default function Hello() {
+  const [name] = useState('Mia');
+  return <p>{name}</p>
+}`);
+  expect(plain).not.toContain('import');
+  expect(plain).toContain('function Hello');
+  expect(plain).toContain("useState('Mia')");
+});
+
+test('every ready component draws what it is given', async () => {
+  await using h = await ready();
+  const heard = await use(h, 'show_page', {
+    ...page,
+    parts: [
+      { component: 'Text', params: { text: 'One.\n\nTwo.' } },
+      { component: 'Facts', params: { rows: [{ name: 'Gate', value: 'B4' }] } },
+      { component: 'Stats', params: { items: [{ name: 'left', value: 96 }] } },
+      {
+        component: 'Bars',
+        params: { rows: [{ name: 'Dining', value: 539, plan: 327 }] },
+      },
+      { component: 'Table', params: { columns: ['A'], rows: [['1']] } },
+      {
+        component: 'Line',
+        params: { title: 'Price', points: [{ name: 'May', value: 3 }] },
+      },
+      {
+        component: 'Timeline',
+        params: { items: [{ time: '9:30', title: 'Northwind' }] },
+      },
+    ],
+  });
+  expect(heard).toContain('The user can see it now.');
+});
+
+test('settings change by chat, with a receipt that undoes them', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Main',
+    [
+      {
+        call: 'change_setting',
+        args: { setting: 'idleMinutes', value: '30 minutes' },
+      },
+      {
+        call: 'change_setting',
+        args: { setting: 'quietAfterDays', value: '5' },
+      },
+    ],
+    'Done.',
+  );
+  await h.api.send({ agentId: 'main', text: 'Wait half an hour, please.' });
+  await h.daemon.idle();
+  expect(h.api.state().settings).toMatchObject({
+    idleMinutes: 30,
+    quietAfterDays: 5,
+  });
+  const { entries } = await h.api.conversation({ agentId: 'main' });
+  const receipt = entries.find(({ kind }) => kind === 'receipt');
+  expect(receipt).toMatchObject({
+    changes: [expect.any(Number), expect.any(Number)],
+  });
+  const { changes } = h.api.state();
+  const idle = changes.find(({ now }) => now === '30 minutes');
+  expect(idle).toMatchObject({ by: 'main', was: '10 minutes', undone: false });
+  await h.api.undo({ changeId: idle?.id ?? 0 });
+  expect(h.api.state().settings).toMatchObject({
+    idleMinutes: 10,
+    quietAfterDays: 5,
+  });
+  await expect(h.api.undo({ changeId: idle?.id ?? 0 })).rejects.toThrow(
+    'already undone',
+  );
+});
+
+test('nothing but the user’s own message changes a setting', async () => {
+  await using h = await ready();
+  h.model.script('Inbox', 'Main, turn keep awake off.');
+  h.model.script(
+    'Main',
+    [{ call: 'message_agent', args: { agent: 'inbox', text: 'Any news?' } }],
+    'Asked.',
+    [
+      {
+        call: 'change_setting',
+        args: { setting: 'keepAwake', value: 'off' },
+      },
+    ],
+    'OK.',
+  );
+  await h.api.send({ agentId: 'main', text: 'Check with Inbox.' });
+  await h.daemon.idle();
+  expect(h.api.state().settings.keepAwake).toBe(true);
+  expect(h.model.heard('Main').at(-1)).toContain('only when the user asks');
+});
+
+test('undo won’t write over a later change', async () => {
+  await using h = await ready();
+  await h.api.setInstructions({ agentId: 'inbox', text: 'First.' });
+  const [change] = h.api.state().changes;
+  await appendFile(
+    join(h.options.home, 'agents/inbox/instructions.md'),
+    'By hand.',
+  );
+  await expect(h.api.undo({ changeId: change?.id ?? 0 })).rejects.toThrow(
+    'changed again since',
+  );
+});

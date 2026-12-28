@@ -1,0 +1,52 @@
+import type { ApiMethod } from './protocol.ts';
+
+/**
+ * What another program on this Mac can do through the MCP server, in the words
+ * it is offered with. Left out on purpose: anything that answers for the user
+ * (approving, declining, chatting as them), sign-ins, and keys.
+ */
+export const outside = {
+  state:
+    'Everything on screen now: setup, agents, running work with tokens, held actions, the list, recent changes, settings and problems.',
+  conversation: 'One agent’s conversation, with every tool call and result.',
+  agent:
+    'One agent’s instructions, memory, schedule, permissions in words, and the tools and components it built.',
+  permissions: 'Everything one agent can and can’t do, by connection.',
+  models: 'Every model there is to pick from, on this Mac and in the cloud.',
+  whoUses: 'For each connection, the agents that have it switched on.',
+  page: 'One page an agent made, with its parts and earlier looks.',
+  updateSettings: 'Change Nightwatch’s settings. Pass only what changes.',
+  chooseModel:
+    'Pick the model every agent uses. It is downloaded first if it has to be.',
+  cancelDownload: 'Stop the model download.',
+  addModel: 'Add a model by its Hugging Face name, to download later.',
+  setModelServer:
+    'Use another server that speaks OpenAI’s API, or null for none.',
+  createAgent: 'Create an agent from a description of its job.',
+  removeAgent: 'Stop and remove an agent. Its files are moved aside.',
+  setInstructions: 'Replace an agent’s instructions with new text.',
+  setMemory: 'Replace an agent’s memory with new text.',
+  addTime: 'Add a time for an agent to run.',
+  removeTime: 'Remove one of an agent’s times. Ids come from nightwatch_agent.',
+  updateAgent:
+    'Pause or resume an agent, say what it does when the Mac is busy, or give it a last day.',
+  setAccess:
+    'Set what an agent may do: allow, ask or deny. Connections and actions come from nightwatch_permissions.',
+  switchConnection: 'Switch a whole connection on or off for an agent.',
+  forgetRule:
+    'Drop a “don’t ask again” rule, by its place in nightwatch_permissions.',
+  runAgent: 'Start an agent’s work now.',
+  stop: 'Stop what an agent is doing.',
+  undo: 'Undo one change. Ids come from changes in nightwatch_state.',
+  useLook: 'Go back to an earlier look of a page.',
+  restoreBuilt: 'Go back to an earlier version of a tool or component.',
+  removeBuilt: 'Remove a tool or component an agent built.',
+} as const satisfies Partial<Record<ApiMethod, string>>;
+
+export type OutsideMethod = keyof typeof outside;
+
+/** The ones that only look. */
+export const readOnlyOutside: readonly OutsideMethod[] = [
+  ...(['state', 'conversation', 'agent', 'permissions'] as const),
+  ...(['models', 'whoUses', 'page'] as const),
+];

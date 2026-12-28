@@ -1,9 +1,12 @@
 import {
   AgentFileSchema,
+  MadeFileSchema,
   PermissionsSchema,
   ScheduleSchema,
   SettingsSchema,
   type AgentFile,
+  type MadeFile,
+  type MadeKind,
   type Permissions,
   type Problem,
   type Schedule,
@@ -29,6 +32,12 @@ export interface NewAgent {
   permissions: Permissions;
   schedule: v.InferInput<typeof ScheduleSchema>;
 }
+
+/** Where each kind of thing agents build is kept. */
+const places = {
+  tool: { folder: 'tools', code: 'js' },
+  component: { folder: 'components', code: 'jsx' },
+} as const;
 
 const read = (path: string) => {
   try {
@@ -153,6 +162,18 @@ export class Files {
     );
   }
 
+  /** Drops the lines that say this. */
+  forget(id: string, line: string) {
+    const said = (text: string) => text.replace(/^[-*\s]+/, '').trim();
+    this.setMemory(
+      id,
+      this.memory(id)
+        .split('\n')
+        .filter(each => said(each) !== said(line))
+        .join('\n'),
+    );
+  }
+
   createAgent({ id, file, instructions, permissions, schedule }: NewAgent) {
     this.setInstructions(id, instructions);
     this.#writeJson(`agents/${id}/permissions.json`, permissions);
@@ -193,6 +214,52 @@ export class Files {
       `agents/${id}/memory.md`,
       text.trim() ? `${text.trim()}\n` : '',
     );
+  }
+
+  madeNames(id: string, kind: MadeKind): string[] {
+    const { folder, code } = places[kind];
+    const full = join(this.home, 'agents', id, folder);
+    if (!existsSync(full)) return [];
+    return readdirSync(full)
+      .filter(name => name.endsWith('.json'))
+      .map(name => name.slice(0, -'.json'.length))
+      .filter(name => existsSync(join(full, `${name}.${code}`)))
+      .sort();
+  }
+
+  made(id: string, kind: MadeKind, name: string) {
+    const { folder, code } = places[kind];
+    const path = `agents/${id}/${folder}/${name}`;
+    const text = read(join(this.home, `${path}.${code}`));
+    if (text === undefined) return undefined;
+    const file = this.#json(`${path}.json`, MadeFileSchema, {
+      title: name,
+      about: '',
+      inputs: [],
+      example: {},
+    });
+    return { ...file, code: text.trim() };
+  }
+
+  setMade(
+    id: string,
+    kind: MadeKind,
+    name: string,
+    { code: text, ...file }: MadeFile & { code: string },
+  ) {
+    const { folder, code } = places[kind];
+    const path = `agents/${id}/${folder}/${name}`;
+    this.#write(`${path}.${code}`, `${text.trim()}\n`);
+    this.#writeJson(`${path}.json`, file);
+  }
+
+  removeMade(id: string, kind: MadeKind, name: string) {
+    const { folder, code } = places[kind];
+    const path = `agents/${id}/${folder}/${name}`;
+    for (const end of ['json', code])
+      rmSync(join(this.home, `${path}.${end}`), { force: true });
+    this.#good.delete(`${path}.json`);
+    this.#problems.delete(`${path}.json`);
   }
 
   /** An id nobody has had, so a new agent can't inherit an old conversation. */

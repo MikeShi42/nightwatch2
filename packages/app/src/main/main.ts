@@ -5,7 +5,9 @@ import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
+import { claimPageFrames, keepFramesInPlace } from './page-frame.ts';
 
+claimPageFrames();
 const { data } = folders();
 // Each data folder is its own Nightwatch, with its own window.
 app.setPath('userData', join(data, 'window'));
@@ -100,6 +102,7 @@ function openWindow() {
     if (url.startsWith('https://')) void shell.openExternal(url);
     return { action: 'deny' };
   });
+  keepFramesInPlace(webContents);
   webContents.on('will-navigate', event => {
     event.preventDefault();
   });

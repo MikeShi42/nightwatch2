@@ -69,6 +69,21 @@ export const SettingsSchema = v.object({
     }),
     {},
   ),
+  list: v.optional(
+    v.object({
+      /** Days without the user until the list stops being updated. */
+      quietAfterDays: v.optional(
+        v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(14)),
+        2,
+      ),
+      /** Days between ideas for new agents. 0 is none. */
+      ideasEveryDays: v.optional(
+        v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(60)),
+        7,
+      ),
+    }),
+    {},
+  ),
   connections: v.optional(
     v.object({
       gmail: v.optional(v.nullable(googleAccount), null),

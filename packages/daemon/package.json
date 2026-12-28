@@ -13,14 +13,17 @@
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-codemode": "1.8.0",
     "@earendil-works/pi-durable": "1.8.0",
     "@earendil-works/pi-mcp": "1.8.0",
     "@flue/runtime": "3.0.0-beta.4",
     "@flue/sdk": "3.0.0-beta.4",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@nightwatch/shared": "workspace:*",
+    "@valibot/to-json-schema": "1.8.1",
     "cheerio": "^1.2.0",
     "ical.js": "2.2.1",
+    "sucrase": "^3.35.1",
     "valibot": "^1.6.0",
     "zod": "^4.6.7"
   }

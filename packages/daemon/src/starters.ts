@@ -10,7 +10,12 @@ export const agentIcons = [
 
 const itself: Permissions[string] = {
   on: true,
-  actions: { edit: 'allow', remember: 'allow', more_access: 'ask' },
+  actions: {
+    edit: 'allow',
+    remember: 'allow',
+    build: 'allow',
+    more_access: 'ask',
+  },
 };
 
 /** What an account starts with once it is switched on for an agent. */
@@ -79,6 +84,7 @@ export const newAgentPermissions = (
       create_unasked: 'ask',
       edit_instructions: 'deny',
       change_permissions: 'deny',
+      settings: 'deny',
       remove_temporary: 'deny',
       remove_lasting: 'deny',
     },
@@ -107,6 +113,7 @@ Write like a person. One pick, one reason, no reports in chat.`,
         create_unasked: 'ask',
         edit_instructions: 'ask',
         change_permissions: 'ask',
+        settings: 'allow',
         remove_temporary: 'allow',
         remove_lasting: 'ask',
       },

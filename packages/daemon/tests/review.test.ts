@@ -198,7 +198,7 @@ test('ideas are rare, and a no is remembered', async () => {
   expect(dinners).toMatchObject({ component: 'suggestion', needsYou: false });
   expect(await run(h, 'Main', idea('travel'), 'OK.')).toHaveLength(1);
   await h.api.decline({ heldId: dinners?.id ?? '' });
-  h.clock.sleepUntil(h.clock.now() + DAY + 60_000);
+  h.clock.sleepUntil(h.clock.now() + 7 * DAY + 60_000);
   expect(await run(h, 'Main', idea('dinners'), 'OK.')).toEqual([]);
   const [travel] = await run(h, 'Main', idea('travel'), 'OK.');
   await h.api.answer({ heldId: travel?.id ?? '', answer: 'Fewer ideas' });

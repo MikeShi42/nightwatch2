@@ -20,6 +20,8 @@ export interface ReviewItemProps {
   onAnswer: (answer: string, button?: string) => void;
   /** Draws an email as its sender made it. */
   drawEmail?: (id: string, text: string) => ReactNode;
+  drawPage?: ((pageId: string) => ReactNode) | undefined;
+  onOpenPage?: ((pageId: string) => void) | undefined;
   /** The answer to whether it needs asking next time. */
   onNext: (choice: NextChoice | 'ask') => void;
   /** Why the last try didn't work. */
@@ -104,6 +106,8 @@ export function ReviewItem(props: ReviewItemProps) {
             held={held}
             busy={busy}
             onAnswer={onAnswer}
+            drawPage={props.drawPage}
+            onOpenPage={props.onOpenPage}
             onDecline={() => {
               onDecline();
             }}

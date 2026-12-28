@@ -1,5 +1,7 @@
 import { connectToDaemon } from '@nightwatch/daemon/client';
-import { serve, sockets } from '@nightwatch/daemon';
+import { mcpServer, serve, sockets } from '@nightwatch/daemon';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { startHarness } from '@nightwatch/testkit';
 import { stat } from 'node:fs/promises';
 import { expect, test } from 'vitest';
@@ -23,7 +25,44 @@ test('the app’s socket is private, answers, and pushes changes', async () => {
   client.close();
 });
 
-test('the inspection socket can look but never approve', async () => {
+test('another program can configure Nightwatch, and it shows', async () => {
+  await using h = await startHarness({ serve: true });
+  await h.setUpInbox();
+  const [ours, theirs] = InMemoryTransport.createLinkedPair();
+  await mcpServer(sockets(h.data).inspect).connect(theirs);
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(ours);
+  const { tools } = await client.listTools();
+  expect(tools.map(({ name }) => name)).toContain('nightwatch_set_access');
+  expect(tools.map(({ name }) => name).join()).not.toMatch(
+    /approve|decline|answer|send|sign|key/,
+  );
+  const call = async (name: string, input = {}) => {
+    const { content } = await client.callTool({ name, arguments: input });
+    return (content as { text: string }[])[0]?.text ?? '';
+  };
+  await call('nightwatch_update_settings', { idleMinutes: 30 });
+  await call('nightwatch_set_instructions', {
+    agentId: 'inbox',
+    text: 'Be brief.',
+  });
+  expect(h.api.state()).toMatchObject({
+    settings: { idleMinutes: 30 },
+    changes: [
+      { by: 'outside', title: 'Inbox’s instructions' },
+      { by: 'outside', was: '10 minutes', now: '30 minutes' },
+    ],
+  });
+  expect(
+    await call('nightwatch_update_settings', { idleMinutes: 9999 }),
+  ).toContain('240');
+  expect(await call('nightwatch_agent', { agentId: 'inbox' })).toContain(
+    'Be brief.',
+  );
+  await client.close();
+});
+
+test('another program can never answer for the user', async () => {
   await using h = await startHarness({ serve: true });
   const client = await connectToDaemon(sockets(h.data).inspect);
   expect((await client.call('state')).setup.stage).toBe('model');

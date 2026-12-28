@@ -1,5 +1,5 @@
 import type { HeldAction } from '@nightwatch/shared';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 interface FiledProps {
@@ -7,6 +7,9 @@ interface FiledProps {
   busy: boolean | undefined;
   onAnswer: (answer: string, button?: string) => void;
   onDecline: () => void;
+  /** Draws a page the agent made. */
+  drawPage?: ((pageId: string) => ReactNode) | undefined;
+  onOpenPage?: ((pageId: string) => void) | undefined;
 }
 
 /** The middle and the buttons of whatever an agent wants to tell or ask. */
@@ -18,6 +21,8 @@ export function FiledBody(props: FiledProps) {
       return <Question {...props} />;
     case 'problem':
       return <Problem {...props} />;
+    case 'page':
+      return <CustomPage {...props} />;
     default:
       return <Update {...props} />;
   }
@@ -76,6 +81,44 @@ function Update({ held, busy, onAnswer }: FiledProps) {
           // The agent wrote the label, so the app says where it goes.
           <span className="nw-host">{new URL(link.url).host}</span>
         )}
+      </Buttons>
+    </>
+  );
+}
+
+/** A look at the page. The whole of it opens where the agent is. */
+function CustomPage({
+  held,
+  busy,
+  onAnswer,
+  drawPage,
+  onOpenPage,
+}: FiledProps) {
+  const { pageId = '' } = held;
+  return (
+    <>
+      <Well>{drawPage?.(pageId)}</Well>
+      <Buttons>
+        <Button
+          kind="main"
+          disabled={busy}
+          data-approve
+          onClick={() => {
+            onAnswer('Opened');
+            onOpenPage?.(pageId);
+          }}
+        >
+          Open
+        </Button>
+        <Button
+          kind="quiet"
+          disabled={busy}
+          onClick={() => {
+            onAnswer('Got it');
+          }}
+        >
+          Got it
+        </Button>
       </Buttons>
     </>
   );

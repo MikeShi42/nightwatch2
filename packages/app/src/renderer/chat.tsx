@@ -25,6 +25,8 @@ import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
+import { PAGE_GREW, PageCard } from './page-view.tsx';
+import { Receipt } from './receipt.tsx';
 import { modelInWords } from './models.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -81,9 +83,18 @@ export function Chat({
   const atEnd = useRef(true);
   const talked = entries.some(({ kind }) => kind === 'user');
   useLayoutEffect(() => {
+    const at = scroller.current;
     // Follow a conversation as it grows, but start a new list at its top.
-    if (atEnd.current && (talked || settingUp) && scroller.current)
-      scroller.current.scrollTop = scroller.current.scrollHeight;
+    const follow = () => {
+      if (atEnd.current && (talked || settingUp) && at)
+        at.scrollTop = at.scrollHeight;
+    };
+    follow();
+    // A page an agent made gets its height a moment after it appears.
+    at?.addEventListener(PAGE_GREW, follow);
+    return () => {
+      at?.removeEventListener(PAGE_GREW, follow);
+    };
   }, [entries, talked, settingUp, state.setup.stage]);
 
   useEffect(() => {
@@ -485,23 +496,26 @@ function TodaysList({
   ).filter(({ status }) => status === 'pending').length;
   return (
     <>
-      <div className="list-head">
-        <h1>
-          {back
-            ? stillMattersTitle(left)
-            : needed || left < items.length
-              ? needsYouTitle(needed)
-              : state.list || items.length
-                ? 'Nothing needs you'
-                : 'All set for tonight'}
-        </h1>
-        <p>
-          {back
-            ? backWords(state)
-            : (state.list?.summary ??
-              'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.')}
-        </p>
-      </div>
+      {/* While a missed night is made up, that is what the page is about. */}
+      {!state.missed && (
+        <div className="list-head">
+          <h1>
+            {back
+              ? stillMattersTitle(left)
+              : needed || left < items.length
+                ? needsYouTitle(needed)
+                : state.list || items.length
+                  ? 'Nothing needs you'
+                  : 'All set for tonight'}
+          </h1>
+          <p>
+            {back
+              ? backWords(state)
+              : (state.list?.summary ??
+                'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.')}
+          </p>
+        </div>
+      )}
       {items.length > 0 && (
         <ReviewItems
           sections={
@@ -623,6 +637,10 @@ function Entry({ entry, active }: { entry: ChatEntry; active: boolean }) {
       return <AgentText text={entry.text} />;
     case 'work':
       return <WorkLog work={entry} active={active} />;
+    case 'page':
+      return <PageCard pageId={entry.pageId} />;
+    case 'receipt':
+      return <Receipt ids={entry.changes} />;
     case 'note':
       return <div className="cause">{entry.text}</div>;
     case 'error':

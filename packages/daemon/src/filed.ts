@@ -7,10 +7,9 @@ import type { HeldRecord, Store } from './store.ts';
 const DAY = 24 * 60 * 60_000;
 /** An agent with more to say than this has to choose. */
 const MOST_WAITING = 6;
-/** How long after one idea the next may come, and after "Fewer ideas". */
-const IDEAS_APART = DAY;
-const FEWER_IDEAS_APART = 14 * DAY;
-const LONGEST_APART = 56 * DAY;
+/** Days between ideas after "Fewer ideas", and at most. */
+const FEWER_IDEAS_DAYS = 14;
+const FEWEST_IDEAS_DAYS = 56;
 
 export type FileRequest = Pick<
   HeldAction,
@@ -22,8 +21,10 @@ export type FileRequest = Pick<
   | 'options'
   | 'link'
   | 'other'
+  | 'pageId'
 > & {
-  component: 'update' | 'question' | 'choice' | 'problem' | 'suggestion';
+  component:
+    'update' | 'question' | 'choice' | 'problem' | 'suggestion' | 'page';
   /** The main button. */
   button?: string | undefined;
   expiresAt?: number | undefined;
@@ -35,17 +36,21 @@ export class Filed {
   #clock: Clock;
   #approvals: Approvals;
   #changed: () => void;
+  #ideas: { days: () => number; setDays: (days: number) => void };
 
   constructor(options: {
     store: Store;
     clock: Clock;
     approvals: Approvals;
     changed: () => void;
+    /** Days between ideas for new agents. 0 is none. */
+    ideas: { days: () => number; setDays: (days: number) => void };
   }) {
     this.#store = options.store;
     this.#clock = options.clock;
     this.#approvals = options.approvals;
     this.#changed = options.changed;
+    this.#ideas = options.ideas;
   }
 
   #waiting = (agentId: string) =>
@@ -97,17 +102,20 @@ export class Filed {
     const now = this.#clock.now();
     if (this.#store.get<string[]>('ideas:no', []).includes(request.topic))
       return 'The user said no to this before. Drop it.';
-    if (now < this.#store.get('ideas:next', 0))
+    const days = this.#ideas.days();
+    if (
+      days === 0 ||
+      now <
+        (this.#store.get<number | null>('ideas:last', null) ?? -Infinity) +
+          days * DAY
+    )
       return 'Not now. The user wants few ideas. Drop it.';
     const result = this.file({
       ...request,
       component: 'suggestion',
       button: 'Set it up',
     });
-    this.#store.set(
-      'ideas:next',
-      now + this.#store.get('ideas:apart', IDEAS_APART),
-    );
+    this.#store.set('ideas:last', now);
     return result;
   }
 
@@ -131,8 +139,8 @@ export class Filed {
       throw new Error('That was already answered.');
     const { component, verb, other, link, options = [] } = held;
     const offered =
-      component === 'update'
-        ? ['Got it', other, link && 'Opened']
+      component === 'update' || component === 'page'
+        ? ['Got it', other, (link ?? component === 'page') && 'Opened']
         : component === 'suggestion'
           ? [verb.one, 'Fewer ideas']
           : component === 'problem'
@@ -153,6 +161,7 @@ export class Filed {
       // Having read something is no news for the agent.
       told:
         component === 'suggestion' ||
+        component === 'page' ||
         (component === 'update' && answer !== other),
     } satisfies HeldRecord);
     this.#changed();
@@ -163,13 +172,13 @@ export class Filed {
   }
 
   #fewerIdeas() {
-    const before = this.#store.get('ideas:apart', IDEAS_APART);
-    const apart =
-      before < FEWER_IDEAS_APART
-        ? FEWER_IDEAS_APART
-        : Math.min(before * 2, LONGEST_APART);
-    this.#store.set('ideas:apart', apart);
-    this.#store.set('ideas:next', this.#clock.now() + apart);
+    const days = this.#ideas.days();
+    this.#ideas.setDays(
+      days < FEWER_IDEAS_DAYS
+        ? FEWER_IDEAS_DAYS
+        : Math.min(days * 2, FEWEST_IDEAS_DAYS),
+    );
+    this.#store.set('ideas:last', this.#clock.now());
   }
 
   /** Drops what the user doesn't have to answer. They can still look it up. */

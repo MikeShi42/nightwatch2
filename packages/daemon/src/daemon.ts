@@ -62,6 +62,11 @@ import {
 } from './starters.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
 import { Filed } from './filed.ts';
+import { Edits, type Target } from './edits.ts';
+import { AgentData } from './made/data.ts';
+import { Made } from './made/made.ts';
+import { pageView, type StoredPage } from './made/pages.ts';
+import { settingsList } from './settings-list.ts';
 import { KeyNeeded, OwnServers } from './servers.ts';
 import type { Secrets } from './keychain.ts';
 import type { System } from './system.ts';
@@ -83,8 +88,6 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 /** A night's work that keeps failing is given up on, not repeated until dawn. */
 const TRIES_PER_NIGHT = 2;
-/** After this long without the user, the list waits for them instead. */
-const QUIET_AFTER = 2 * DAY;
 /** And after this long, agents nobody is reading stop. */
 const PAUSE_AFTER = 7 * DAY;
 /** Minutes a day the Mac has to be on for the day to count. */
@@ -133,6 +136,8 @@ export type DaemonApi = { state: () => AppState } & {
 
 export interface Daemon {
   api: DaemonApi;
+  /** The same calls, made by another program on this Mac. */
+  outside: DaemonApi;
   subscribe(listener: (event: DaemonEvent) => void): () => void;
   /** Resolves as soon as the state matches. */
   until(matches: (state: AppState) => boolean): Promise<void>;
@@ -237,6 +242,150 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const catalog = new Catalog(servers.infos);
   const known = new KnownAddresses(store);
   const pages = new Pages({ web: options.web, clock, known });
+  const made = new Made({ files, store, clock });
+  const data = new AgentData(join(options.data, 'agents'));
+  /** After this long without the user, the list waits for them instead. */
+  const quietAfter = () => files.settings().list.quietAfterDays * DAY;
+
+  /** Everything that can be changed and changed back. */
+  function target(name: string): Target {
+    const [kind = '', id = ''] = name.split(':');
+    const setting = kind === 'setting' ? settingsList[id] : undefined;
+    if (setting)
+      return {
+        read: () => setting.read(files.settings()),
+        write(value) {
+          files.updateSettings(settings => setting.write(settings, value));
+          applyLogin();
+        },
+      };
+    if (kind === 'model')
+      return {
+        read: () => files.settings().model,
+        write(value) {
+          files.updateSettings(settings => ({
+            ...settings,
+            model: value as ModelRef,
+          }));
+          inBackground(desk.ready());
+        },
+      };
+    if (!files.agentIds().includes(id))
+      throw new Error('That agent no longer exists.');
+    const parts: Record<string, Target> = {
+      instructions: {
+        read: () => files.instructions(id),
+        write: text => {
+          files.setInstructions(id, String(text));
+        },
+      },
+      memory: {
+        read: () => files.memory(id),
+        write: text => {
+          files.setMemory(id, String(text));
+        },
+      },
+      permissions: {
+        read: () => files.permissions(id),
+        write(value) {
+          files.setPermissions(id, value as Permissions);
+          approvals.recheck(id);
+        },
+      },
+      schedule: {
+        read: () => files.schedule(id),
+        write: value => {
+          files.setSchedule(id, value as ReturnType<Files['schedule']>);
+        },
+      },
+      lasts: {
+        read: () => files.agent(id).until,
+        write: until => {
+          files.updateAgent(id, { until: until as string | null });
+        },
+      },
+    };
+    const part = parts[kind];
+    if (!part) throw new Error('That can’t be changed.');
+    return part;
+  }
+  const edits = new Edits({ store, clock, find: target });
+  async function changeSetting(by: string, key: string, text: string) {
+    if (key === 'model') {
+      const { groups } = await desk.list();
+      const plain = (name: string) =>
+        name
+          .toLowerCase()
+          .replaceAll(/[^a-z0-9.]+/g, ' ')
+          .trim();
+      const ready = groups
+        .filter(({ signedIn }) => signedIn)
+        .flatMap(group =>
+          group.models.map(model => ({ ...model, group: group.provider })),
+        );
+      const exact = ready.filter(({ id, label }) =>
+        [id, label].some(name => plain(name) === plain(text)),
+      );
+      const close = ready.filter(({ id, label }) =>
+        [id, label].some(name => plain(name).includes(plain(text))),
+      );
+      const [found, another] = exact.length ? exact : close;
+      if (!found || (another && !exact.length))
+        return `${found ? 'Several models match' : 'No model here is called'} ${text}. See them with see_settings.`;
+      if (found.ready === 'download')
+        return `${found.label} has to be downloaded first. The user can do that in Settings.`;
+      const was = desk.state().model?.label ?? '';
+      const { id } = await edits.around(
+        { by, target: 'model', title: 'Model', was, now: found.label },
+        () => desk.choose({ provider: found.group, id: found.id }),
+      );
+      return id ? `Changed. change:${id}` : 'It was that way already.';
+    }
+    const setting = settingsList[key];
+    if (!setting) throw new Error(`There is no setting ${key}.`);
+    const value = setting.parse(text);
+    const thing = target(`setting:${key}`);
+    const { id } = await edits.around(
+      {
+        by,
+        target: `setting:${key}`,
+        title: setting.title,
+        was: setting.words(thing.read()),
+        now: setting.words(value),
+      },
+      () => {
+        thing.write(value);
+      },
+    );
+    changed();
+    return id ? `Changed. change:${id}` : 'It was that way already.';
+  }
+
+  async function seeSettings() {
+    const now = files.settings();
+    const { groups } = await desk.list();
+    return [
+      ...Object.entries(settingsList).map(
+        ([key, { title, about, read, words }]) =>
+          `${key}: ${title}: ${words(read(now))} (${about})`,
+      ),
+      `model: ${desk.state().model?.label ?? 'none'}`,
+      ...groups.map(
+        ({ name, cloud, signedIn, models }) =>
+          `  ${name}${cloud ? ' (cloud: what agents read leaves this Mac)' : ''}: ${
+            signedIn
+              ? models
+                  .filter(({ ready }) => ready !== 'too big')
+                  .map(
+                    ({ label, ready }) =>
+                      `${label}${ready === 'download' ? ' (not downloaded)' : ''}`,
+                  )
+                  .join(', ') || 'none'
+              : 'the user has to sign in first, in Settings'
+          }`,
+      ),
+    ].join('\n');
+  }
 
   /** The Google accounts the user has connected. */
   const google = (): Account[] => {
@@ -321,7 +470,21 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     },
   });
 
-  const filed = new Filed({ store, clock, approvals, changed });
+  const filed = new Filed({
+    store,
+    clock,
+    approvals,
+    changed,
+    ideas: {
+      days: () => files.settings().list.ideasEveryDays,
+      setDays(ideasEveryDays) {
+        files.updateSettings(settings => ({
+          ...settings,
+          list: { ...settings.list, ideasEveryDays },
+        }));
+      },
+    },
+  });
 
   /** One action, for one agent. "Don't ask again" for it starts over. */
   function setAccess(agentId: string, action: ActionId, access: Access) {
@@ -381,6 +544,27 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     },
     setAccess,
     now: () => clock.now(),
+    made,
+    data,
+    changed,
+    async undoable(what, title, work, words) {
+      const { id } = await edits.around(
+        { by: agentId, target: what, title, ...words },
+        work,
+      );
+      changed();
+      return id ? `change:${id}` : '';
+    },
+    asked: () => askedByUser(agents.view(agentId)),
+    settings: {
+      see: seeSettings,
+      change: (key, value) =>
+        askedByUser(agents.view(agentId))
+          ? changeSetting(agentId, key, value)
+          : Promise.resolve(
+              'Settings change only when the user asks for it in chat. Tell them instead.',
+            ),
+    },
   });
 
   function agentSetup(agentId: string): AgentSetup {
@@ -409,6 +593,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         `Today is ${today}.`,
         `Your instructions from the user:\n${files.instructions(agentId)}`,
         memory && `Your memory:\n${memory}`,
+        broken(agentId),
         [
           access.allow.length && `You can: ${words(access.allow)}.`,
           access.ask.length &&
@@ -425,6 +610,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         .filter(Boolean)
         .join('\n\n'),
     };
+  }
+
+  /** What an agent built that failed the last time, so it can mend it. */
+  function broken(agentId: string) {
+    const failed = made.all(agentId).filter(({ error }) => error);
+    return (
+      failed.length > 0 &&
+      `These failed the last time you used them. Look at them with see_built and fix or remove them:\n${failed.map(({ name, error }) => `${name}: ${String(error)}`).join('\n')}`
+    );
   }
 
   const addTime = (agentId: string, time: NewTime): string => {
@@ -580,16 +774,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   }
 
   function setInstructions(agentId: string, text: string) {
-    const before = files.instructions(agentId);
     if (!text.trim()) throw new Error('Instructions can’t be empty.');
     files.setInstructions(agentId, text);
-    store.recordChange({
-      at: clock.now(),
-      agentId,
-      what: 'instructions',
-      before,
-      after: text,
-    });
     changed();
   }
 
@@ -798,10 +984,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const now = clock.now();
     const last = store.get('seen', now);
     store.set('seen', now);
-    if (stage() !== 'done' || now - last < QUIET_AFTER) return;
+    if (stage() !== 'done' || now - last < quietAfter()) return;
     listSince = last;
     approvals.expire();
-    filed.letGo(({ createdAt }) => createdAt < now - QUIET_AFTER);
+    filed.letGo(({ createdAt }) => createdAt < now - quietAfter());
     const days = Math.floor((now - last) / DAY);
     const on = store
       .get<string[]>('awake', [])
@@ -979,7 +1165,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const missed = store.get<MissedNight | null>('missed', null);
     if (missed) store.set('missed', null);
     // Nobody is reading. The list waits, and is made fresh when they return.
-    if (awayFor() >= QUIET_AFTER) return;
+    if (awayFor() >= quietAfter()) return;
     store.set('back', null);
     await composeList();
   }
@@ -1140,7 +1326,18 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       missed: store.get<MissedNight | null>('missed', null),
       lastNight: lastNight(),
       problems: files.problems(),
-      settings: { ...settings.schedule },
+      settings: { ...settings.schedule, ...settings.list },
+      changes: store
+        .edits(100)
+        .map(({ id, at, by, title, was, now, undone }) => ({
+          id,
+          at,
+          by,
+          title,
+          was,
+          now,
+          undone,
+        })),
     };
   }
 
@@ -1186,7 +1383,19 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       setStage(store.get<SetupStage>('stageBefore', 'job'));
   }
 
-  const api: DaemonApi = {
+  const nameOf = (agentId: string) => {
+    needAgent(agentId);
+    return files.agent(agentId).name;
+  };
+  const pageOf = (pageId: string) => {
+    const page = store.page(pageId);
+    if (!page) throw new Error('That page is gone.');
+    needAgent(page.agentId);
+    return page;
+  };
+
+  /** Every call there is, for the user or for another program. */
+  const makeApi = (by: 'user' | 'outside'): DaemonApi => ({
     state,
     models: later(() => desk.list()),
     chooseModel: later(chooseModel),
@@ -1332,6 +1541,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       releaseWait = undefined;
       active.clear();
       await agents.erase();
+      data.erase();
       files.removeAgents();
       desk.reset();
       store.clear();
@@ -1400,23 +1610,31 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         allowed: access.allow,
         asks: access.ask,
         denied: access.deny,
+        built: made.all(agentId).map(thing => {
+          const now = made.current(agentId, thing.kind, thing.name)?.id;
+          return {
+            ...thing,
+            versions: made
+              .versions(agentId, thing.kind, thing.name)
+              .map(({ id, at }) => ({ id, at, current: id === now })),
+          };
+        }),
       };
     }),
-    setInstructions: later(({ agentId, text }) => {
-      needAgent(agentId);
+    setInstructions: later(async ({ agentId, text }) => {
+      const title = `${nameOf(agentId)}’s instructions`;
       known.learn(text);
-      setInstructions(agentId, text);
+      await edits.around(
+        { by, target: `instructions:${agentId}`, title },
+        () => {
+          setInstructions(agentId, text);
+        },
+      );
     }),
-    setMemory: later(({ agentId, text }) => {
-      needAgent(agentId);
-      const before = files.memory(agentId);
-      files.setMemory(agentId, text);
-      store.recordChange({
-        at: clock.now(),
-        agentId,
-        what: 'memory',
-        before,
-        after: text,
+    setMemory: later(async ({ agentId, text }) => {
+      const title = `${nameOf(agentId)}’s memory`;
+      await edits.around({ by, target: `memory:${agentId}`, title }, () => {
+        files.setMemory(agentId, text);
       });
     }),
     createAgent: later(({ job }) => {
@@ -1434,23 +1652,37 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (agentId === 'main') throw new Error('Main can’t be removed.');
       await removeAgent(agentId);
     }),
-    addTime: later(({ agentId, time }) => {
-      needAgent(agentId);
+    addTime: later(async ({ agentId, time }) => {
+      const title = `Added a time for ${nameOf(agentId)}`;
       if (agentId === 'main') throw new Error('Main runs when it’s needed.');
-      addTime(agentId, time);
+      await edits.around({ by, target: `schedule:${agentId}`, title }, () =>
+        addTime(agentId, time),
+      );
     }),
-    removeTime: later(({ agentId, timeId }) => {
-      needAgent(agentId);
-      removeTime(agentId, timeId);
+    removeTime: later(async ({ agentId, timeId }) => {
+      const title = `Removed a time for ${nameOf(agentId)}`;
+      await edits.around({ by, target: `schedule:${agentId}`, title }, () =>
+        removeTime(agentId, timeId),
+      );
     }),
-    updateAgent: later(({ agentId, whenBusy, paused, until }) => {
-      needAgent(agentId);
+    updateAgent: later(async ({ agentId, whenBusy, paused, until }) => {
+      const name = nameOf(agentId);
       if (until !== undefined) {
         if (agentId === 'main') throw new Error('Main always stays.');
-        files.updateAgent(agentId, { until });
+        await edits.around(
+          { by, target: `lasts:${agentId}`, title: `How long ${name} lasts` },
+          () => {
+            files.updateAgent(agentId, { until });
+          },
+        );
       }
-      if (whenBusy) files.setSchedule(agentId, { whenBusy });
-      if (paused !== undefined) files.setSchedule(agentId, { paused });
+      await edits.around(
+        { by, target: `schedule:${agentId}`, title: `How ${name} runs` },
+        () => {
+          if (whenBusy) files.setSchedule(agentId, { whenBusy });
+          if (paused !== undefined) files.setSchedule(agentId, { paused });
+        },
+      );
     }),
     email: later(async ({ id }) => {
       const { subject, text, html } = await mail().read(id);
@@ -1474,23 +1706,33 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         },
       });
     }),
-    setAccess: later(({ agentId, connection, actions, access }) => {
-      needAgent(agentId);
+    setAccess: later(async ({ agentId, connection, actions, access }) => {
+      const title = `${nameOf(agentId)}’s permissions`;
       const wanted = actions.map(name => `${connection}.${name}` as ActionId);
       for (const action of wanted) catalog.parse(action);
-      for (const action of wanted) setAccess(agentId, action, access);
+      await edits.around(
+        { by, target: `permissions:${agentId}`, title },
+        () => {
+          for (const action of wanted) setAccess(agentId, action, access);
+        },
+      );
     }),
-    switchConnection: later(({ agentId, connection, on }) => {
-      needAgent(agentId);
+    switchConnection: later(async ({ agentId, connection, on }) => {
+      const title = `${nameOf(agentId)}’s permissions`;
       if (!(connection in startingAccess || connection.startsWith('mcp-')))
         throw new Error('That can’t be switched.');
       const start = startFor(connection, catalog);
       const permissions = files.permissions(agentId);
-      files.setPermissions(agentId, {
-        ...permissions,
-        [connection]: { ...(permissions[connection] ?? start), on },
-      });
-      approvals.recheck(agentId);
+      await edits.around(
+        { by, target: `permissions:${agentId}`, title },
+        () => {
+          files.setPermissions(agentId, {
+            ...permissions,
+            [connection]: { ...(permissions[connection] ?? start), on },
+          });
+          approvals.recheck(agentId);
+        },
+      );
     }),
     forgetRule: later(({ agentId, index }) => {
       needAgent(agentId);
@@ -1530,14 +1772,74 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       ).finally(() => (nightInHand = undefined));
       inBackground(nightInHand);
     }),
-    updateSchedulingSettings: later(change => {
-      files.updateSettings(settings => ({
-        ...settings,
-        schedule: { ...settings.schedule, ...change },
-      }));
-      applyLogin();
+    updateSettings: later(async change => {
+      for (const [key, value] of Object.entries(change)) {
+        const setting = settingsList[key];
+        if (!setting) continue;
+        const thing = target(`setting:${key}`);
+        await edits.around(
+          {
+            by,
+            target: `setting:${key}`,
+            title: setting.title,
+            was: setting.words(thing.read()),
+            now: setting.words(value),
+          },
+          () => {
+            thing.write(value);
+          },
+        );
+      }
     }),
-  };
+    undo: later(({ changeId }) => {
+      edits.undo(changeId);
+    }),
+    page: later(({ pageId, look }) => {
+      pageOf(pageId);
+      return pageView(pageId, { store, made }, look);
+    }),
+    useLook: later(({ pageId, look }) => {
+      const page = pageOf(pageId);
+      const version = store.version(look);
+      if (
+        version?.agentId !== page.agentId ||
+        version.kind !== 'component' ||
+        !(version.name in page.looks)
+      )
+        throw new Error('That version isn’t part of this page.');
+      made.restore(look);
+      const now = made.current(page.agentId, 'component', version.name);
+      store.savePage({
+        ...page,
+        looks: { ...page.looks, [version.name]: now?.id ?? look },
+      } satisfies StoredPage);
+    }),
+    pressPage: later(async ({ pageId, button }) => {
+      const page = pageOf(pageId);
+      if (!page.buttons.includes(button))
+        throw new Error('That isn’t one of the buttons.');
+      await desk.need();
+      // The user's own press, so it counts as asking for it.
+      inBackground(
+        agents.deliver(page.agentId, `${button} (from “${page.name}”)`),
+      );
+    }),
+    pageFailed: later(({ pageId, component, error }) => {
+      // An old page may be drawn with an old version, so that is what failed.
+      const version = pageOf(pageId).looks[component];
+      if (version !== undefined)
+        store.versionFailed(version, clock.now(), error);
+    }),
+    restoreBuilt: later(({ agentId, versionId }) => {
+      if (store.version(versionId)?.agentId !== agentId)
+        throw new Error('That version is gone.');
+      made.restore(versionId);
+    }),
+    removeBuilt: later(({ agentId, kind, name }) => {
+      needAgent(agentId);
+      made.remove(agentId, kind, name);
+    }),
+  });
 
   async function idle() {
     while (working.size) await Promise.all(working);
@@ -1563,7 +1865,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   inBackground(tick());
 
   return {
-    api,
+    api: makeApi('user'),
+    outside: makeApi('outside'),
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

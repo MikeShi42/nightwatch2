@@ -35,5 +35,8 @@ export type * from './calendar.ts';
 export { calendula } from './calendula.ts';
 export { himalaya } from './himalaya.ts';
 export { folders, sockets } from './paths.ts';
+export { mcpServer } from './mcp-server.ts';
+export { AgentData } from './made/data.ts';
+export { compile } from './made/render.ts';
 export { HiddenBrowser } from './web/browser.ts';
 export { realParts, serve } from './serve.ts';
