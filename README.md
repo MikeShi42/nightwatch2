@@ -31,12 +31,12 @@ signed with a certificate, so other Macs will warn about it.
 
 ## Where things are
 
-| Place                                       | What                                                                                    |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `~/.nightwatch/settings.json`               | Settings                                                                                |
-| `~/.nightwatch/agents/<agent>/`             | Its instructions, memory, permissions, schedule, and the tools and components it built  |
-| `~/Library/Application Support/Nightwatch/` | The list, held actions, history, conversations, agents' own databases, and `daemon.log` |
-| macOS Keychain                              | Sign-ins and keys                                                                       |
+| Place                                         | What                                                                                    |
+| --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `~/.nightwatch/settings.json`                 | Settings                                                                                |
+| `~/.nightwatch/agents/<agent>/`               | Its instructions, memory, permissions, schedule, and the tools and components it built  |
+| `~/Library/Application Support/Nightwatch 2/` | The list, held actions, history, conversations, agents' own databases, and `daemon.log` |
+| macOS Keychain                                | Sign-ins and keys                                                                       |
 
 You can edit the files in `~/.nightwatch`. Changes apply when you save. If a
 file has a mistake, the last good version stays in use and Main tells you.
