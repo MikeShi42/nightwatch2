@@ -42,6 +42,9 @@ export async function mailFixture({ refuse = false } = {}) {
       Subject: 'Digest',
       Date: 'Sun, 27 Dec 2026 08:00:00 -0800',
       'Message-ID': '<digest@figma.example>',
+      'List-Unsubscribe':
+        '<https://figma.example/leave?id=1>, <mailto:leave@figma.example?subject=stop>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       'Content-Type': 'text/html; charset=utf-8',
     }),
     '<html><head><title>x</title></head><body><script>bad()</script><p>4 files were updated &amp; saved.</p></body></html>',

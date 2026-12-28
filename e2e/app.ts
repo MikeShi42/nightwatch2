@@ -78,4 +78,13 @@ export const test = base.extend<{ night: Harness; open: () => Promise<Page> }>({
   },
 });
 
+/** Opens one page of an agent's settings. */
+export async function agentSettings(
+  page: Page,
+  name: 'General' | 'Instructions' | 'Permissions' | 'Memory',
+) {
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name }).click();
+}
+
 export { expect } from '@playwright/test';

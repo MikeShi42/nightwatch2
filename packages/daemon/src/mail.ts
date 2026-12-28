@@ -1,3 +1,5 @@
+import type { Unsubscribe } from './unsubscribe.ts';
+
 export interface MailAddress {
   name: string;
   email: string;
@@ -17,6 +19,8 @@ export interface MailMessage extends MailSummary {
   html: string | null;
   /** Where a reply would really go. */
   replyTo: MailAddress;
+  /** How to leave the mailing list it came from, if it can be done. */
+  unsubscribe: Unsubscribe | null;
 }
 
 /** What agents' tools need from a mailbox. Ids are for the inbox. */
@@ -27,6 +31,7 @@ export interface MailClient {
   archive(id: string): Promise<void>;
   reply(input: { id: string; to: string; body: string }): Promise<void>;
   send(input: { to: string[]; subject: string; body: string }): Promise<void>;
+  unsubscribe(way: Unsubscribe): Promise<void>;
   /** Worked out from sent mail. */
   hasEmailed(address: string): Promise<boolean>;
 }

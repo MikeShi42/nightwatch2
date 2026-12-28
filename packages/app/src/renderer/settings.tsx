@@ -3,6 +3,7 @@ import type { AppState } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
 import { ModelPicker } from './model-picker.tsx';
 import { RecentChanges } from './recent-changes.tsx';
+import { Tokens } from './tokens.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -58,6 +59,7 @@ export function Settings({ state }: { state: AppState }) {
           </p>
         )}
         <ModelPicker state={state} />
+        <Tokens />
         <section>
           <h2>Scheduled work</h2>
           <p>

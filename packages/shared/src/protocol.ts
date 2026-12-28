@@ -133,7 +133,12 @@ export interface PermissionPage {
     canSwitch: boolean;
     groups: {
       name: string;
-      actions: { id: string; name: string; access: Access }[];
+      actions: {
+        id: string;
+        name: string;
+        about?: string | undefined;
+        access: Access;
+      }[];
     }[];
   }[];
   rules: { text: string }[];
@@ -233,6 +238,8 @@ export interface AppState {
     stage: SetupStage;
     /** What the user picked, or typed. */
     job: { id: string; text: string } | null;
+    /** What they picked before it, then changed their mind about. */
+    earlier: { id: string; text: string }[];
     /** The agent setup made for it. */
     agentId: string | null;
     /** The answer to the job's question. */
@@ -358,9 +365,28 @@ export interface AgentDetail {
   }[];
 }
 
+export interface TokenCount {
+  /** Read by the model, without what it had kept from before. */
+  input: number;
+  /** Read again from the provider's cache. */
+  cached: number;
+  output: number;
+}
+
+export interface TokenUse {
+  providers: (TokenCount & {
+    id: string;
+    name: string;
+    models: (TokenCount & { name: string })[];
+  })[];
+  agents: (TokenCount & { id: string; name: string })[];
+}
+
 /** Every call the app can make. */
 export interface Api {
   state(): AppState;
+  /** Tokens used over the last days, today included, or ever since. */
+  usage(input: { days: number | null }): TokenUse;
   models(): ModelList;
   /** Downloads it first if it has to. Until then the current one stays. */
   chooseModel(input: ModelRef): void;
@@ -415,6 +441,7 @@ export interface Api {
   removeTime(input: { agentId: string; timeId: string }): void;
   updateAgent(input: {
     agentId: string;
+    name?: string | undefined;
     whenBusy?: 'wait' | 'run' | undefined;
     paused?: boolean | undefined;
     until?: string | null | undefined;

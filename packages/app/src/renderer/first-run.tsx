@@ -13,7 +13,13 @@ import {
   type HeldAction,
   type Job,
 } from '@nightwatch/shared';
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import { AgentText } from './agent-text.tsx';
 import { Accounts } from './accounts.tsx';
 import { MoreConnections } from './connections.tsx';
@@ -55,6 +61,7 @@ export function Setup({
     stage,
     firstRun,
     job: picked,
+    earlier,
     agentId,
     details,
     choice,
@@ -95,6 +102,19 @@ export function Setup({
           <strong>What should we start with?</strong>
         </p>
       </div>
+      {earlier.map((before, at) => {
+        const about = jobs.find(({ id }) => id === before.id) ?? own;
+        return (
+          <Fragment key={at}>
+            <Mine>{before.text}</Mine>
+            <p>{about.intro}</p>
+            <Mine>Pick something else</Mine>
+            <p>
+              Sure. <strong>What should we start with instead?</strong>
+            </p>
+          </Fragment>
+        );
+      })}
       {stage === 'job' && (
         <div className="jobs">
           {jobs.map(({ id, title, note }) => (

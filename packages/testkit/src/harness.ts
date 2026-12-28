@@ -128,7 +128,7 @@ export async function startHarness({
       await daemon.idle();
       return daemon.api.state().held.filter(h => h.status === 'pending');
     },
-    /** Setup, up to the point where Inbox exists. */
+    /** Setup, up to the point where Mailroom exists. */
     async setUpInbox() {
       await daemon.api.chooseModel({ provider: 'ollama', id: 'test-model' });
       await daemon.api.chooseJob({ job: 'inbox' });

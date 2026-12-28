@@ -92,7 +92,7 @@ test('add a server of your own, switch it on, and take it away', async ({
   const page = await open();
   await page.getByRole('button', { name: 'Connections' }).click();
   const gmail = page.getByRole('group', { name: 'Gmail', exact: true });
-  await expect(gmail.getByRole('img', { name: 'Inbox' })).toBeVisible();
+  await expect(gmail.getByRole('img', { name: 'Mailroom' })).toBeVisible();
 
   const address = page.getByLabel('MCP server address');
   await address.fill('http://tasks.example');
@@ -108,7 +108,7 @@ test('add a server of your own, switch it on, and take it away', async ({
   const server = page.getByRole('group', { name: 'Tasks', exact: true });
   await expect(server).toContainText('127.0.0.1');
   await server.getByRole('button', { name: 'Manage' }).click();
-  const use = server.getByRole('switch', { name: 'Inbox can use Tasks' });
+  const use = server.getByRole('switch', { name: 'Mailroom can use Tasks' });
   await expect(use).not.toBeChecked();
   await use.click();
   await expect(use).toBeChecked();

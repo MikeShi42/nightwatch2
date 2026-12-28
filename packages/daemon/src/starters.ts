@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Permissions } from '@nightwatch/shared';
 import { jobs } from '@nightwatch/shared';
 import type { Catalog } from './actions.ts';
@@ -27,6 +28,7 @@ export const startingAccess = {
       search: 'allow',
       draft: 'allow',
       archive: 'ask',
+      unsubscribe: 'ask',
       reply: 'ask',
       email_known: 'ask',
       email_new: 'deny',
@@ -129,20 +131,19 @@ const emailSteps = `Go through the new email now.
 3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
 4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several. Never agree to a time, a price or a plan the user hasn’t: ask them with ask_user instead.
 5. For an email the user has to know about or act on themselves, call tell_user with its id in emails, and an offer if you can do the next step. Say in the reason what they should do. Never link to a sign-in or payment page from an email, because it may be fake: name the site instead.
-6. Call archive_email once with every email that needs nothing.
-7. Finish with one or two sentences: how many you went through, and what the user should read themselves.
+6. For newsletters and promotions the user doesn’t seem to read, call unsubscribe_email once with an id from each sender. Never for receipts, bills, account or security notices, or a person.
+7. Call archive_email once with every email that needs nothing, those included.
+8. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
 
-/**
- * Steps from before items carried emails and offers, brought up to date. What
- * the user changed stays as it is.
- */
+/** What the email steps used to be, by the start of their SHA-256. */
+const oldEmailSteps = ['3b8e90c99ad38cc8', '3f0e76af3da3fe5c'];
+
+/** Brings steps an earlier version wrote up to date, but not the user's own. */
 export const currentSteps = (steps: string) =>
-  steps ===
-  emailSteps
-    .replace(/^5\..*\n/m, '')
-    .replace(/^6\. /m, '5. ')
-    .replace(/^7\. /m, '6. ')
+  oldEmailSteps.includes(
+    createHash('sha256').update(steps).digest('hex').slice(0, 16),
+  )
     ? emailSteps
     : steps;
 
@@ -150,6 +151,8 @@ export const currentSteps = (steps: string) =>
 const webSteps = `Search first, then open the pages that look right. Say where each fact comes from, with its address. If a page doesn’t open, try another. Never guess a price, a date or a name.`;
 
 interface Starter {
+  /** Its folder's name, when that isn't its first name. */
+  id?: string;
   name: string;
   icon: string;
   instructions: string;
@@ -161,7 +164,8 @@ interface Starter {
 /** What each job sets up, by its id in `jobs`. */
 const starters: Record<string, Starter> = {
   inbox: {
-    name: 'Inbox',
+    id: 'inbox',
+    name: 'Mailroom',
     icon: 'inbox',
     instructions:
       'Keep the inbox down to what needs me. Draft replies, line up the noise to archive, and put deadlines first.',
@@ -288,7 +292,7 @@ export function starterAgent(input: {
   );
   return {
     // Its first name, whatever it's called later.
-    id: name.toLowerCase().replaceAll(' ', '-'),
+    id: starter.id ?? name.toLowerCase().replaceAll(' ', '-'),
     file: { name, icon },
     instructions: [instructions, details.trim()].filter(Boolean).join('\n\n'),
     permissions: newAgentPermissions(

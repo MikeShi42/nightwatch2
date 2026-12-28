@@ -70,8 +70,8 @@ test('Main creates an agent the user asked for', async () => {
 
 test('an agent nobody asked for waits for a yes, and shows what it could do', async () => {
   await using h = await ready();
-  // Inbox may only ask for lasting agents.
-  h.model.script('Inbox', create(), 'I suggested one.');
+  // Mailroom may only ask for lasting agents.
+  h.model.script('Mailroom', create(), 'I suggested one.');
   await h.api.runAgent({ agentId: 'inbox' });
   const [held] = await h.pending();
   expect(held?.title).toBe('Create an agent called House');
@@ -117,19 +117,19 @@ test('agents ask each other, and the answer comes back', async () => {
   h.model.script(
     'Main',
     [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
-    'Inbox is on it.',
+    'Mailroom is on it.',
     ({ seen }) => {
-      expect(seen).toContain('Inbox answered: Priya wrote.');
+      expect(seen).toContain('Mailroom answered: Priya wrote.');
       return 'Priya wrote.';
     },
   );
-  h.model.script('Inbox', ({ seen }) => {
+  h.model.script('Mailroom', ({ seen }) => {
     expect(seen).toContain('Main asks: Who wrote?');
     return 'Priya wrote.';
   });
   await h.api.send({ agentId: 'main', text: 'Who wrote to me?' });
   await h.daemon.idle();
-  expect(await said(h, 'main')).toEqual(['Inbox is on it.', 'Priya wrote.']);
+  expect(await said(h, 'main')).toEqual(['Mailroom is on it.', 'Priya wrote.']);
 });
 
 test('agents that keep writing to each other are stopped', async () => {
@@ -138,7 +138,7 @@ test('agents that keep writing to each other are stopped', async () => {
     { call: 'message_agent', args: { agent: 'inbox', text: 'And now?' } },
   ];
   for (let n = 0; n < 12; n += 1) h.model.script('Main', again, 'Asked.');
-  await h.api.send({ agentId: 'main', text: 'Ask Inbox' });
+  await h.api.send({ agentId: 'main', text: 'Ask Mailroom' });
   await h.daemon.idle();
   const asked = h.model.turns.filter(({ seen }) => seen.includes('Main asks:'));
   expect(asked).toHaveLength(5);
@@ -147,7 +147,7 @@ test('agents that keep writing to each other are stopped', async () => {
 test('a helper reads for the agent but can’t act', async () => {
   await using h = await ready();
   h.model.script(
-    'Inbox',
+    'Mailroom',
     [
       {
         call: 'task',
@@ -229,7 +229,7 @@ test('a time that passed before it was added is not made up', async () => {
 test('an agent changes its own times by chat', async () => {
   await using h = await ready();
   h.model.script(
-    'Inbox',
+    'Mailroom',
     [
       {
         call: 'add_time',
@@ -250,4 +250,54 @@ test('an agent changes its own times by chat', async () => {
     'Every night, any time before 6 am',
     'Tomorrow around 4 pm',
   ]);
+});
+
+test('tokens are counted by provider and by agent, helpers included', async () => {
+  await using h = await ready();
+  const task = { description: 'Read', prompt: 'Read 1', agent: 'helper' };
+  h.model.script('Mailroom', [{ call: 'task', args: task }], 'Done.');
+  h.model.helper('Thursday.');
+  await h.api.send({ agentId: 'inbox', text: 'What does Priya want?' });
+  await h.api.send({ agentId: 'main', text: 'Hi' });
+  await h.daemon.idle();
+  const all = (use: { input: number; cached: number; output: number }) =>
+    use.input + use.cached + use.output;
+  const use = await h.api.usage({ days: 1 });
+  expect(use.providers.map(({ name }) => name)).toEqual(['Ollama']);
+  // Nothing is left over that nobody seems to have used.
+  expect(use.agents.map(({ name }) => name).sort()).toEqual([
+    'Mailroom',
+    'Main',
+  ]);
+  const total = use.agents.reduce((sum, agent) => sum + all(agent), 0);
+  expect(use.providers.reduce((sum, each) => sum + all(each), 0)).toBe(total);
+  const { tokens } = await h.api.conversation({ agentId: 'inbox' });
+  const mail = use.agents.find(({ id }) => id === 'inbox');
+  // More than its own chat shows: the helper read too.
+  expect(mail && all(mail)).toBeGreaterThan(tokens);
+
+  h.clock.sleepUntil(h.clock.now() + 3 * 24 * 60 * 60_000);
+  expect((await h.api.usage({ days: 2 })).agents).toEqual([]);
+  await h.api.resetSetup();
+  expect((await h.api.usage({ days: null })).agents).toHaveLength(2);
+});
+
+test('an agent can be renamed, once per name, and back', async () => {
+  await using h = await ready();
+  await h.api.updateAgent({ agentId: 'inbox', name: '  Postie ' });
+  const name = () => h.api.state().agents.find(a => a.id === 'inbox')?.name;
+  expect(name()).toBe('Postie');
+  h.model.script('Postie', 'Here.');
+  await h.api.send({ agentId: 'inbox', text: 'Hi' });
+  await h.daemon.idle();
+  expect(await said(h, 'inbox')).toContain('Here.');
+  await expect(
+    h.api.updateAgent({ agentId: 'inbox', name: 'main' }),
+  ).rejects.toThrow('already is an agent');
+  await expect(
+    h.api.updateAgent({ agentId: 'main', name: 'Boss' }),
+  ).rejects.toThrow('keeps its name');
+  const [change] = h.api.state().changes;
+  await h.api.undo({ changeId: change?.id ?? 0 });
+  expect(name()).toBe('Mailroom');
 });

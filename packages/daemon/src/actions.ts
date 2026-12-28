@@ -4,7 +4,7 @@ export type ActionGroup = 'Read-only' | 'Reversible' | 'Non-reversible';
 
 export interface ConnectionInfo {
   name: string;
-  actions: Record<string, { name: string; group: ActionGroup }>;
+  actions: Record<string, { name: string; group: ActionGroup; about?: string }>;
 }
 
 /** Every action an agent can be allowed, asked about or denied. */
@@ -16,6 +16,10 @@ export const connections = {
       search: { name: 'Search', group: 'Read-only' },
       draft: { name: 'Write drafts', group: 'Reversible' },
       archive: { name: 'Archive', group: 'Reversible' },
+      unsubscribe: {
+        name: 'Unsubscribe from mailing lists',
+        group: 'Non-reversible',
+      },
       reply: { name: 'Reply in a thread you’re in', group: 'Non-reversible' },
       email_known: {
         name: 'Email people you’ve emailed before',
@@ -53,10 +57,12 @@ export const connections = {
       create_temporary: {
         name: 'Create temporary agents',
         group: 'Reversible',
+        about: 'Agents with a last day, such as one for a trip.',
       },
       create_asked: {
         name: 'Create lasting agents you ask for',
         group: 'Reversible',
+        about: 'Agents that stay until you remove them.',
       },
       create_unasked: {
         name: 'Create lasting agents you didn’t ask for',
@@ -71,10 +77,13 @@ export const connections = {
       remove_temporary: {
         name: 'Remove temporary agents',
         group: 'Non-reversible',
+        about:
+          'Agents with a last day. They also leave by themselves after it.',
       },
       remove_lasting: {
         name: 'Remove lasting agents',
         group: 'Non-reversible',
+        about: 'Agents that have no last day, such as the ones you set up.',
       },
     },
   },

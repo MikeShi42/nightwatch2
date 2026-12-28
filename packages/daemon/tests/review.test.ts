@@ -13,7 +13,10 @@ async function ready() {
 type Script = Parameters<Harness['model']['script']>[1];
 const run = async (h: Harness, agent: string, ...script: Script[]) => {
   h.model.script(agent, ...script);
-  await h.api.send({ agentId: agent.toLowerCase(), text: 'Go on' });
+  await h.api.send({
+    agentId: agent === 'Mailroom' ? 'inbox' : agent.toLowerCase(),
+    text: 'Go on',
+  });
   return h.pending();
 };
 type Calls = Exclude<Extract<Script, readonly unknown[]>, string>;
@@ -65,8 +68,8 @@ async function dayPasses(h: Harness) {
 
 test('a newer item on a topic takes the place of the old one', async () => {
   await using h = await ready();
-  await run(h, 'Inbox', tell(), 'OK.');
-  const items = await run(h, 'Inbox', tell({ reason: 'Now $91' }), 'OK.');
+  await run(h, 'Mailroom', tell(), 'OK.');
+  const items = await run(h, 'Mailroom', tell({ reason: 'Now $91' }), 'OK.');
   expect(items).toMatchObject([
     {
       component: 'update',
@@ -79,21 +82,21 @@ test('a newer item on a topic takes the place of the old one', async () => {
 
 test('what the user has dealt with doesn’t come back unchanged', async () => {
   await using h = await ready();
-  const [item] = await run(h, 'Inbox', tell(), 'OK.');
+  const [item] = await run(h, 'Mailroom', tell(), 'OK.');
   const turns = h.model.turns.length;
   await h.api.decline({ heldId: item?.id ?? '' });
   await settle(h);
   // Reading something is no news for the agent.
   expect(h.model.turns).toHaveLength(turns);
-  expect(await run(h, 'Inbox', tell(), 'OK.')).toEqual([]);
+  expect(await run(h, 'Mailroom', tell(), 'OK.')).toEqual([]);
   expect(
-    await run(h, 'Inbox', tell({ reason: 'Overdue' }), 'OK.'),
+    await run(h, 'Mailroom', tell({ reason: 'Overdue' }), 'OK.'),
   ).toHaveLength(1);
 });
 
 test('an answer reaches the agent that asked, once', async () => {
   await using h = await ready();
-  const [item] = await run(h, 'Inbox', ask(), 'OK.');
+  const [item] = await run(h, 'Mailroom', ask(), 'OK.');
   expect(item).toMatchObject({ component: 'choice', needsYou: true });
   const heldId = item?.id ?? '';
   await expect(
@@ -131,11 +134,11 @@ const only = (h: Harness, id = '') =>
 
 test('an offer is carried out when pressed, and its answer is on the item', async () => {
   await using h = await ready();
-  const [item] = await run(h, 'Inbox', tell({ ...status, offer }), 'OK.');
+  const [item] = await run(h, 'Mailroom', tell({ ...status, offer }), 'OK.');
   expect(item).toMatchObject({ other: offer.label, does: offer.does });
   const heldId = item?.id ?? '';
   const paused = h.model.pause();
-  h.model.script('Inbox', 'It’s up. The home page opened.');
+  h.model.script('Mailroom', 'It’s up. The home page opened.');
   await h.api.answer({ heldId, answer: offer.label });
   await paused.reached;
   expect(only(h, heldId)?.status).toBe('executing');
@@ -151,7 +154,7 @@ test('an offer is carried out when pressed, and its answer is on the item', asyn
 
 test('an offer that was cut off says so, and can be pressed again', async () => {
   await using h = await ready();
-  const [item] = await run(h, 'Inbox', tell({ ...status, offer }), 'OK.');
+  const [item] = await run(h, 'Mailroom', tell({ ...status, offer }), 'OK.');
   const heldId = item?.id ?? '';
   const paused = h.model.pause();
   await h.api.answer({ heldId, answer: offer.label });
@@ -164,7 +167,7 @@ test('an offer that was cut off says so, and can be pressed again', async () => 
     status: 'failed',
     result: 'Stopped.',
   });
-  h.model.script('Inbox', 'It’s up.');
+  h.model.script('Mailroom', 'It’s up.');
   await h.api.answer({ heldId, answer: offer.label });
   await h.daemon.idle();
   expect(only(h, heldId)).toMatchObject({ status: 'done', result: 'It’s up.' });
@@ -173,14 +176,14 @@ test('an offer that was cut off says so, and can be pressed again', async () => 
 test('nothing is told that the user can’t do anything about', async () => {
   await using h = await ready();
   const bare = tell({ ...status, facts: undefined });
-  expect(await run(h, 'Inbox', bare, 'OK.')).toEqual([]);
+  expect(await run(h, 'Mailroom', bare, 'OK.')).toEqual([]);
   expect(seen(h)).toContain('the user could do nothing about it');
 });
 
 test('an email the user should know about can be archived right there', async () => {
   await using h = await ready();
   const about = tell({ ...status, facts: undefined, emails: ['3'] });
-  const [item] = await run(h, 'Inbox', about, 'OK.');
+  const [item] = await run(h, 'Mailroom', about, 'OK.');
   expect(item?.emails).toEqual([
     { id: '3', from: 'ParcelLine', subject: 'Delivered: your package' },
   ]);
@@ -197,7 +200,7 @@ test('archiving instead of replying sends nothing', async () => {
     call: 'reply_email',
     args: { replies: [{ id: '1', body: 'Thursday works.' }] },
   };
-  const [item] = await run(h, 'Inbox', [reply], 'OK.');
+  const [item] = await run(h, 'Mailroom', [reply], 'OK.');
   const heldId = item?.id ?? '';
   await h.api.archive({ heldId });
   expect(h.mail.sent).toEqual([]);
@@ -220,11 +223,11 @@ test('a problem leaves the list once it is fixed', async () => {
       fix: 'Sign in again',
     },
   };
-  expect(await run(h, 'Inbox', [problem], 'OK.')).toMatchObject([
+  expect(await run(h, 'Mailroom', [problem], 'OK.')).toMatchObject([
     { component: 'problem', verb: { one: 'Sign in again' } },
   ]);
   const fixed = [{ call: 'clear_item', args: { topic: 'bank' } }];
-  expect(await run(h, 'Inbox', fixed, 'OK.')).toEqual([]);
+  expect(await run(h, 'Mailroom', fixed, 'OK.')).toEqual([]);
 });
 
 test('an agent can’t fill the list, or link to anything but https', async () => {
@@ -232,10 +235,10 @@ test('an agent can’t fill the list, or link to anything but https', async () =
   const many = Array.from({ length: 9 }, (_, n) =>
     tell({ topic: `t${n}` }),
   ).flat();
-  expect(await run(h, 'Inbox', many, 'OK.')).toHaveLength(6);
+  expect(await run(h, 'Mailroom', many, 'OK.')).toHaveLength(6);
   await run(
     h,
-    'Inbox',
+    'Mailroom',
     tell({ topic: 't1', link: { label: 'Open', url: 'file:///etc/hosts' } }),
     'OK.',
   );
@@ -244,7 +247,7 @@ test('an agent can’t fill the list, or link to anything but https', async () =
 
 test('items leave on their own day', async () => {
   await using h = await ready();
-  await run(h, 'Inbox', tell({ until: '2026-12-29' }), 'OK.');
+  await run(h, 'Mailroom', tell({ until: '2026-12-29' }), 'OK.');
   // Nothing happens in between, so the hours needn't be lived through.
   h.clock.sleepUntil('2026-12-29T23:58:00-08:00');
   h.clock.advance(60_000);
@@ -258,7 +261,7 @@ test('Main leaves things out, but never what needs an answer', async () => {
   await using h = await ready();
   await run(
     h,
-    'Inbox',
+    'Mailroom',
     [
       ...tell(),
       ...tell({ topic: 'digest', title: 'A digest came' }),
@@ -321,11 +324,11 @@ test('an agent can offer what to ask next, until the user says something', async
   const offer = [
     { call: 'offer_next_steps', args: { ideas: ['Open the brief'] } },
   ];
-  await run(h, 'Inbox', offer, 'It starts in 15 minutes.');
+  await run(h, 'Mailroom', offer, 'It starts in 15 minutes.');
   const now = await h.api.conversation({ agentId: 'inbox' });
   expect(now.ideas).toEqual(['Open the brief']);
   expect(now.entries.some(({ kind }) => kind === 'work')).toBe(false);
-  await run(h, 'Inbox', 'Sure.');
+  await run(h, 'Mailroom', 'Sure.');
   expect((await h.api.conversation({ agentId: 'inbox' })).ideas).toEqual([]);
 });
 
@@ -349,7 +352,7 @@ test('away for days: it goes quiet, pauses what nobody reads, then catches up', 
   expect(h.api.state().agents.find(({ id }) => id === agentId)?.paused).toBe(
     true,
   );
-  await run(h, 'Inbox', tell(), 'OK.');
+  await run(h, 'Mailroom', tell(), 'OK.');
 
   h.model.script('Main', [
     {
@@ -376,7 +379,7 @@ test('Main makes no new list for someone who isn’t reading it', async () => {
   h.system.idle = 3600;
   const lists: string[] = [];
   for (const night of ['28', '29', '30', '31']) {
-    h.model.script('Inbox', [{ call: 'list_new_email' }], 'OK.');
+    h.model.script('Mailroom', [{ call: 'list_new_email' }], 'OK.');
     h.clock.sleepUntil(`2026-12-${night}T22:00:00-08:00`);
     h.clock.advance(120_000);
     await h.daemon.idle();
@@ -386,4 +389,24 @@ test('Main makes no new list for someone who isn’t reading it', async () => {
     false,
   );
   expect(new Set(lists).size).toBe(2);
+});
+
+test('unsubscribing waits for a yes, and then tells the sender', async () => {
+  await using h = await ready();
+  const digest = h.mail.inbox.find(({ id }) => id === '2');
+  const way = { how: 'press' as const, url: 'https://figma.example/u/1' };
+  if (digest) digest.unsubscribe = way;
+  const leave = { call: 'unsubscribe_email', args: { ids: ['1', '2'] } };
+  const [item] = await run(h, 'Mailroom', [leave], 'OK.');
+  expect(item).toMatchObject({
+    title: 'Unsubscribe from 1 sender',
+    items: [{ label: 'Figma', detail: 'Tells figma.example', email: '2' }],
+  });
+  // Priya is a person, so there is nothing to leave.
+  expect(seen(h)).toContain('Can’t be left this way: 1');
+  expect(h.mail.unsubscribed).toEqual([]);
+  const { id = '', items } = item ?? {};
+  const include = items?.map(({ key }) => key) ?? [];
+  await h.api.approve({ heldId: id, include, edits: {} });
+  expect(h.mail.unsubscribed).toEqual([way]);
 });

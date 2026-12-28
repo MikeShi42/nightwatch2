@@ -1,0 +1,98 @@
+import {
+  formatTokens,
+  type TokenCount,
+  type TokenUse,
+} from '@nightwatch/shared';
+import { useEffect, useState } from 'react';
+import { call, useView } from './store.ts';
+
+const periods = [
+  { name: 'Today', days: 1 },
+  { name: 'Last 7 days', days: 7 },
+  { name: 'Last 30 days', days: 30 },
+  { name: 'All time', days: null },
+];
+const all = ({ input, cached, output }: TokenCount) => input + cached + output;
+
+function Count({ name, use }: { name: string; use: TokenCount }) {
+  const total = all(use);
+  return (
+    <div className="setting" role="listitem" aria-label={name}>
+      <span className="nw-grow">
+        {name}
+        <small>
+          {[
+            `${formatTokens(use.input)} read`,
+            use.cached > 0 && `${formatTokens(use.cached)} read from cache`,
+            `${formatTokens(use.output)} written`,
+          ]
+            .filter(Boolean)
+            .join(', ')}
+        </small>
+      </span>
+      <span className="nw-number">{formatTokens(total)}</span>
+    </div>
+  );
+}
+
+/** Tokens used, by where and by whom. */
+export function Tokens() {
+  const { state } = useView();
+  const [days, setDays] = useState<number | null>(7);
+  const [use, setUse] = useState<TokenUse | null>(null);
+  useEffect(() => {
+    let left = false;
+    void call('usage', { days }).then(
+      found => {
+        if (!left) setUse(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      left = true;
+    };
+  }, [days, state]);
+  return (
+    <section>
+      <div className="tokens-head">
+        <h2>Tokens used</h2>
+        <select
+          aria-label="Tokens used in"
+          value={String(days)}
+          onChange={({ target }) => {
+            setDays(target.value === 'null' ? null : Number(target.value));
+          }}
+        >
+          {periods.map(({ name, days: value }) => (
+            <option key={name} value={String(value)}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {use && !use.providers.length && <p>Nothing yet.</p>}
+      {use && use.providers.length > 0 && (
+        <>
+          <h3>By provider</h3>
+          <div role="list" aria-label="By provider">
+            {use.providers.flatMap(({ id, name, models }) =>
+              models.map(model => (
+                <Count
+                  key={`${id} ${model.name}`}
+                  name={`${name}, ${model.name}`}
+                  use={model}
+                />
+              )),
+            )}
+          </div>
+          <h3>By agent</h3>
+          <div role="list" aria-label="By agent">
+            {use.agents.map(agent => (
+              <Count key={agent.id} name={agent.name} use={agent} />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

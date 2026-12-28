@@ -22,6 +22,7 @@ import type { CalendarClient, CalendarEvent } from './calendar.ts';
 import type { MailClient } from './mail.ts';
 import type { OwnServers } from './servers.ts';
 import type { Store } from './store.ts';
+import { placeOf, type Unsubscribe } from './unsubscribe.ts';
 import type { KnownAddresses } from './web/known.ts';
 import type { Pages } from './web/pages.ts';
 import {
@@ -242,6 +243,7 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
     ...one('gmail.search', searchTools),
     ...one('gmail.draft', draftTools, input => text(input, 'body')),
     ...(can('gmail.archive') ? [archiveTool(context)] : []),
+    ...(can('gmail.unsubscribe') ? [unsubscribeTool(context)] : []),
     ...(can('gmail.reply') ? [replyTool(context)] : []),
     ...(can('gmail.email_known', 'gmail.email_new') ? [sendTool(context)] : []),
     ...one('calendar.see', calendarTools),
@@ -372,6 +374,7 @@ export function carriers(
 ): Record<string, Carry> {
   return {
     'gmail.archive': ({ id }) => mail().archive(String(id)),
+    'gmail.unsubscribe': ({ way }) => mail().unsubscribe(way as Unsubscribe),
     'gmail.reply': ({ id, to }, body) =>
       mail().reply({ id: String(id), to: String(to), body }),
     'gmail.send': ({ to, subject }, body) =>
@@ -576,6 +579,78 @@ function archiveTool(context: ToolContext) {
         })),
       });
       return done + waiting + note;
+    },
+  });
+}
+
+function unsubscribeTool(context: ToolContext) {
+  const { agentId, mail, approvals } = context;
+  return tool({
+    name: 'unsubscribe_email',
+    description:
+      'Leave the mailing lists some emails came from. Pass one id from each sender, all in one call. It says which can’t be left this way. It doesn’t archive them.',
+    input: v.object({ ids, reason }),
+    async run({ ids: wanted, reason: why }) {
+      const cannot: string[] = [];
+      const hold = new Map<string, HoldItem>();
+      let went = 0;
+      for (const id of new Set(wanted)) {
+        const m = await mail()
+          .read(id)
+          .catch(() => null);
+        if (!m?.unsubscribe) {
+          cannot.push(id);
+          continue;
+        }
+        const access = await decide(context, 'gmail.unsubscribe', [
+          m.from.email,
+        ]);
+        if (access === 'deny') return refusal(context, 'gmail.unsubscribe');
+        if (access === 'allow') {
+          await mail().unsubscribe(m.unsubscribe);
+          went += 1;
+          continue;
+        }
+        const place = placeOf(m.unsubscribe);
+        hold.set(m.from.email, {
+          key: m.from.email,
+          action: 'gmail.unsubscribe',
+          label: m.from.name || m.from.email,
+          detail:
+            m.unsubscribe.how === 'press'
+              ? `Tells ${place}`
+              : `Emails ${place}`,
+          body: clip(m.text, 600),
+          email: id,
+          editable: false,
+          args: { way: m.unsubscribe },
+          people: [m.from.email],
+        });
+      }
+      if (hold.size)
+        approvals.hold({
+          agentId,
+          connection: 'gmail',
+          action: 'gmail.unsubscribe',
+          component: 'batch',
+          topic: 'unsubscribe-email',
+          title: n => `Unsubscribe from ${n} ${n === 1 ? 'sender' : 'senders'}`,
+          reason: clip(why ?? 'So they stop coming', 160),
+          verb: {
+            one: 'Unsubscribe',
+            many: 'Unsubscribe from',
+            past: 'Unsubscribed',
+          },
+          items: [...hold.values()],
+        });
+      return [
+        went && `Unsubscribed from ${went}.`,
+        hold.size && waiting,
+        cannot.length &&
+          `Can’t be left this way: ${cannot.join(', ')}. Leave those.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
     },
   });
 }

@@ -21,7 +21,7 @@ const runInbox = async (
   h: Harness,
   ...script: Parameters<Harness['model']['script']>[1][]
 ) => {
-  h.model.script('Inbox', ...script);
+  h.model.script('Mailroom', ...script);
   await h.api.runAgent({ agentId: 'inbox' });
   return h.pending();
 };
@@ -51,7 +51,7 @@ test('the page shows every action with what it is set to', async () => {
     'Gmail',
     'Web',
     'Your agents',
-    'Inbox itself',
+    'Mailroom itself',
   ]);
   const [gmail] = connections;
   expect(gmail).toMatchObject({ on: true, canSwitch: true });
@@ -63,7 +63,7 @@ test('the page shows every action with what it is set to', async () => {
   const main = await h.api.permissions({ agentId: 'main' });
   expect(main.connections.find(({ id }) => id === 'gmail')).toMatchObject({
     on: false,
-    note: 'Off. Main asks Inbox.',
+    note: 'Off. Main asks Mailroom.',
   });
 });
 
@@ -109,7 +109,7 @@ test('ask on a read waits, then lets it look for a day', async () => {
   await set(h, 'gmail', ['read'], 'ask');
   const read = { call: 'read_email', args: { ids: ['1'] } };
   const [waiting] = await runInbox(h, [read], 'I asked.');
-  expect(waiting?.title).toBe('Let Inbox read messages');
+  expect(waiting?.title).toBe('Let Mailroom read messages');
   expect(h.model.turns.at(-1)?.seen).not.toContain('Does Thursday');
   await approveAll(h);
   expect(await runInbox(h, [read], 'Read it.')).toEqual([]);
@@ -145,7 +145,7 @@ test('don’t ask again covers those people and that action only', async () => {
   const [first] = await runInbox(h, [reply()], 'Done.');
   await approveAll(h);
   const next = held(h, id(first))?.next;
-  expect(next?.title).toBe('Next time, can Inbox reply without asking?');
+  expect(next?.title).toBe('Next time, can Mailroom reply without asking?');
   expect(next?.options.map(({ label }) => label)).toEqual([
     'To Priya Raman',
     'To anyone I’ve emailed before',
@@ -211,7 +211,7 @@ test('an agent says early what it isn’t allowed to do', async () => {
     'I’ll do the rest.',
   );
   expect(ask).toMatchObject({
-    title: 'Inbox can’t email anyone else yet',
+    title: 'Mailroom can’t email anyone else yet',
     reason: 'Contractors are new to you',
   });
   await approveAll(h);
@@ -227,12 +227,12 @@ test('Main can change permissions, and more freedom always needs a yes', async (
     { call: 'change_permission', args: { agent: 'inbox', action, access } },
   ];
   h.model.script('Main', change('deny'), 'Done.', change('allow'), 'Asked.');
-  await h.api.send({ agentId: 'main', text: 'Stop Inbox archiving' });
+  await h.api.send({ agentId: 'main', text: 'Stop Mailroom archiving' });
   await h.daemon.idle();
   expect((await h.api.agent({ agentId: 'inbox' })).denied).toContain('Archive');
-  await h.api.send({ agentId: 'main', text: 'Let Inbox archive' });
+  await h.api.send({ agentId: 'main', text: 'Let Mailroom archive' });
   expect(await h.pending()).toMatchObject([
-    { title: 'Let Inbox archive without asking' },
+    { title: 'Let Mailroom archive without asking' },
   ]);
   await approveAll(h);
   expect((await h.api.agent({ agentId: 'inbox' })).allowed).toContain(
@@ -247,8 +247,8 @@ test('Main asks before it removes an agent that stays', async () => {
     [{ call: 'remove_agent', args: { agent: 'inbox' } }],
     'Asked.',
   );
-  await h.api.send({ agentId: 'main', text: 'Remove Inbox' });
-  expect(await h.pending()).toMatchObject([{ title: 'Remove Inbox' }]);
+  await h.api.send({ agentId: 'main', text: 'Remove Mailroom' });
+  expect(await h.pending()).toMatchObject([{ title: 'Remove Mailroom' }]);
   expect(h.api.state().agents).toHaveLength(2);
   await approveAll(h);
   await h.daemon.idle();

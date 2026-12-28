@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import * as v from 'valibot';
 import type { GoogleAccount } from './daemon.ts';
 import { program } from './google.ts';
+import { pressUnsubscribe, unsubscribeFrom } from './unsubscribe.ts';
 import type { MailAddress, MailClient, MailSummary } from './mail.ts';
 
 const exec = promisify(execFile);
@@ -236,6 +237,12 @@ export function himalaya(
         // Longer than any real email, and an end to what the app has to draw.
         html: htmlOf(message).slice(0, 2_000_000) || null,
         replyTo: people('reply_to')[0] ?? from,
+        unsubscribe: unsubscribeFrom(
+          people('list_unsubscribe').map(({ email }) => email),
+          /List-Unsubscribe=One-Click/i.test(
+            JSON.stringify(value('list_unsubscribe_post') ?? ''),
+          ),
+        ),
       };
     },
 
@@ -266,6 +273,16 @@ export function himalaya(
           body,
         ),
       );
+    },
+
+    async unsubscribe(way) {
+      if (way.how === 'press') await pressUnsubscribe(way.url);
+      else
+        await this.send({
+          to: [way.to],
+          subject: way.subject,
+          body: way.body,
+        });
     },
 
     async hasEmailed(address) {

@@ -19,7 +19,7 @@ const ask = async (
   h: Harness,
   ...script: Parameters<Harness['model']['script']>[1][]
 ) => {
-  h.model.script('Inbox', ...script);
+  h.model.script('Mailroom', ...script);
   await h.api.send({ agentId: 'inbox', text: 'Go on' });
   return h.pending();
 };

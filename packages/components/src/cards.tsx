@@ -1,5 +1,4 @@
 import {
-  formatTokens,
   plural,
   type AgentDetail,
   type Change,
@@ -22,11 +21,6 @@ export function ProgressCard(props: {
     <Card
       icon={icon}
       title={total ? `${run.label} ${run.done} of ${total}` : run.label}
-      note={
-        <span className="nw-number">
-          {formatTokens(run.tokens)} tokens so far
-        </span>
-      }
       aside={
         <Buttons>
           {onOpen && (

@@ -4,7 +4,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { connectToDaemon } from '@nightwatch/daemon/client';
 import { sockets } from '@nightwatch/daemon/paths';
 import type { Harness, Reply } from '@nightwatch/testkit';
-import { expect, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 type Calls = Exclude<Reply, string>;
@@ -85,7 +85,7 @@ test('a report on the list opens, changes on request, and can go back', async ({
       `function MonthReport({ rows }) { return <div><p>${words}</p><Bars title="Spent this month" legend="your plan" rows={rows} /></div>; }`,
     );
   night.model.script(
-    'Inbox',
+    'Mailroom',
     look('A pie chart'),
     show({ on_list: true }),
     'Done.',
@@ -103,7 +103,7 @@ test('a report on the list opens, changes on request, and can go back', async ({
     card.frameLocator('iframe').getByText('A pie chart'),
   ).toBeVisible();
 
-  night.model.script('Inbox', look('Just bars'), show(), 'Changed.');
+  night.model.script('Mailroom', look('Just bars'), show(), 'Changed.');
   await page.getByLabel('Message').fill('Drop the pie chart.');
   await page.getByLabel('Message').press('Enter');
   await expect(card).toHaveCount(2);
@@ -122,7 +122,7 @@ test('a report on the list opens, changes on request, and can go back', async ({
   await expect(looks).toBeHidden();
   await expect(latest.getByText('A pie chart')).toBeVisible();
 
-  night.model.script('Inbox', 'Raised it.');
+  night.model.script('Mailroom', 'Raised it.');
   await card
     .last()
     .getByRole('button', { name: 'Raise dining to $450' })
@@ -210,13 +210,13 @@ test('code on a page can’t reach the network or the app', async ({
   }, []);
   return <ul>{said.map(line => <li key={line}>{line}</li>)}</ul>;
 }`;
-  night.model.script('Inbox', report(code), show(), 'Done.');
+  night.model.script('Mailroom', report(code), show(), 'Done.');
   await night.api.send({ agentId: 'inbox', text: 'Show me.' });
   await night.daemon.idle();
   const page = await open();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: /^Inbox/ })
+    .getByRole('button', { name: /^Mailroom/ })
     .click();
   const frame = page.frameLocator('iframe');
   await expect(frame.getByText('finished')).toBeVisible();
@@ -242,7 +242,7 @@ for (const [how, leave] of Object.entries({
     using outside = await listener();
     await ready(night);
     night.model.script(
-      'Inbox',
+      'Mailroom',
       report(
         `function MonthReport() { return <button onClick={() => { const at = '${outside.at}/secret'; ${leave}; }}>Leave</button>; }`,
       ),
@@ -254,7 +254,7 @@ for (const [how, leave] of Object.entries({
     const page = await open();
     await page
       .getByRole('navigation')
-      .getByRole('button', { name: /^Inbox/ })
+      .getByRole('button', { name: /^Mailroom/ })
       .click();
     const button = page.frameLocator('iframe').getByText('Leave');
     await button.click();
@@ -269,7 +269,7 @@ test('a part that breaks says so, and the agent hears why', async ({
 }) => {
   await ready(night);
   night.model.script(
-    'Inbox',
+    'Mailroom',
     report(
       `function MonthReport() { useEffect(() => { throw new Error('No such month'); }); return <p>Hi</p>; }`,
     ),
@@ -281,7 +281,7 @@ test('a part that breaks says so, and the agent hears why', async ({
   const page = await open();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: /^Inbox/ })
+    .getByRole('button', { name: /^Mailroom/ })
     .click();
   await expect(
     page.frameLocator('iframe').getByText('couldn’t be drawn'),
@@ -289,7 +289,7 @@ test('a part that breaks says so, and the agent hears why', async ({
   await expect(
     page.frameLocator('iframe').getByText('Four delivery orders'),
   ).toBeVisible();
-  await page.getByRole('tab', { name: 'Instructions' }).click();
+  await agentSettings(page, 'General');
   await page.getByRole('button', { name: /MonthReport.*used 1 time/ }).click();
   await expect(page.getByText('Error: No such month')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/72-built.png` });
@@ -320,7 +320,7 @@ test('settings changed in chat come with a receipt and Undo', async ({
     idleMinutes: 10,
     keepAwake: false,
   });
-  await page.getByRole('tab', { name: 'Instructions' }).click();
+  await agentSettings(page, 'General');
   await page.getByLabel('Ideas for new agents').selectOption('0');
   await expect.poll(() => night.api.state().settings.ideasEveryDays).toBe(0);
   if (shots) await page.screenshot({ path: `${shots}/74-main.png` });
@@ -336,7 +336,7 @@ test('what another program changed is in Settings, and can be undone', async ({
   other.close();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
-  const change = page.getByRole('group', { name: 'Inbox’s instructions' });
+  const change = page.getByRole('group', { name: 'Mailroom’s instructions' });
   await expect(change).toContainText('by another program');
   await change.getByRole('button', { name: /Undo/ }).click();
   await expect(change).toContainText('Undone');

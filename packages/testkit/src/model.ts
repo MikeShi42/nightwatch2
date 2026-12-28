@@ -67,12 +67,18 @@ export class ScriptedModel implements ModelSource {
 
   #arm() {
     this.#faux.appendResponses([
-      async context => {
+      async (context, options) => {
         this.#arm();
         const gate = this.#gates.shift();
         if (gate) {
           gate.reached();
-          await gate.open;
+          // Like a real one, it stops when it is told to.
+          const stopped = Promise.withResolvers<never>();
+          const stop = () => {
+            stopped.reject(new Error('Request was aborted'));
+          };
+          options?.signal?.addEventListener('abort', stop, { once: true });
+          await Promise.race([gate.open, stopped.promise]);
         }
         const turn = describe(context);
         this.turns.push(turn);

@@ -59,6 +59,20 @@ export interface Edit {
   undone: boolean;
 }
 
+/** Tokens one agent used with one model in one day. */
+export interface UsageRow {
+  day: string;
+  /** Empty when it can't be told whose they were. */
+  agentId: string;
+  /** Its name at the time, for after it's gone. */
+  agent: string;
+  provider: string;
+  model: string;
+  input: number;
+  cached: number;
+  output: number;
+}
+
 /** Everything that changes while agents work. */
 export class Store {
   #db: DatabaseSync;
@@ -88,6 +102,13 @@ export class Store {
         id INTEGER PRIMARY KEY, agent_id TEXT NOT NULL, kind TEXT NOT NULL,
         name TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL,
         uses INTEGER NOT NULL DEFAULT 0, error TEXT, error_at INTEGER
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS usage (
+        day TEXT NOT NULL, agent_id TEXT NOT NULL, agent TEXT NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL,
+        input INTEGER NOT NULL, cached INTEGER NOT NULL,
+        output INTEGER NOT NULL,
+        PRIMARY KEY (day, agent_id, provider, model)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS pages (
         id TEXT PRIMARY KEY, agent_id TEXT NOT NULL,
@@ -292,6 +313,38 @@ export class Store {
       .run(error, at, id);
   }
 
+  addUsage(use: UsageRow) {
+    this.#db
+      .prepare(
+        `INSERT INTO usage
+         (day, agent_id, agent, provider, model, input, cached, output)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT DO UPDATE SET agent = excluded.agent,
+           input = input + excluded.input, cached = cached + excluded.cached,
+           output = output + excluded.output`,
+      )
+      .run(
+        ...[use.day, use.agentId, use.agent, use.provider, use.model],
+        ...[use.input, use.cached, use.output],
+      );
+  }
+
+  /** From this day on. Days sort as text. */
+  usage = (day: string): UsageRow[] =>
+    this.#db
+      .prepare('SELECT * FROM usage WHERE day >= ? ORDER BY day')
+      .all(day)
+      .map(row => ({
+        day: String(row.day),
+        agentId: String(row.agent_id),
+        agent: String(row.agent),
+        provider: String(row.provider),
+        model: String(row.model),
+        input: Number(row.input),
+        cached: Number(row.cached),
+        output: Number(row.output),
+      }));
+
   savePage(page: StoredPage) {
     this.#db
       .prepare(
@@ -305,6 +358,7 @@ export class Store {
     return row && (JSON.parse(String(row.data)) as StoredPage);
   }
 
+  /** Tokens stay counted. They were used, whatever happens to the agents. */
   clear() {
     this.#db.exec(
       'DELETE FROM held; DELETE FROM runs; DELETE FROM facts; DELETE FROM edits; DELETE FROM versions; DELETE FROM pages;',

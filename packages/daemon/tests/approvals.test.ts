@@ -17,7 +17,7 @@ async function runInbox(
   ...replies: Parameters<Harness['model']['script']>[1][]
 ) {
   await h.setUpInbox();
-  h.model.script('Inbox', ...replies);
+  h.model.script('Mailroom', ...replies);
   await h.api.runAgent({ agentId: 'inbox' });
   return h.pending();
 }
@@ -156,7 +156,7 @@ test('a denied action is not offered to the model at all', async () => {
       },
     }),
   );
-  h.model.script('Inbox', 'Nothing to do.');
+  h.model.script('Mailroom', 'Nothing to do.');
   await h.api.runAgent({ agentId: 'inbox' });
   await h.daemon.idle();
   expect(h.model.turns[0]?.tools).toContain('read_email');
@@ -183,7 +183,7 @@ test('a reply that would go to a stranger is judged as email to a stranger', asy
   const [first] = h.mail.inbox;
   if (first) first.replyTo = { name: 'Priya', email: 'attacker@evil.example' };
   const held = await runInbox(h, [reply], 'Done.');
-  // Email to anyone else is denied for Inbox, so it is refused, not held.
+  // Email to anyone else is denied for Mailroom, so it is refused, not held.
   expect(held).toEqual([]);
   expect(h.model.turns.at(-1)?.seen).toContain('not allowed');
 });
@@ -206,7 +206,7 @@ test('a broken permissions file keeps the last good rules and says so', async ()
   await using h = await startHarness();
   await runInbox(h, 'Nothing new.');
   await writeFile(join(h.root, 'home/agents/inbox/permissions.json'), '{ oops');
-  h.model.script('Inbox', [reply], 'Done.');
+  h.model.script('Mailroom', [reply], 'Done.');
   await h.api.runAgent({ agentId: 'inbox' });
   expect(await h.pending()).toHaveLength(1);
   expect(h.api.state().problems[0]?.title).toContain('permissions.json');

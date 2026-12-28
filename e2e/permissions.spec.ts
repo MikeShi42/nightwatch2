@@ -1,4 +1,4 @@
-import { expect, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
 
 const reply = (body: string) => [
   { call: 'reply_email', args: { replies: [{ id: '1', body }] } },
@@ -13,9 +13,9 @@ test('a permission changed on the page changes what the agent does', async ({
   const page = await open();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   const gmail = page.getByRole('region', { name: 'Gmail' });
   await gmail.getByRole('button', { name: /^Non-reversible/ }).click();
   const choice = gmail.getByRole('group', {
@@ -33,15 +33,15 @@ test('a permission changed on the page changes what the agent does', async ({
     'aria-pressed',
     'true',
   );
-  night.model.script('Inbox', reply('Thursday works.'), 'Sent it.');
+  night.model.script('Mailroom', reply('Thursday works.'), 'Sent it.');
   await page.getByRole('textbox', { name: 'Message' }).fill('Answer Priya');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Sent it.')).toBeVisible();
   expect(night.mail.sent).toHaveLength(1);
 
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   await gmail.getByRole('switch', { name: 'Gmail' }).click();
-  await expect(gmail).toContainText('Off. Inbox can’t see or use it.');
+  await expect(gmail).toContainText('Off. Mailroom can’t see or use it.');
   await expect(gmail.getByRole('group')).toHaveCount(0);
 });
 
@@ -52,7 +52,7 @@ test('after a yes, the user can say not to ask about that person', async ({
   await night.setUpInbox();
   await night.api.finishSetup();
   night.model.script(
-    'Inbox',
+    'Mailroom',
     reply('Thursday works.'),
     'Done.',
     reply('See you there.'),
@@ -73,9 +73,9 @@ test('after a yes, the user can say not to ask about that person', async ({
   expect(night.mail.sent).toHaveLength(2);
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   await expect(page.getByText('priya@fernhill.example')).toBeVisible();
   await page.getByRole('button', { name: /^Ask again/ }).click();
   await expect(page.getByText('priya@fernhill.example')).toBeHidden();

@@ -160,7 +160,10 @@ export function Permissions({
                   <div className="access-actions">
                     {group.actions.map(action => (
                       <div className="access-row" key={action.id}>
-                        <span className="nw-grow">{action.name}</span>
+                        <span className="nw-grow">
+                          {action.name}
+                          {action.about && <small>{action.about}</small>}
+                        </span>
                         <Choice
                           label={action.name}
                           now={[action.access]}

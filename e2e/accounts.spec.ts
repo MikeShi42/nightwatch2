@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { expect, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
 
 test('an email is shown as sent, but can’t run, load or go anywhere', async ({
   night,
@@ -25,7 +25,7 @@ test('an email is shown as sent, but can’t run, load or go anywhere', async ({
     await night.setUpInbox();
     await night.api.finishSetup();
     night.model.script(
-      'Inbox',
+      'Mailroom',
       [{ call: 'archive_email', args: { ids: ['2', '3'] } }],
       'Done.',
     );
@@ -68,9 +68,9 @@ test('the calendar is connected on its own, and stays off until turned on', asyn
   await expect(calendar).toContainText('Manage');
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   await expect(
     page.getByRole('switch', { name: 'Google Calendar' }),
   ).not.toBeChecked();

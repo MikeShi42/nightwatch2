@@ -27,7 +27,7 @@ test('setup goes on while the first model downloads, and work waits for it', asy
 
   h.model.downloads.finish();
   await downloaded(h);
-  h.model.script('Inbox', 'Nothing new.');
+  h.model.script('Mailroom', 'Nothing new.');
   await h.api.runAgent({ agentId: 'inbox' });
   await h.daemon.idle();
   expect(h.api.state().setup.firstRun?.error).toBeNull();

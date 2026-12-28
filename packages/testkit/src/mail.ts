@@ -8,12 +8,14 @@ export interface FakeMessage {
   html?: string;
   date: string;
   replyTo?: { name: string; email: string };
+  unsubscribe?: MailMessage['unsubscribe'];
 }
 
 /** A mailbox in memory. It records everything that would have left the Mac. */
 export class FakeMailbox implements MailClient {
   inbox: FakeMessage[];
   archived: FakeMessage[] = [];
+  unsubscribed: NonNullable<MailMessage['unsubscribe']>[] = [];
   drafts: { id: string; body: string }[] = [];
   sent: { to: string[]; subject: string; body: string; inReplyTo?: string }[] =
     [];
@@ -64,7 +66,13 @@ export class FakeMailbox implements MailClient {
       text: message.text,
       html: message.html ?? null,
       replyTo: message.replyTo ?? message.from,
+      unsubscribe: message.unsubscribe ?? null,
     });
+  }
+
+  unsubscribe(way: NonNullable<MailMessage['unsubscribe']>) {
+    this.unsubscribed.push(way);
+    return Promise.resolve();
   }
 
   draftReply(input: { id: string; to: string; body: string }) {

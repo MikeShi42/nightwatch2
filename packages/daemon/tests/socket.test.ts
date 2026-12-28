@@ -49,7 +49,7 @@ test('another program can configure Nightwatch, and it shows', async () => {
   expect(h.api.state()).toMatchObject({
     settings: { idleMinutes: 30 },
     changes: [
-      { by: 'outside', title: 'Inbox’s instructions' },
+      { by: 'outside', title: 'Mailroom’s instructions' },
       { by: 'outside', was: '10 minutes', now: '30 minutes' },
     ],
   });

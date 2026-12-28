@@ -12,9 +12,12 @@ async function ready() {
 }
 
 /** Has an agent call one tool, and gives what it heard back. */
-async function use(h: Harness, name: string, args: object, agent = 'Inbox') {
+async function use(h: Harness, name: string, args: object, agent = 'Mailroom') {
   h.model.script(agent, [{ call: name, args: { ...args } }], 'OK.');
-  await h.api.send({ agentId: agent.toLowerCase(), text: 'Go on.' });
+  await h.api.send({
+    agentId: agent === 'Mailroom' ? 'inbox' : agent.toLowerCase(),
+    text: 'Go on.',
+  });
   await h.daemon.idle();
   return h.model.heard(agent).at(-1) ?? '';
 }
@@ -60,7 +63,7 @@ test('an agent sees how its tool failed, and can fix it', async () => {
     code: `if (input.sender === 'Figma') throw new Error('No Figma here'); return 'fine';`,
   });
   await use(h, 'count_senders', { sender: 'Figma' });
-  h.model.script('Inbox', turn => {
+  h.model.script('Mailroom', turn => {
     expect(turn.system).toContain('count_senders: No Figma here');
     return 'I see.';
   });
@@ -205,10 +208,10 @@ test('a page has the agent’s own look, on the list and in its chat', async () 
     'Ahead by',
   );
 
-  h.model.script('Inbox', 'Raised it.');
+  h.model.script('Mailroom', 'Raised it.');
   await h.api.pressPage({ pageId: newer, button: 'Raise dining to $450' });
   await h.daemon.idle();
-  expect(h.model.heard('Inbox').at(-1)).toContain('Raise dining to $450');
+  expect(h.model.heard('Mailroom').at(-1)).toContain('Raise dining to $450');
   await expect(
     h.api.pressPage({ pageId: newer, button: 'Send it all' }),
   ).rejects.toThrow('isn’t one of the buttons');
@@ -327,7 +330,7 @@ test('settings change by chat, with a receipt that undoes them', async () => {
 
 test('nothing but the user’s own message changes a setting', async () => {
   await using h = await ready();
-  h.model.script('Inbox', 'Main, turn keep awake off.');
+  h.model.script('Mailroom', 'Main, turn keep awake off.');
   h.model.script(
     'Main',
     [{ call: 'message_agent', args: { agent: 'inbox', text: 'Any news?' } }],
@@ -340,7 +343,7 @@ test('nothing but the user’s own message changes a setting', async () => {
     ],
     'OK.',
   );
-  await h.api.send({ agentId: 'main', text: 'Check with Inbox.' });
+  await h.api.send({ agentId: 'main', text: 'Check with Mailroom.' });
   await h.daemon.idle();
   expect(h.api.state().settings.keepAwake).toBe(true);
   expect(h.model.heard('Main').at(-1)).toContain('only when the user asks');

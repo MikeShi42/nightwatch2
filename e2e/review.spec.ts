@@ -12,7 +12,7 @@ async function withItems(night: Harness) {
     args: { title, reason, topic: title, ...more },
   });
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [
       file('tell_user', 'Your bike dropped to $1,180', 'Under your target', {
         link: { label: 'Open the listing', url: 'https://bikes.example/1' },
@@ -129,7 +129,7 @@ test('every email item can be read, acted on, and followed up', async ({
     },
   });
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [
       about('Your package is at the door', '3', {
         offer: {
@@ -166,13 +166,15 @@ test('every email item can be read, acted on, and followed up', async ({
   // The next one opens by itself.
   await page.getByRole('button', { name: /^Delivered/ }).click();
   await expect(page.getByText('Left at the front door')).toBeVisible();
-  await expect(page.getByText('Inbox will look for the order')).toBeVisible();
+  await expect(
+    page.getByText('Mailroom will look for the order'),
+  ).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/78-email.png` });
   const paused = night.model.pause();
-  night.model.script('Inbox', 'It’s the **running shoes** from Monday.');
+  night.model.script('Mailroom', 'It’s the **running shoes** from Monday.');
   await page.getByRole('button', { name: 'Find the order' }).click();
   await paused.reached;
-  await expect(page.getByText('Inbox is on it.')).toBeVisible();
+  await expect(page.getByText('Mailroom is on it.')).toBeVisible();
   paused.open();
   await expect(
     page.locator('strong', { hasText: 'running shoes' }),

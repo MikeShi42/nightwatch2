@@ -14,6 +14,7 @@ const days = (low: number, high: number) =>
 /** What each call accepts. The daemon checks it before doing anything. */
 export const AppMethods = {
   state: none,
+  usage: v.object({ days: v.nullable(days(1, 3650)) }),
   models: none,
   chooseModel: ModelRefSchema,
   cancelDownload: none,
@@ -74,6 +75,9 @@ export const AppMethods = {
   removeTime: v.object({ agentId: id, timeId: id }),
   updateAgent: v.object({
     agentId: id,
+    name: v.optional(
+      v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
+    ),
     paused: v.optional(v.boolean()),
     whenBusy: v.optional(v.picklist(['wait', 'run'])),
     until: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),

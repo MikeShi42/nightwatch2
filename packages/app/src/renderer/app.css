@@ -239,9 +239,10 @@ strong {
   gap: 14px;
 }
 .wordmark {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: inherit;
   padding: 0 10px 12px;
   margin-top: -4px;
   font-family: var(--serif);
@@ -830,6 +831,32 @@ strong {
 .tabs [aria-selected='true'] {
   background: var(--raised);
   color: var(--text);
+}
+.subtabs {
+  margin-left: -12px;
+}
+.settings h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.tokens-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tokens-head select {
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+.access-row small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
 }
 .page-title {
   display: flex;

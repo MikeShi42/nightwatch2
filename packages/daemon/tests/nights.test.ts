@@ -30,7 +30,7 @@ const nightWork = [
 test('the night’s work runs once, and Main brings a list', async () => {
   await using h = await evening();
   h.system.idle = 3600;
-  h.model.script('Inbox', ...nightWork);
+  h.model.script('Mailroom', ...nightWork);
   h.model.script(
     'Main',
     [{ call: 'see_agents' }],
@@ -38,7 +38,7 @@ test('the night’s work runs once, and Main brings a list', async () => {
       {
         call: 'publish_list',
         args: {
-          summary: 'Inbox went through 3 emails.',
+          summary: 'Mailroom went through 3 emails.',
           needs_you: ['archive-email'],
         },
       },
@@ -50,13 +50,13 @@ test('the night’s work runs once, and Main brings a list', async () => {
   await pass(h, '2026-12-29T07:00:00-08:00');
   const state = h.api.state();
   expect(state.list).toMatchObject({
-    summary: 'Inbox went through 3 emails.',
+    summary: 'Mailroom went through 3 emails.',
     topics: ['archive-email'],
   });
   expect(state.lastNight?.ran).toBe(true);
   expect(state.missed).toBeNull();
   expect(
-    h.model.turns.filter(t => t.system.includes('You are Inbox,')),
+    h.model.turns.filter(t => t.system.includes('You are Mailroom,')),
   ).toHaveLength(3);
 });
 
@@ -91,7 +91,7 @@ test('after a night asleep it says when and why, and can run then', async () => 
     answer: 'open',
   });
   expect(h.api.state().lastNight).toEqual({ ran: false, tokens: 0 });
-  h.model.script('Inbox', ...nightWork);
+  h.model.script('Mailroom', ...nightWork);
   await h.api.answerMissedNight({ answer: 'run' });
   expect(await h.pending()).toHaveLength(1);
   expect(h.api.state().missed).toBeNull();
@@ -124,7 +124,7 @@ test('only the work for a meeting today can be made up', async () => {
   await h.daemon.idle();
   const ran = h.model.turns.map(({ system }) => system);
   expect(ran.some(text => text.includes('You are Brief me'))).toBe(true);
-  expect(ran.some(text => text.includes('You are Inbox,'))).toBe(false);
+  expect(ran.some(text => text.includes('You are Mailroom,'))).toBe(false);
 });
 
 test('an agent has something to read until its chat is opened', async () => {
@@ -141,7 +141,7 @@ test('an agent has something to read until its chat is opened', async () => {
 
   // What is on Main's list is there to read already, until that is folded.
   h.system.idle = 3600;
-  h.model.script('Inbox', ...nightWork);
+  h.model.script('Mailroom', ...nightWork);
   await pass(h, '2026-12-29T07:00:00-08:00');
   expect(await h.pending()).toHaveLength(1);
   expect(unread()).toBe(false);
@@ -168,7 +168,7 @@ test('a night cut off by a restart is picked up again', async () => {
   const restarted = h.restart();
   paused.open();
   await restarted;
-  h.model.script('Inbox', ...nightWork);
+  h.model.script('Mailroom', ...nightWork);
   await pass(h, '2026-12-28T22:10:00-08:00');
   expect(await h.pending()).toHaveLength(1);
 });
@@ -188,7 +188,7 @@ test('a night when Gmail didn’t answer is not counted as done', async () => {
   h.system.idle = 3600;
   h.mail.offline = true;
   h.model.script(
-    'Inbox',
+    'Mailroom',
     [{ call: 'list_new_email' }],
     'All done!',
     [{ call: 'list_new_email' }],
@@ -217,7 +217,7 @@ test('a model that was busy at first is tried again', async () => {
   expect(h.model.turns).toEqual([]);
 
   h.model.unavailable = null;
-  h.model.script('Inbox', ...nightWork);
+  h.model.script('Mailroom', ...nightWork);
   await pass(h, '2026-12-28T23:02:00-08:00');
   expect(await h.pending()).toHaveLength(1);
   expect(h.api.state().problems).toEqual([]);

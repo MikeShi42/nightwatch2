@@ -1,4 +1,15 @@
-import type { AssistantMessage, Provider } from '@earendil-works/pi-ai';
+import {
+  createModels,
+  createProvider,
+  lazyStream,
+  type Api,
+  type AssistantMessage,
+  type Context,
+  type Model,
+  type Provider,
+  type SimpleStreamOptions,
+  type TranscriptContext,
+} from '@earendil-works/pi-ai';
 import type { Download, ModelList, ModelRef } from '@nightwatch/shared';
 import type { Clock } from '../clock.ts';
 import type { Files } from '../files.ts';
@@ -17,6 +28,18 @@ interface Wanted {
   total: number;
 }
 
+export interface ReplyUse {
+  agentId: string;
+  provider: string;
+  model: string;
+  input: number;
+  cached: number;
+  output: number;
+}
+
+/** Every agent's instructions, and its helper's, start with who it is. */
+const idIn = (text: string) => /^You are [^\n]*\[([\w-]+)\]/.exec(text)?.[1];
+
 const keyOf = ({ provider, id }: ModelRef) => `${provider}/${id}`;
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -30,8 +53,14 @@ export class ModelDesk {
   #useProvider: (provider: Provider) => void;
   #changed: () => void;
   #track: (work: Promise<unknown>) => void;
+  #used: (use: ReplyUse) => void;
+  /** Which agent each conversation belongs to. */
+  #speakers = new Map<string, string>();
+  /** The real ones, for what the stand-in was asked. */
+  #loaded = createModels();
 
-  #inUse: { key: string; spec: string } | null = null;
+  #inUse: { key: string; spec: string; model: Model<Api> | undefined } | null =
+    null;
   #loading: Promise<boolean> | undefined;
   #download: (Download & { retryAt: number | null }) | undefined;
   #stopDownload: AbortController | undefined;
@@ -46,6 +75,8 @@ export class ModelDesk {
     changed: () => void;
     /** Follows work nobody waits for. */
     track: (work: Promise<unknown>) => void;
+    /** Called after each reply, with the tokens it took. */
+    used: (use: ReplyUse) => void;
   }) {
     this.#source = options.source;
     this.#files = options.files;
@@ -54,6 +85,7 @@ export class ModelDesk {
     this.#useProvider = options.useProvider;
     this.#changed = options.changed;
     this.#track = options.track;
+    this.#used = options.used;
   }
 
   #chosen = () => this.#files.settings().model;
@@ -153,10 +185,73 @@ export class ModelDesk {
       ref,
       this.#files.settings(),
     );
-    this.#useProvider(this.#observed(ref, provider));
-    this.#inUse = { key: keyOf(ref), spec: `${provider.id}/${id}` };
+    const observed = this.#observed(ref, provider, label);
+    this.#useProvider(observed);
+    this.#loaded.setProvider(observed);
+    this.#inUse = {
+      key: keyOf(ref),
+      spec: `${provider.id}/${id}`,
+      model: this.#loaded.getModel(provider.id, id),
+    };
     this.#store.set('modelLabel', label);
     this.#files.clearProblem('model');
+  }
+
+  /**
+   * Conversations can't be opened without knowing their model, and loading it
+   * takes a while or fails. So this takes its place until then, and only a
+   * reply that was cut off has to wait.
+   */
+  standIn() {
+    const chosen = this.#chosen();
+    if (!chosen || this.#inUse) return;
+    const { provider: place, id } = chosen;
+    const reply = (
+      model: Model<'later'>,
+      context: TranscriptContext,
+      given: SimpleStreamOptions | undefined,
+    ) =>
+      lazyStream(
+        model,
+        async () => {
+          await this.need();
+          const real = this.#inUse?.model;
+          if (!real) throw new Error('The model isn’t available.');
+          // Its key is looked up again for the real one.
+          const options = { ...given };
+          delete options.apiKey;
+          delete options.headers;
+          return this.#loaded.streamSimple(real, context, options);
+        },
+        undefined,
+        given?.signal,
+      );
+    this.#useProvider(
+      createProvider({
+        id: place,
+        auth: {
+          apiKey: {
+            name: 'Not loaded yet',
+            resolve: () => Promise.resolve({ auth: { apiKey: 'later' } }),
+          },
+        },
+        models: [
+          {
+            id,
+            name: id,
+            api: 'later',
+            provider: place,
+            baseUrl: 'http://127.0.0.1',
+            reasoning: false,
+            input: ['text'],
+            contextWindow: 200_000,
+            maxTokens: 4096,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          },
+        ],
+        api: { stream: reply, streamSimple: reply },
+      }),
+    );
   }
 
   /** Loads the chosen model if it isn't, so one bad moment isn't for good. */
@@ -344,9 +439,17 @@ export class ModelDesk {
   }
 
   /** Notes how fast it answers and what it costs, without slowing it down. */
-  #observed(ref: ModelRef, provider: Provider): Provider {
-    const note = (from: number, reply: AssistantMessage) => {
-      const { cost, output } = reply.usage;
+  #observed(ref: ModelRef, provider: Provider, label: string): Provider {
+    const note = (from: number, agentId: string, reply: AssistantMessage) => {
+      const { cost, input, output, cacheRead, cacheWrite } = reply.usage;
+      this.#used({
+        agentId,
+        provider: ref.provider,
+        model: label,
+        input: input + cacheWrite,
+        cached: cacheRead,
+        output,
+      });
       if (ref.provider === 'gemini' && cost.total > 0) {
         const month = this.#month();
         this.#store.set(month, this.#store.get<number>(month, 0) + cost.total);
@@ -362,12 +465,13 @@ export class ModelDesk {
       },
     >(
       stream: S,
+      agentId: string,
     ): S => {
       const start = this.#clock.now();
       this.#track(
         stream.result().then(
           reply => {
-            note(start, reply);
+            note(start, agentId, reply);
           },
           () => undefined,
         ),
@@ -376,8 +480,32 @@ export class ModelDesk {
     };
     return {
       ...provider,
-      stream: (...given) => watch(provider.stream(...given)),
-      streamSimple: (...given) => watch(provider.streamSimple(...given)),
+      stream: (...given) =>
+        watch(provider.stream(...given), this.#speaker(given[1], given[2])),
+      streamSimple: (...given) =>
+        watch(
+          provider.streamSimple(...given),
+          this.#speaker(given[1], given[2]),
+        ),
     };
+  }
+
+  /**
+   * Whose request it is. Every agent's instructions start by saying who it is.
+   * Shortening a conversation goes without them, but in the same session.
+   */
+  #speaker(
+    { messages }: Context,
+    options: { sessionId?: string | undefined } | undefined,
+  ): string {
+    const session = options?.sessionId ?? '';
+    const own = messages
+      .flatMap(message =>
+        message.role === 'system' ? Object.values(message.sections ?? {}) : [],
+      )
+      .map(section => idIn(section ?? ''))
+      .findLast(Boolean);
+    if (own && session) this.#speakers.set(session, own);
+    return own ?? this.#speakers.get(session) ?? '';
   }
 }

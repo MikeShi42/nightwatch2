@@ -55,6 +55,7 @@ export function permissionPage(input: {
                       actions: own.map(([key, action]) => ({
                         id: key,
                         name: action.name,
+                        ...('about' in action && { about: action.about }),
                         access: accessTo(
                           permissions,
                           `${id}.${key}` as ActionId,

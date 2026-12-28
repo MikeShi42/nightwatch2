@@ -26,7 +26,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Instructions, Memory } from './agent-pages.tsx';
+import { General, Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { NewAgentCard, Setup } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
@@ -39,7 +39,9 @@ import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
 
 const none: ChatEntry[] = [];
-export type Tab = 'chat' | 'instructions' | 'permissions' | 'memory';
+const pages = ['general', 'instructions', 'permissions', 'memory'] as const;
+/** The chat, or one of the pages of the agent's settings. */
+export type Tab = 'chat' | (typeof pages)[number];
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
 /** A list made overnight is for the morning. One made by day is just a list. */
@@ -94,11 +96,17 @@ export function Chat({
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const talked = entries.some(({ kind }) => kind === 'user');
+  // Main's new list is read from its top. Everything else from its end.
+  const fromEnd = !isMain || talked || fresh;
+  // Coming back to the chat shows its latest too. Settings start at the top.
+  useLayoutEffect(() => {
+    atEnd.current = true;
+    if (tab !== 'chat') scroller.current?.scrollTo(0, 0);
+  }, [tab]);
   useLayoutEffect(() => {
     const at = scroller.current;
-    // Follow a conversation as it grows, but start a new list at its top.
     const follow = () => {
-      if (atEnd.current && (talked || fresh) && at)
+      if (tab === 'chat' && atEnd.current && fromEnd && at)
         at.scrollTop = at.scrollHeight;
     };
     follow();
@@ -107,7 +115,7 @@ export function Chat({
     return () => {
       at?.removeEventListener(PAGE_GREW, follow);
     };
-  }, [entries, talked, fresh, state]);
+  }, [entries, fromEnd, state, tab]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -133,14 +141,36 @@ export function Chat({
         }}
       >
         <div className="column">
-          {tab === 'instructions' && (
-            <Instructions
+          {tab !== 'chat' && (
+            <div
+              className="tabs subtabs"
+              role="tablist"
+              aria-label={`Settings for ${name}`}
+            >
+              {pages.map(page => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={page}
+                  aria-selected={tab === page}
+                  onClick={() => {
+                    onTab(page);
+                  }}
+                >
+                  {page.charAt(0).toUpperCase() + page.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
+          {tab === 'general' && (
+            <General
               agentId={agentId}
               onRemoved={() => {
                 onTab('chat');
               }}
             />
           )}
+          {tab === 'instructions' && <Instructions agentId={agentId} />}
           {tab === 'permissions' && (
             <Permissions agentId={agentId} name={name} />
           )}
@@ -181,11 +211,6 @@ export function Chat({
               {busy && !run && (
                 <div className="thinking" role="status">
                   Thinking
-                  {conversation && conversation.tokens > 0 && (
-                    <span className="nw-number">
-                      , {formatTokens(conversation.tokens)} tokens in this chat
-                    </span>
-                  )}
                 </div>
               )}
             </>
@@ -207,7 +232,7 @@ export function Chat({
             ? early
               ? 'Or tell me in your own words'
               : 'Tell me what to change'
-            : tab === 'instructions'
+            : tab === 'instructions' || tab === 'general'
               ? `Tell ${name} what to change`
               : tab === 'permissions'
                 ? `Tell ${name} what it can do`
@@ -743,8 +768,7 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
   const facts = [
     work.endedAt && !active ? `Worked ${lasted(work)}` : 'Working',
     plural(work.steps.length, 'step'),
-    work.tokens ? `${formatTokens(work.tokens)} tokens` : '',
-  ].filter(Boolean);
+  ];
   return (
     <div className="work">
       {work.cause && <div className="cause">{work.cause}</div>}
@@ -779,6 +803,11 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
               {step === id && <pre>{detail}</pre>}
             </div>
           ))}
+          {work.tokens > 0 && (
+            <p className="nw-muted nw-number">
+              {formatTokens(work.tokens)} tokens
+            </p>
+          )}
         </div>
       )}
     </div>

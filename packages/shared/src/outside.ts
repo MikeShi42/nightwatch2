@@ -8,6 +8,8 @@ import type { ApiMethod } from './protocol.ts';
 export const outside = {
   state:
     'Everything on screen now: setup, agents, running work with tokens, held actions, the list, recent changes, settings and problems.',
+  usage:
+    'Tokens used by provider and by agent. days counts back from today, or null for all.',
   conversation: 'One agent’s conversation, with every tool call and result.',
   agent:
     'One agent’s instructions, memory, schedule, permissions in words, and the tools and components it built.',
@@ -29,7 +31,7 @@ export const outside = {
   addTime: 'Add a time for an agent to run.',
   removeTime: 'Remove one of an agent’s times. Ids come from nightwatch_agent.',
   updateAgent:
-    'Pause or resume an agent, say what it does when the Mac is busy, or give it a last day.',
+    'Rename, pause or resume an agent, say what it does when the Mac is busy, or give it a last day.',
   setAccess:
     'Set what an agent may do: allow, ask or deny. Connections and actions come from nightwatch_permissions.',
   switchConnection: 'Switch a whole connection on or off for an agent.',
@@ -48,5 +50,5 @@ export type OutsideMethod = keyof typeof outside;
 /** The ones that only look. */
 export const readOnlyOutside: readonly OutsideMethod[] = [
   ...(['state', 'conversation', 'agent', 'permissions'] as const),
-  ...(['models', 'whoUses', 'page'] as const),
+  ...(['models', 'whoUses', 'page', 'usage'] as const),
 ];

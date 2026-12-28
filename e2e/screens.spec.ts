@@ -1,5 +1,5 @@
 import type { Harness } from '@nightwatch/testkit';
-import { test } from './app.ts';
+import { agentSettings, test } from './app.ts';
 
 // Pictures for people to compare with the design. Not a check.
 const folder = process.env.SCREENS;
@@ -53,16 +53,16 @@ test('first run', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Run it once' }).waitFor();
   await shot('4-agent');
-  night.model.script('Inbox', ...work);
+  night.model.script('Mailroom', ...work);
   const paused = night.model.pause();
   await page.getByRole('button', { name: 'Run it once' }).click();
   await paused.reached;
-  await page.getByText('tokens so far').waitFor();
+  await page.getByRole('button', { name: 'Stop' }).first().waitFor();
   await shot('5-running');
   paused.open();
-  await page.getByText('From now on Inbox').waitFor();
+  await page.getByText('From now on Mailroom').waitFor();
   await shot('6-check');
-  await page.getByRole('button', { name: 'Open Inbox' }).first().click();
+  await page.getByRole('button', { name: 'Open Mailroom' }).first().click();
   await page.getByRole('button', { name: 'Send reply' }).waitFor();
   await shot('7-after');
 });
@@ -71,13 +71,13 @@ test('morning', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup();
   night.system.idle = 3600;
-  night.model.script('Inbox', ...work);
+  night.model.script('Mailroom', ...work);
   night.model.script('Main', [
     {
       call: 'publish_list',
       args: {
         summary:
-          'Inbox went through 3 emails overnight. Priya is the only one waiting on you.',
+          'Mailroom went through 3 emails overnight. Priya is the only one waiting on you.',
         needs_you: ['reply:1', 'archive-email'],
       },
     },
@@ -93,7 +93,7 @@ test('morning', async ({ night, open }) => {
   await shot('9-archive');
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
   await page.getByRole('button', { name: /^Worked/ }).click();
   await shot('10-inbox');
@@ -158,15 +158,15 @@ test('agent pages', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Watch the bike' }).click();
   await page.getByRole('button', { name: 'Run it once' }).waitFor();
   await shot('20-new-agent');
-  await page.getByRole('tab', { name: 'Instructions' }).click();
+  await agentSettings(page, 'General');
   await page.getByRole('button', { name: 'Add a time' }).click();
   await page.getByRole('combobox', { name: 'How often' }).selectOption('Once');
   await shot('21-instructions');
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
-  await page.getByRole('tab', { name: 'Memory' }).click();
+  await agentSettings(page, 'Memory');
   await page.getByText('Priya Raman').waitFor();
   await page.getByRole('button', { name: 'Create a new agent' }).click();
   await shot('22-memory-and-new');
@@ -176,7 +176,7 @@ test('permissions', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup();
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [
       {
         call: 'reply_email',
@@ -200,16 +200,16 @@ test('permissions', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Allow', exact: true }).click();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   await page
     .getByRole('button', { name: /^Non-reversible/ })
     .first()
     .click();
   await shot('31-permissions');
   await page.getByRole('button', { name: 'Main' }).click();
-  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await agentSettings(page, 'Permissions');
   await page.getByText('What Main can do').waitFor();
   await shot('32-main-permissions');
 });
@@ -228,7 +228,7 @@ test('accounts and email', async ({ night, open }) => {
     on: true,
   });
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [
       { call: 'archive_email', args: { ids: ['2', '3'] } },
       {
@@ -277,7 +277,7 @@ test('the full list, and coming back', async ({ night, open }) => {
     args: { title, reason, topic: title, ...more },
   });
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [
       file('ask_user', 'Pick a water heater quote', 'Same unit, $640 apart', {
         answers: [
@@ -374,7 +374,7 @@ test('the full list, and coming back', async ({ night, open }) => {
     ['51-choice', /^Pick a water/],
     ['52-event', /^Move Design/],
     ['53-question', /^Anything to skip/],
-    ['54-edit', /^Change Inbox/],
+    ['54-edit', /^Change Mailroom/],
     ['55-update', /^Your bike/],
   ] as const) {
     await page.getByRole('button', { name: title }).click();
@@ -388,13 +388,13 @@ test('the full list, and coming back', async ({ night, open }) => {
     {
       call: 'publish_list',
       args: {
-        summary: 'Inbox kept sorting your email.',
+        summary: 'Mailroom kept sorting your email.',
         needs_you: ['pick a water heater quote'],
       },
     },
   ]);
   await night.api.seen();
   await night.daemon.idle();
-  await page.getByText('Inbox kept sorting your email.').waitFor();
+  await page.getByText('Mailroom kept sorting your email.').waitFor();
   await shot('57-back');
 });

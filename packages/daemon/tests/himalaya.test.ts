@@ -30,6 +30,11 @@ test('it lists, reads, drafts, archives and replies', async () => {
   const digest = await mail.read(older?.id ?? '');
   expect(digest.text).toBe('4 files were updated & saved.');
   expect(digest.html).toContain('<p>4 files were updated');
+  expect(digest.unsubscribe).toEqual({
+    how: 'press',
+    url: 'https://figma.example/leave?id=1',
+  });
+  expect(message.unsubscribe).toBeNull();
 
   await mail.draftReply({
     id: message.id,

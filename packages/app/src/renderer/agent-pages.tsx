@@ -104,7 +104,96 @@ export function Memory({ agentId }: { agentId: string }) {
   );
 }
 
-export function Instructions({
+export function Instructions({ agentId }: { agentId: string }) {
+  const agent = useAgent(agentId);
+  return (
+    agent && (
+      <TextPage
+        title="Instructions"
+        text={agent.instructions}
+        empty="No instructions yet."
+        rows={8}
+        onSave={text => call('setInstructions', { agentId, text })}
+      />
+    )
+  );
+}
+
+/** Its name, changed right where it stands. */
+function Name({ agent }: { agent: AgentDetail }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const { busy, problem, act } = useAction();
+  return (
+    <section className="rows">
+      <form
+        className="setting"
+        onSubmit={event => {
+          event.preventDefault();
+          if (!draft?.trim()) return;
+          act(async () => {
+            await call('updateAgent', { agentId: agent.id, name: draft });
+            setDraft(null);
+          });
+        }}
+      >
+        <label className="nw-grow" htmlFor="agent-name">
+          Name
+        </label>
+        {draft === null ? (
+          <>
+            <span id="agent-name">{agent.name}</span>
+            <Button
+              onClick={() => {
+                setDraft(agent.name);
+              }}
+            >
+              Rename
+            </Button>
+          </>
+        ) : (
+          <>
+            <input
+              id="agent-name"
+              className="name-input"
+              autoFocus
+              maxLength={40}
+              value={draft}
+              onChange={event => {
+                setDraft(event.target.value);
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Escape') setDraft(null);
+              }}
+            />
+            <button
+              type="submit"
+              className="nw-button nw-main"
+              disabled={busy || !draft.trim()}
+            >
+              Save
+            </button>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </>
+        )}
+      </form>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Everything about an agent but its words, its access and its memory. */
+export function General({
   agentId,
   onRemoved,
 }: {
@@ -118,13 +207,8 @@ export function Instructions({
   const isMain = agentId === 'main';
   return (
     <>
-      <TextPage
-        title="Instructions"
-        text={agent.instructions}
-        empty="No instructions yet."
-        rows={8}
-        onSave={text => call('setInstructions', { agentId, text })}
-      />
+      <h1>General</h1>
+      {!isMain && <Name agent={agent} />}
       <section className="rows">
         <h2>When it runs</h2>
         <div className="setting">

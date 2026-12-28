@@ -1,5 +1,7 @@
 import type { Harness } from '@nightwatch/testkit';
-import { expect, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
+
+const shots = process.env.SCREENS;
 
 async function ready(night: Harness) {
   await night.setUpInbox();
@@ -25,7 +27,7 @@ test('make an agent, try it, give it times, and remove it', async ({
   await page.getByRole('button', { name: 'Run it once' }).click();
   await expect(page.getByText('It’s $1,180 today.')).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Instructions' }).click();
+  await agentSettings(page, 'Instructions');
   await page.getByRole('button', { name: 'Edit' }).click();
   await page
     .getByRole('textbox', { name: 'Instructions' })
@@ -33,6 +35,7 @@ test('make an agent, try it, give it times, and remove it', async ({
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Never buy it.')).toBeVisible();
 
+  await agentSettings(page, 'General');
   await page.getByRole('button', { name: 'Add a time' }).click();
   await page
     .getByRole('combobox', { name: 'How often' })
@@ -63,20 +66,20 @@ test('memory can be read, edited, and corrected by chat', async ({
   const page = await open();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
   night.model.script(
-    'Inbox',
+    'Mailroom',
     [{ call: 'save_memory', args: { note: 'Signs as M with family' } }],
     'Noted.',
   );
-  await page.getByRole('tab', { name: 'Memory' }).click();
+  await agentSettings(page, 'Memory');
   await page
     .getByRole('textbox', { name: 'Message' })
     .fill('I sign as M with family');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Noted.')).toBeVisible();
-  await page.getByRole('tab', { name: 'Memory' }).click();
+  await agentSettings(page, 'Memory');
   await expect(page.getByRole('listitem')).toHaveText('Signs as M with family');
   await page.getByRole('button', { name: 'Edit' }).click();
   await page.getByRole('textbox', { name: 'Memory' }).fill('Signs as Maya.');
@@ -92,17 +95,89 @@ test('Main hands work to another agent and reports back', async ({
   night.model.script(
     'Main',
     [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
-    'Inbox is on it.',
+    'Mailroom is on it.',
     'Priya wrote.',
   );
-  night.model.script('Inbox', 'Priya.');
+  night.model.script('Mailroom', 'Priya.');
   const page = await open();
   await page.getByRole('textbox', { name: 'Message' }).fill('Who wrote?');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Priya wrote.')).toBeVisible();
   await page
     .getByRole('navigation')
-    .getByRole('button', { name: 'Inbox' })
+    .getByRole('button', { name: 'Mailroom' })
     .click();
   await expect(page.getByText('Main sent a message')).toBeVisible();
+});
+
+test('an agent is renamed where its settings are', async ({ night, open }) => {
+  await ready(night);
+  await night.api.createAgent({ job: 'Watch the bike' });
+  const page = await open();
+  const agents = page.getByRole('navigation');
+  await agents.getByRole('button', { name: 'Mailroom' }).click();
+  await page.getByRole('tab', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Rename' }).click();
+  const name = page.getByRole('textbox', { name: 'Name' });
+  await name.fill('watch the Bike');
+  await name.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('already is an agent');
+  await name.fill('Postie');
+  await name.press('Enter');
+  await expect(agents.getByRole('button', { name: 'Postie' })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/81-general.png` });
+});
+
+test('Settings shows tokens by provider and by agent', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.api.send({ agentId: 'main', text: 'Hi' });
+  await night.daemon.idle();
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const provider = page.getByRole('list', { name: 'By provider' });
+  await expect(
+    provider.getByRole('listitem', { name: 'Ollama, Test model' }),
+  ).toContainText('written');
+  const agent = page.getByRole('list', { name: 'By agent' });
+  await expect(agent.getByRole('listitem')).toHaveCount(2);
+  await expect(agent.getByRole('listitem', { name: 'Mailroom' })).toBeVisible();
+  await agent.scrollIntoViewIfNeeded();
+  if (shots) await page.screenshot({ path: `${shots}/82-tokens.png` });
+});
+
+test('unsubscribing is asked for, sender by sender', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const digest = night.mail.inbox.find(({ id }) => id === '2');
+  if (digest)
+    digest.unsubscribe = { how: 'press', url: 'https://figma.example/leave' };
+  night.model.script(
+    'Mailroom',
+    [{ call: 'unsubscribe_email', args: { ids: ['2'] } }],
+    'Asked.',
+  );
+  await night.api.send({ agentId: 'inbox', text: 'Anything I never read?' });
+  await night.daemon.idle();
+  const page = await open();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Mailroom' })
+    .click();
+  await expect(page.getByText('Unsubscribe from 1 sender')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/83-unsubscribe.png` });
+  await page.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
+  await expect.poll(() => night.mail.unsubscribed.length).toBe(1);
+
+  await agentSettings(page, 'Permissions');
+  await page
+    .getByRole('button', { name: /Non-reversible.*Remove temporary/ })
+    .click();
+  await expect(page.getByText('Agents with a last day.')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });
 });

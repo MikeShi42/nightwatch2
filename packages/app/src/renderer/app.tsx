@@ -86,7 +86,14 @@ function Main({ state }: { state: AppState }) {
         <nav aria-label="Agents" className="sidebar">
           <div className="titlebar">{toggle}</div>
           <div className="sidebar-body">
-            <div className="wordmark">Nightwatch</div>
+            <button
+              type="button"
+              className="wordmark"
+              title="Go to Main"
+              onClick={link({ agent: 'main' }).onClick}
+            >
+              Nightwatch
+            </button>
             <button
               type="button"
               className="main-link"
@@ -186,21 +193,26 @@ function Main({ state }: { state: AppState }) {
           </span>
           {agentId && (agentId !== 'main' || state.setup.stage === 'done') && (
             <div className="tabs" role="tablist">
-              {(['chat', 'instructions', 'permissions', 'memory'] as const).map(
-                name => (
-                  <button
-                    type="button"
-                    role="tab"
-                    key={name}
-                    aria-selected={tab === name}
-                    onClick={() => {
-                      setTab(name);
-                    }}
-                  >
-                    {name.charAt(0).toUpperCase() + name.slice(1)}
-                  </button>
-                ),
-              )}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'chat'}
+                onClick={() => {
+                  setTab('chat');
+                }}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab !== 'chat'}
+                onClick={() => {
+                  if (tab === 'chat') setTab('general');
+                }}
+              >
+                Settings
+              </button>
             </div>
           )}
         </header>

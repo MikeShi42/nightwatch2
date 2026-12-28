@@ -54,7 +54,7 @@ test('a held call shows its exact input, happens once, and answers the agent', a
   await using h = await ready();
   await added(h, tasks.address);
   h.model.script(
-    'Inbox',
+    'Mailroom',
     [
       { call: 'mcp__Tasks__find_tasks', args: { words: 'gate' } },
       { call: 'mcp__Tasks__close_task', args: { id: 13 } },
@@ -65,8 +65,8 @@ test('a held call shows its exact input, happens once, and answers the agent', a
   const held = await h.pending();
   expect(tasks.calls).toEqual([]);
   expect(held.map(({ title }) => title)).toEqual([
-    'Let Inbox find tasks',
-    'Let Inbox close task',
+    'Let Mailroom find tasks',
+    'Let Mailroom close task',
   ]);
   expect(held[0]?.items[0]?.body).toBe('words: gate');
   for (const { id, items } of held)
@@ -79,10 +79,10 @@ test('a held call shows its exact input, happens once, and answers the agent', a
     ['find', { words: 'gate' }],
     ['close', { id: 13 }],
   ]);
-  h.model.script('Inbox', 'Thanks.');
+  h.model.script('Mailroom', 'Thanks.');
   h.clock.advance(60_000);
   await h.daemon.idle();
-  const heard = JSON.stringify(h.model.heard('Inbox'));
+  const heard = JSON.stringify(h.model.heard('Mailroom'));
   expect(heard).toContain('Fix the gate');
   expect(heard).toContain('failed (Locked)');
 });
@@ -98,7 +98,7 @@ test('once allowed, a tool just works, and removing the server ends it', async (
     access: 'allow',
   });
   const find = { call: 'mcp__Tasks__find_tasks', args: { words: 'gate' } };
-  h.model.script('Inbox', [find], 'Done.');
+  h.model.script('Mailroom', [find], 'Done.');
   await h.api.runAgent({ agentId: 'inbox' });
   expect(await h.pending()).toEqual([]);
   expect(tasks.calls).toHaveLength(1);
@@ -107,7 +107,7 @@ test('once allowed, a tool just works, and removing the server ends it', async (
   expect(h.api.state().servers).toEqual([]);
   const { connections } = await h.api.permissions({ agentId: 'inbox' });
   expect(connections.some(({ id }) => id === connection)).toBe(false);
-  h.model.script('Inbox', [find], 'Done.');
+  h.model.script('Mailroom', [find], 'Done.');
   await h.api.runAgent({ agentId: 'inbox' });
   await h.daemon.idle();
   expect(tasks.calls).toHaveLength(1);
