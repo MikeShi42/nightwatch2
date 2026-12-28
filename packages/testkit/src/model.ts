@@ -5,6 +5,7 @@ import {
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Message } from '@earendil-works/pi-ai';
 import type { ModelSource } from '@nightwatch/daemon';
+import type { ModelGroup, ModelRef } from '@nightwatch/shared';
 
 type Args = Parameters<typeof fauxToolCall>[1];
 export type Reply = string | { call: string; args?: Args }[];
@@ -87,23 +88,166 @@ export class ScriptedModel implements ModelSource {
     ]);
   }
 
-  list() {
-    return Promise.resolve([
-      {
-        provider: 'ollama' as const,
-        id: 'test-model',
-        label: 'Test model',
-        size: 5e9,
-      },
-    ]);
-  }
-
+  /** What a test wants to see in the list besides the scripted model. */
+  others: ModelGroup[] = [];
+  readonly downloads = new FakeDownloads();
   /** Set to the reason the model can't be loaded right now. */
   unavailable: string | null = null;
+  signIn = Promise.withResolvers<void>();
+  keys: string[] = [];
+  signedIn = new Set<string>();
+  closed = 0;
 
-  open() {
+  list = () =>
+    Promise.resolve({
+      memory: 36,
+      groups: [
+        {
+          provider: 'nightwatch' as const,
+          name: 'Nightwatch',
+          note: 'Models we download and run for you',
+          cloud: false,
+          signedIn: true,
+          models: [
+            {
+              id: 'big-model',
+              label: 'Big model',
+              note: 'Most capable',
+              size: BIG,
+              ready: this.downloads.finished
+                ? ('yes' as const)
+                : ('download' as const),
+              best: true,
+            },
+            {
+              id: 'huge-model',
+              label: 'Huge model',
+              note: 'Needs 64 GB of memory',
+              size: 40e9,
+              ready: 'too big' as const,
+            },
+          ],
+        },
+        {
+          provider: 'ollama' as const,
+          name: 'Ollama',
+          note: 'Running',
+          cloud: false,
+          signedIn: true,
+          models: [
+            {
+              id: 'test-model',
+              label: 'Test model',
+              note: '',
+              size: 5e9,
+              ready: 'yes' as const,
+            },
+          ],
+        },
+        ...this.others,
+        ...(['chatgpt', 'gemini'] as const).map(provider => ({
+          provider,
+          name: provider === 'chatgpt' ? 'ChatGPT' : 'Gemini',
+          note: provider === 'chatgpt' ? 'Your subscription' : 'Your API key',
+          cloud: true,
+          signedIn: this.signedIn.has(provider),
+          models: [
+            {
+              id: provider === 'chatgpt' ? 'best' : 'gemini-flash-latest',
+              label: provider === 'chatgpt' ? 'Best available' : 'Gemini Flash',
+              note: '',
+              size: null,
+              ready: 'yes' as const,
+            },
+          ],
+        })),
+      ],
+    });
+
+  open = ({ provider, id }: ModelRef) => {
     if (this.unavailable) return Promise.reject(new Error(this.unavailable));
-    return Promise.resolve(this.#faux.provider);
+    return Promise.resolve({
+      provider: this.#faux.provider,
+      id: 'test-model',
+      label:
+        provider === 'ollama'
+          ? 'Test model'
+          : id === 'best'
+            ? 'Best'
+            : 'Big model',
+    });
+  };
+
+  download: ModelSource['download'] = (_id, _settings, how) =>
+    this.downloads.run(how);
+
+  signInToChatGpt = (signal: AbortSignal) => {
+    this.signIn = Promise.withResolvers<void>();
+    signal.addEventListener('abort', () => {
+      this.signIn.reject(new Error('The sign-in was cancelled.'));
+    });
+    return this.signIn.promise.then(() => void this.signedIn.add('chatgpt'));
+  };
+
+  addGeminiKey = (key: string) => {
+    if (!key.startsWith('good'))
+      return Promise.reject(
+        new Error(
+          'Google didn’t accept that key. Check it and paste it again.',
+        ),
+      );
+    this.keys.push(key);
+    this.signedIn.add('gemini');
+    return Promise.resolve();
+  };
+
+  signOut = (provider: string) => {
+    this.signedIn.delete(provider);
+    return Promise.resolve();
+  };
+
+  find = () => Promise.reject(new Error('Hugging Face has no such model.'));
+  close = () => {
+    this.closed += 1;
+    return Promise.resolve();
+  };
+}
+
+const BIG = 16e9;
+
+/** A download that moves only when the test says so. */
+class FakeDownloads {
+  done = 0;
+  tries = 0;
+  finished = false;
+  #now: PromiseWithResolvers<void> | undefined;
+  #progress: ((done: number) => void) | undefined;
+
+  run({ signal, progress }: Parameters<ModelSource['download']>[2]) {
+    this.tries += 1;
+    this.#now = Promise.withResolvers();
+    this.#progress = progress;
+    signal.addEventListener('abort', () => {
+      this.#now?.reject(new Error('Stopped.'));
+    });
+    progress(this.done);
+    return this.#now.promise;
+  }
+
+  /** Bytes there so far. */
+  reach(done: number) {
+    this.done = done;
+    this.#progress?.(done);
+  }
+
+  finish() {
+    this.reach(BIG);
+    this.finished = true;
+    this.#now?.resolve();
+  }
+
+  fail(error: Error) {
+    this.#now?.reject(error);
   }
 }
 

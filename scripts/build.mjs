@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { build } from 'esbuild';
-import { rmSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { build as buildPages } from 'vite';
 
@@ -51,3 +51,13 @@ await Promise.all([
     build: { outDir: `${out}/renderer`, emptyOutDir: true },
   }),
 ]);
+
+// Only the model server and its libraries, not the archive's other tools.
+const llama = at('vendor/llama');
+if (existsSync(llama)) {
+  for (const name of readdirSync(llama))
+    if (/^(llama-server|LICENSE|lib(?!llama-(?!server|common)).+\.dylib)$/.test(name))
+      cpSync(`${llama}/${name}`, `${out}/llama/${name}`, {
+        verbatimSymlinks: true,
+      });
+} else console.warn('No llama.cpp. Run `pnpm fetch-llama` to include it.');

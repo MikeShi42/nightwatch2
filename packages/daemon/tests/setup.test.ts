@@ -46,7 +46,7 @@ test('reset clears agents and keeps Gmail', async () => {
   expect(state.setup.stage).toBe('model');
   expect(state.agents).toEqual([]);
   expect(state.gmail?.address).toBe('maya@fernhill.example');
-  await h.api.chooseModel({ id: 'test-model' });
+  await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   expect((await h.api.conversation({ agentId: 'main' })).entries).toEqual([]);
 });
 
@@ -114,7 +114,7 @@ test('Main can’t rewrite another agent without a yes', async () => {
 
 test('the agent can be set up before Gmail, and says what it needs', async () => {
   await using h = await startHarness();
-  await h.api.chooseModel({ id: 'test-model' });
+  await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await h.api.chooseJob({ job: 'inbox' });
   await h.api.createFirstAgent();
   expect(h.api.state().setup.stage).toBe('agent');

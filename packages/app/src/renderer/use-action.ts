@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 /** Runs something that can fail, and keeps what went wrong for the screen. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const act = (work: () => Promise<unknown>) => {
+  const act = useCallback((work: () => Promise<unknown>) => {
     setBusy(true);
     setProblem(null);
     void work()
@@ -14,6 +14,6 @@ export function useAction() {
       .finally(() => {
         setBusy(false);
       });
-  };
+  }, []);
   return { busy, problem, act };
 }

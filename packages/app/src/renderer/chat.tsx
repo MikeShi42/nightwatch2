@@ -26,6 +26,7 @@ import { Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
+import { modelInWords } from './models.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -192,7 +193,7 @@ export function Chat({
         onSent={() => {
           onTab('chat');
         }}
-        model={state.model?.label ?? ''}
+        model={modelInWords(state.model)}
         onModel={settingUp ? undefined : onSettings}
       />
     </>
@@ -773,7 +774,7 @@ function Composer(props: {
         />
         <div className="composer-end">
           <button type="button" disabled={!onModel} onClick={onModel}>
-            {model}, on this Mac {onModel && <Chevron open={false} />}
+            {model} {onModel && <Chevron open={false} />}
           </button>
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>

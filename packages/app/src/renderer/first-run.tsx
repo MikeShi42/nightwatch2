@@ -21,6 +21,9 @@ export function FirstRun({
 }) {
   const { stage, firstRun } = state.setup;
   const { busy, problem, act } = useAction();
+  // Without another model, everything waits for this one.
+  const downloading =
+    state.download !== null && state.download.id === state.model?.id;
   const inbox = state.agents.find(({ id }) => id === 'inbox');
   const connect = (
     <Accounts
@@ -141,11 +144,12 @@ export function FirstRun({
             Run it once and see how it does. It will go through the email that
             came in since yesterday, and ask you before it archives or sends
             anything.
+            {downloading && ' It can start as soon as the model is here.'}
           </p>
           <Buttons>
             <Button
               kind="main"
-              disabled={busy}
+              disabled={busy || downloading}
               onClick={() => {
                 act(() => call('runAgent', { agentId: 'inbox' }));
               }}

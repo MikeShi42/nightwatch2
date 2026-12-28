@@ -1,8 +1,8 @@
 import { Button } from '@nightwatch/components';
-import type { AppState, LocalModel } from '@nightwatch/shared';
-import { useEffect, useState, type ReactNode } from 'react';
-import { gigabytes } from './choose-model.tsx';
+import type { AppState } from '@nightwatch/shared';
+import { useState, type ReactNode } from 'react';
 import { Accounts } from './accounts.tsx';
+import { ModelPicker } from './model-picker.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -26,12 +26,8 @@ const Row = ({
 
 export function Settings({ state }: { state: AppState }) {
   const { settings } = state;
-  const [models, setModels] = useState<LocalModel[]>([]);
   const [resetting, setResetting] = useState(false);
   const { busy, problem, act } = useAction();
-  useEffect(() => {
-    void call('models').then(setModels, () => undefined);
-  }, []);
   const change = (next: Partial<AppState['settings']>) => {
     act(() => call('updateSchedulingSettings', next));
   };
@@ -61,27 +57,7 @@ export function Settings({ state }: { state: AppState }) {
             {problem}
           </p>
         )}
-        <section>
-          <h2>Model</h2>
-          <p>Every agent uses the same one. It runs on this Mac, in Ollama.</p>
-          {models.map(({ id, label, size }) => (
-            <Row key={id} title={label} note={gigabytes(size)}>
-              {id === state.model?.id ? (
-                <span className="nw-good">In use</span>
-              ) : (
-                <Button
-                  kind="quiet"
-                  disabled={busy}
-                  onClick={() => {
-                    act(() => call('chooseModel', { id }));
-                  }}
-                >
-                  Use
-                </Button>
-              )}
-            </Row>
-          ))}
-        </section>
+        <ModelPicker state={state} />
         <section>
           <h2>Scheduled work</h2>
           <p>

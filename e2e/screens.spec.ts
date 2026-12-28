@@ -34,8 +34,9 @@ test('first run', async ({ night, open }) => {
   const page = await open();
   const shot = (name: string) =>
     page.screenshot({ path: `${folder}/${name}.png` });
-  await page.getByRole('button', { name: 'Use Test model' }).waitFor();
+  await page.getByRole('button', { name: 'Download Big model' }).waitFor();
   await shot('1-model');
+  await page.getByRole('button', { name: /Use a model you already/ }).click();
   await page.getByRole('button', { name: 'Use Test model' }).click();
   await page.getByRole('button', { name: 'Clear my inbox' }).waitFor();
   await shot('2-job');
@@ -94,7 +95,7 @@ test('morning', async ({ night, open }) => {
   await page.getByRole('button', { name: /^Worked/ }).click();
   await shot('10-inbox');
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByText('In use', { exact: true }).waitFor();
+  await page.getByRole('radio', { name: 'Test model' }).waitFor();
   await shot('11-settings');
   night.model.script(
     'Main',

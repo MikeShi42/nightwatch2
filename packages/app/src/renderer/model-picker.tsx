@@ -1,0 +1,328 @@
+import { Button } from '@nightwatch/components';
+import type { AppState, ModelGroup, ModelRef } from '@nightwatch/shared';
+import { useState, type ReactNode } from 'react';
+import { GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
+import { call } from './store.ts';
+import { useAction } from './use-action.ts';
+
+/** Rows shown before "Show all". */
+const FEW = 3;
+
+export function ModelPicker({ state }: { state: AppState }) {
+  const { list, look } = useModels(state);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [all, setAll] = useState('');
+  const [adding, setAdding] = useState<'model' | 'server' | 'key' | null>(null);
+  const [loading, setLoading] = useState('');
+  const { busy, problem, act } = useAction();
+  const { model: current, download } = state;
+  const find = query.trim().toLowerCase();
+  const isCurrent = (group: ModelGroup, id: string) =>
+    current?.provider === group.provider && current.id === id;
+  const isOpen = (name: string) =>
+    Boolean(find) || (open[name] ?? name === current?.provider);
+  const flip = (name: string) => {
+    if (!find) setOpen({ ...open, [name]: !isOpen(name) });
+  };
+  const use = (ref: ModelRef) => {
+    setLoading(`${ref.provider}/${ref.id}`);
+    act(() =>
+      call('chooseModel', ref).finally(() => {
+        setLoading('');
+      }),
+    );
+  };
+
+  const groups = (list?.groups ?? [])
+    .map(group => ({
+      ...group,
+      found: find
+        ? group.models.filter(({ label, note }) =>
+            `${group.name} ${label} ${note}`.toLowerCase().includes(find),
+          )
+        : group.models,
+    }))
+    .filter(({ found }) => !find || found.length);
+
+  const row = (group: ModelGroup, model: ModelGroup['models'][number]) => {
+    const key = `${group.provider}/${model.id}`;
+    const coming = group.provider === 'nightwatch' && download?.id === model.id;
+    return (
+      <button
+        type="button"
+        key={key}
+        role="radio"
+        className="picker-model"
+        aria-checked={isCurrent(group, model.id)}
+        disabled={busy || model.ready === 'too big'}
+        onClick={() => {
+          use({ provider: group.provider, id: model.id });
+        }}
+      >
+        <span className="ring" />
+        <span className="nw-grow">{model.label}</span>
+        <span className="picker-note">
+          {loading === key && model.ready === 'yes'
+            ? 'Loading'
+            : coming
+              ? 'Downloading'
+              : sizeNote(model)}
+        </span>
+      </button>
+    );
+  };
+  const quiet = (label: string, go: () => void) => (
+    <button type="button" className="picker-more" disabled={busy} onClick={go}>
+      {label}
+    </button>
+  );
+
+  const inside = (group: ModelGroup & { found: ModelGroup['models'] }) => {
+    if (!group.signedIn) {
+      if (group.provider === 'gemini')
+        return adding === 'key' ? (
+          <GeminiKey
+            onDone={async () => {
+              setAdding(null);
+              await look();
+            }}
+            onCancel={() => {
+              setAdding(null);
+            }}
+          />
+        ) : (
+          quiet('Add a key', () => {
+            setAdding('key');
+          })
+        );
+      return state.signingIn ? (
+        <div className="picker-wait">
+          <span className="nw-grow">Finish signing in in your browser.</span>
+          <Button
+            kind="quiet"
+            onClick={() => {
+              act(() => call('cancelSignIn'));
+            }}
+          >
+            Cancel
+          </Button>
+        </div>
+      ) : (
+        quiet('Sign in to ChatGPT', () => {
+          act(() => call('signInToChatGpt'));
+        })
+      );
+    }
+    const few = group.found.filter(
+      ({ id }, index) =>
+        find || all === group.provider || index < FEW || isCurrent(group, id),
+    );
+    const { provider } = group;
+    return (
+      <>
+        <div role="radiogroup" aria-label={group.name}>
+          {few.map(model => row(group, model))}
+        </div>
+        {!find &&
+          group.models.length > FEW &&
+          quiet(
+            all === provider
+              ? 'Show fewer'
+              : `Show all ${group.models.length} models`,
+            () => {
+              setAll(all === provider ? '' : provider);
+            },
+          )}
+        {(provider === 'chatgpt' || provider === 'gemini') &&
+          current?.provider !== provider &&
+          !find &&
+          quiet(provider === 'chatgpt' ? 'Sign out' : 'Remove your key', () => {
+            act(async () => {
+              await call('signOutOfModel', { provider });
+              await look();
+            });
+          })}
+        {provider === 'server' &&
+          current?.provider !== provider &&
+          !find &&
+          quiet('Remove this server', () => {
+            act(async () => {
+              await call('setModelServer', { address: null });
+              await look();
+            });
+          })}
+      </>
+    );
+  };
+
+  const section = (cloud: boolean) => {
+    const mine = groups.filter(group => group.cloud === cloud);
+    const hasServer = list?.groups.some(
+      ({ provider }) => provider === 'server',
+    );
+    if (find && !mine.length) return null;
+    return (
+      <div>
+        <div className="picker-title">
+          <h3>{cloud ? 'In the cloud' : 'On this Mac'}</h3>
+          <span>
+            {cloud ? 'What agents read is sent there' : 'Free and private'}
+          </span>
+        </div>
+        {mine.map(group => (
+          <Group
+            key={group.provider}
+            name={group.name}
+            note={
+              !isOpen(group.provider) && group.provider === current?.provider
+                ? `Using ${current.label}`
+                : group.note
+            }
+            open={isOpen(group.provider)}
+            onFlip={() => {
+              flip(group.provider);
+            }}
+          >
+            {inside(group)}
+          </Group>
+        ))}
+        {!cloud && !find && (
+          <Group
+            name="Other local options"
+            note=""
+            open={isOpen('other')}
+            onFlip={() => {
+              flip('other');
+            }}
+          >
+            {adding === 'model' ? (
+              <OneLine
+                label="The model’s Hugging Face name"
+                placeholder="unsloth/Qwen3.5-9B-GGUF"
+                action="Download"
+                onSend={async repo => {
+                  await call('addModel', { repo });
+                  setAdding(null);
+                }}
+                onCancel={() => {
+                  setAdding(null);
+                }}
+              />
+            ) : (
+              <Option
+                title="Another local model"
+                action="Download"
+                onPick={() => {
+                  setAdding('model');
+                }}
+              />
+            )}
+            {adding === 'server' ? (
+              <OneLine
+                label="The server’s address"
+                placeholder="http://127.0.0.1:8080"
+                action="Add"
+                onSend={async address => {
+                  await call('setModelServer', { address });
+                  setAdding(null);
+                  setOpen({ ...open, server: true });
+                  await look();
+                }}
+                onCancel={() => {
+                  setAdding(null);
+                }}
+              />
+            ) : (
+              <Option
+                title="Other server"
+                action={hasServer ? 'Change the address' : 'Add an address'}
+                onPick={() => {
+                  setAdding('server');
+                }}
+              />
+            )}
+          </Group>
+        )}
+      </div>
+    );
+  };
+  return (
+    <section className="picker">
+      <div className="picker-title">
+        <h2>Model</h2>
+        <span>Used for everything</span>
+      </div>
+      <input
+        type="search"
+        aria-label="Search models"
+        placeholder="Search models"
+        value={query}
+        onChange={event => {
+          setQuery(event.target.value);
+        }}
+      />
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+      {find && !groups.length && (
+        <p className="picker-none">No models match. Try a shorter name.</p>
+      )}
+      {list && section(false)}
+      {list && section(true)}
+    </section>
+  );
+}
+
+const Option = ({
+  title,
+  action,
+  onPick,
+}: {
+  title: string;
+  action: string;
+  onPick: () => void;
+}) => (
+  <button type="button" className="picker-model" onClick={onPick}>
+    <span className="nw-grow">{title}</span>
+    <span className="picker-note">{action}</span>
+  </button>
+);
+
+const Group = ({
+  name,
+  note,
+  open,
+  onFlip,
+  children,
+}: {
+  name: string;
+  note: string;
+  open: boolean;
+  onFlip: () => void;
+  children: ReactNode;
+}) => (
+  <div>
+    <button
+      type="button"
+      className="picker-group"
+      aria-expanded={open}
+      onClick={onFlip}
+    >
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+        <path
+          d="M5 3L9 7L5 11"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          transform={open ? 'rotate(90 7 7)' : undefined}
+        />
+      </svg>
+      <span className="nw-grow">{name}</span>
+      <span className="picker-note">{note}</span>
+    </button>
+    {open && children}
+  </div>
+);

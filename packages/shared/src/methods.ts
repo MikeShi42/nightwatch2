@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { AccessSchema, NewTimeSchema } from './config.ts';
+import { AccessSchema, ModelRefSchema, NewTimeSchema } from './config.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
@@ -11,7 +11,16 @@ const words = v.pipe(v.string(), v.maxLength(200));
 export const AppMethods = {
   state: none,
   models: none,
-  chooseModel: v.object({ id }),
+  chooseModel: ModelRefSchema,
+  cancelDownload: none,
+  signInToChatGpt: none,
+  cancelSignIn: none,
+  addGeminiKey: v.object({
+    key: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(400)),
+  }),
+  signOutOfModel: v.object({ provider: v.picklist(['chatgpt', 'gemini']) }),
+  addModel: v.object({ repo: words }),
+  setModelServer: v.object({ address: v.nullable(words) }),
   chooseJob: v.object({ job: v.literal('inbox') }),
   connect: v.object({
     account: v.picklist(['gmail', 'calendar']),

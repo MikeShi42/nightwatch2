@@ -15,11 +15,11 @@ test('the app’s socket is private, answers, and pushes changes', async () => {
         changed.resolve(event.state.model?.label ?? '');
     },
   });
-  await client.call('chooseModel', { id: 'test-model' });
+  await client.call('chooseModel', { provider: 'ollama', id: 'test-model' });
   expect(await changed.promise).toBe('Test model');
-  await expect(client.call('chooseModel', { id: 'nope' })).rejects.toThrow(
-    'no longer on this Mac',
-  );
+  await expect(
+    client.call('chooseModel', { provider: 'ollama', id: 'nope' }),
+  ).rejects.toThrow('no longer there');
   client.close();
 });
 

@@ -104,7 +104,7 @@ export async function startHarness({
     },
     /** Setup, up to the point where Inbox exists. */
     async setUpInbox() {
-      await daemon.api.chooseModel({ id: 'test-model' });
+      await daemon.api.chooseModel({ provider: 'ollama', id: 'test-model' });
       await daemon.api.chooseJob({ job: 'inbox' });
       await daemon.api.connect({
         account: 'gmail',

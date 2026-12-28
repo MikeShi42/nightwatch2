@@ -6,7 +6,8 @@ import { createDaemon, type DaemonOptions } from './daemon.ts';
 import { signInToGoogle } from './google.ts';
 import { calendula } from './calendula.ts';
 import { himalaya } from './himalaya.ts';
-import { ollama } from './models.ts';
+import { realModels } from './models/index.ts';
+import { llamaProgram } from './models/llama.ts';
 import { sockets } from './paths.ts';
 import { listen } from './socket.ts';
 import { macSystem } from './system.ts';
@@ -19,7 +20,7 @@ export const realParts = (
   system: process.env.NIGHTWATCH_DATA
     ? { ...macSystem, startAtLogin: () => undefined }
     : macSystem,
-  models: ollama(),
+  models: realModels({ data, program: llamaProgram() }),
   gmail: {
     signIn: address => signInToGoogle('gmail', address, join(data, 'google')),
     client: account => himalaya(account),

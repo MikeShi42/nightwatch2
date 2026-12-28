@@ -43,6 +43,7 @@ test('from first open to a first approved action', async ({ night, open }) => {
   await expect(page.getByRole('heading')).toHaveText(
     'Where should your agents think?',
   );
+  await page.getByRole('button', { name: /Use a model you already/ }).click();
   await page.getByRole('button', { name: 'Use Test model' }).click();
   await page.getByRole('button', { name: 'Clear my inbox' }).click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
@@ -200,6 +201,7 @@ test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Reset setup' }).click();
   await page.getByRole('button', { name: 'Clear it all' }).click();
+  await page.getByRole('button', { name: /Use a model you already/ }).click();
   await page.getByRole('button', { name: 'Use Test model' }).click();
   await page.getByRole('button', { name: 'Clear my inbox' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();

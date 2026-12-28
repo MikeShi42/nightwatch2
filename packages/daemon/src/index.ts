@@ -12,7 +12,19 @@ export type {
   MailMessage,
   MailSummary,
 } from './mail.ts';
-export { modelLabel, ollama, type ModelSource } from './models.ts';
+export * from './models/index.ts';
+export { CloudModels } from './models/cloud.ts';
+export { download } from './models/download.ts';
+export type { Secrets } from './models/keychain.ts';
+export { Llama, llamaProgram } from './models/llama.ts';
+export { ModelServer } from './models/model-server.ts';
+export {
+  lmStudio,
+  omlx,
+  otherServer,
+  serverAddress,
+} from './models/servers.ts';
+export { Splash } from './models/splash.ts';
 export {
   macSystem,
   parseSleepLog,

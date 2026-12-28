@@ -10,13 +10,45 @@ const googleAccount = v.object({
   configPath: v.string(),
 });
 
+/** Where a model runs. The last two are in the cloud. */
+export const ModelPlaceSchema = v.picklist([
+  'nightwatch',
+  'ollama',
+  'omlx',
+  'splash',
+  'lmstudio',
+  'server',
+  'chatgpt',
+  'gemini',
+]);
+export type ModelPlace = v.InferOutput<typeof ModelPlaceSchema>;
+
+export const ModelRefSchema = v.object({
+  provider: ModelPlaceSchema,
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(300)),
+});
+export type ModelRef = v.InferOutput<typeof ModelRefSchema>;
+
+/** A model file on Hugging Face, pinned so it can be checked. */
+export const ModelFileSchema = v.object({
+  id: v.string(),
+  label: v.string(),
+  repo: v.pipe(v.string(), v.regex(/^[\w.-]+\/[\w.-]+$/)),
+  revision: v.pipe(v.string(), v.regex(/^[0-9a-f]{40}$/)),
+  file: v.pipe(v.string(), v.regex(/^[\w.-]+\.gguf$/)),
+  size: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  sha256: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)),
+});
+export type ModelFile = v.InferOutput<typeof ModelFileSchema>;
+
 /** settings.json */
 export const SettingsSchema = v.object({
   /** Null until the user has chosen one during setup. */
-  model: v.optional(
-    v.nullable(v.object({ provider: v.literal('ollama'), id: v.string() })),
-    null,
-  ),
+  model: v.optional(v.nullable(ModelRefSchema), null),
+  /** Models the user added by name, on top of the ones Nightwatch suggests. */
+  models: v.optional(v.array(ModelFileSchema), []),
+  /** Another server that speaks OpenAI's API, such as http://127.0.0.1:8080. */
+  modelServer: v.optional(v.nullable(v.pipe(v.string(), v.url())), null),
   schedule: v.optional(
     v.object({
       idleMinutes: v.optional(

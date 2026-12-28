@@ -1,4 +1,4 @@
-import type { Access, NewTime } from './config.ts';
+import type { Access, ModelPlace, ModelRef, NewTime } from './config.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
@@ -167,12 +167,44 @@ export interface MissedNight {
   answer: 'open' | 'run' | 'wait';
 }
 
-export interface LocalModel {
-  provider: 'ollama';
+export interface ModelChoice {
   id: string;
   label: string;
-  /** Bytes on disk. */
-  size: number;
+  /** What it's good at, or how fast it is here. */
+  note: string;
+  /** Bytes on disk, or to download. */
+  size: number | null;
+  /** Can be used now, has to be downloaded first, or won't fit in memory. */
+  ready: 'yes' | 'download' | 'too big';
+  /** The one to suggest first. */
+  best?: boolean | undefined;
+}
+
+/** Every model in one place, such as Ollama or ChatGPT. */
+export interface ModelGroup {
+  provider: ModelPlace;
+  name: string;
+  note: string;
+  /** What agents read leaves this Mac. */
+  cloud: boolean;
+  /** Cloud accounts start signed out. Things on this Mac need no sign-in. */
+  signedIn: boolean;
+  models: ModelChoice[];
+}
+
+export interface ModelList {
+  /** This Mac's memory, in GB. */
+  memory: number;
+  groups: ModelGroup[];
+}
+
+export interface Download {
+  id: string;
+  label: string;
+  done: number;
+  total: number;
+  /** Why it stopped. It carries on from the same place. */
+  problem: string | null;
 }
 
 export interface Problem {
@@ -188,7 +220,10 @@ export interface AppState {
     stage: SetupStage;
     firstRun: { emails: number; error: string | null } | null;
   };
-  model: { id: string; label: string } | null;
+  model: (ModelRef & { label: string }) | null;
+  download: Download | null;
+  /** ChatGPT's sign-in is open in the user's browser. */
+  signingIn: boolean;
   gmail: { address: string } | null;
   calendar: { address: string } | null;
   /** Which sign-in is open in the user's browser. */
@@ -273,8 +308,19 @@ export interface AgentDetail {
 /** Every call the app can make. */
 export interface Api {
   state(): AppState;
-  models(): LocalModel[];
-  chooseModel(input: { id: string }): void;
+  models(): ModelList;
+  /** Downloads it first if it has to. Until then the current one stays. */
+  chooseModel(input: ModelRef): void;
+  cancelDownload(): void;
+  /** Opens the browser. The state says when it's done. */
+  signInToChatGpt(): void;
+  cancelSignIn(): void;
+  /** Checked with Google, then kept in the Keychain. */
+  addGeminiKey(input: { key: string }): void;
+  signOutOfModel(input: { provider: 'chatgpt' | 'gemini' }): void;
+  /** A model by its Hugging Face name, such as "unsloth/Qwen3.5-9B-GGUF". */
+  addModel(input: { repo: string }): void;
+  setModelServer(input: { address: string | null }): void;
   chooseJob(input: { job: 'inbox' }): void;
   connect(input: { account: Account; address: string }): void;
   createFirstAgent(): void;

@@ -1,91 +1,295 @@
 import { Button, Moon } from '@nightwatch/components';
-import type { LocalModel } from '@nightwatch/shared';
-import { useCallback, useEffect, useState } from 'react';
+import type { AppState, ModelRef } from '@nightwatch/shared';
+import { useState, type ReactNode } from 'react';
+import { GeminiKey, gigabytes, useModels } from './models.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
-export const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
+type Way = 'own' | 'have' | 'chatgpt' | 'gemini';
+interface Row extends ModelRef {
+  label: string;
+  note: string;
+  size: string;
+  off: boolean;
+}
 
 /** The first question, before there is anyone to chat with. */
-export function ChooseModel() {
-  const [models, setModels] = useState<LocalModel[] | null>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+export function ChooseModel({ state }: { state: AppState }) {
+  const { list, look } = useModels(state);
+  const [way, setWay] = useState<Way>('own');
+  const [picked, setPicked] = useState<Partial<Record<Way, string>>>({});
+  const [pasting, setPasting] = useState(false);
   const { busy, problem, act } = useAction();
-  const look = useCallback(() => {
-    void call('models').then(setModels, () => {
-      setModels([]);
-    });
-  }, []);
-  useEffect(look, [look]);
-  const model = models?.find(({ id }) => id === picked) ?? models?.[0];
-  return (
-    <div className="app-empty">
-      <div className="titlebar" />
-      <main className="choose">
+  const groups = list?.groups ?? [];
+  const cloud = (provider: Way) =>
+    groups.find(group => group.provider === provider);
+
+  const chatGptReady = cloud('chatgpt')?.signedIn ?? false;
+  const own = groups.find(({ provider }) => provider === 'nightwatch');
+  const rows: Partial<Record<Way, Row[]>> = {
+    own: (own?.models ?? []).map(model => ({
+      provider: 'nightwatch',
+      id: model.id,
+      label: model.label,
+      note:
+        model.ready === 'too big'
+          ? ''
+          : model.best
+            ? `${model.note}. Best fit for this Mac.`
+            : model.note,
+      size:
+        model.ready === 'too big'
+          ? model.note
+          : model.ready === 'yes'
+            ? 'Downloaded'
+            : gigabytes(model.size ?? 0),
+      off: model.ready === 'too big',
+    })),
+    have: groups
+      .filter(
+        group =>
+          !['nightwatch', 'chatgpt', 'gemini'].includes(group.provider) &&
+          group.models.length,
+      )
+      .flatMap(group =>
+        group.models.map(model => ({
+          provider: group.provider,
+          id: model.id,
+          label: model.label,
+          note: `In ${group.name}`,
+          size: model.size ? gigabytes(model.size) : '',
+          off: false,
+        })),
+      ),
+  };
+  const found = rows.have?.length ?? 0;
+  const keyOf = ({ provider, id }: ModelRef) => `${provider}/${id}`;
+  const options = rows[way]?.filter(({ off }) => !off) ?? [];
+  const best = own?.models.find(model => model.best)?.id;
+  const model =
+    options.find(row => keyOf(row) === picked[way]) ??
+    (way === 'own' ? options.find(({ id }) => id === best) : undefined) ??
+    options[0];
+  const missing =
+    own?.models.find(({ id }) => id === model?.id)?.ready === 'download';
+
+  const ways = [
+    {
+      way: 'own',
+      title: 'Download a model',
+      side: '',
+      note: 'Private and free. Puts your Mac’s idle time to work.',
+      intro: `We picked the best fit for this Mac’s ${list?.memory ?? ''} GB of memory.`,
+    },
+    {
+      way: 'have',
+      title: 'Use a model you already have',
+      side: `${found} found`,
+      note: 'Private and free. Nothing to download.',
+      intro: 'Found on this Mac:',
+    },
+    {
+      way: 'chatgpt',
+      title: 'ChatGPT',
+      side: 'Your subscription',
+      note: 'Faster. What agents read is sent to OpenAI.',
+      intro: '',
+    },
+    {
+      way: 'gemini',
+      title: 'Gemini',
+      side: 'Your API key',
+      note: 'Faster, pay as you go. What agents read is sent to Google.',
+      intro: '',
+    },
+  ] satisfies {
+    way: Way;
+    title: string;
+    side: string;
+    note: string;
+    intro: string;
+  }[];
+
+  const choose = (ref: ModelRef) => {
+    act(() => call('chooseModel', { provider: ref.provider, id: ref.id }));
+  };
+  const chooseGemini = () =>
+    call('chooseModel', { provider: 'gemini', id: 'gemini-flash-latest' });
+  const next =
+    way === 'chatgpt'
+      ? chatGptReady
+        ? {
+            label: 'Use ChatGPT',
+            note: 'You’re signed in.',
+            go: () => {
+              choose({ provider: 'chatgpt', id: 'best' });
+            },
+          }
+        : {
+            label: 'Sign in to ChatGPT',
+            note: 'Opens your browser. Needs Plus or Pro.',
+            go: () => {
+              act(() => call('signInToChatGpt'));
+            },
+          }
+      : way === 'gemini'
+        ? cloud('gemini')?.signedIn
+          ? {
+              label: 'Use Gemini',
+              note: 'Your key is in the Keychain.',
+              go: () => {
+                act(chooseGemini);
+              },
+            }
+          : {
+              label: 'Add a key',
+              note: 'You paste it on the next screen.',
+              go: () => {
+                setPasting(true);
+              },
+            }
+        : model && {
+            label: busy
+              ? `Loading ${model.label}`
+              : `${missing && way === 'own' ? 'Download' : 'Use'} ${model.label}`,
+            note:
+              missing && way === 'own'
+                ? `${model.size}. You can keep going while it downloads.`
+                : '',
+            go: () => {
+              choose(model);
+            },
+          };
+  const failed =
+    problem ?? state.problems.find(({ id }) => id === 'chatgpt')?.detail;
+
+  if (pasting)
+    return (
+      <Page>
         <div>
           <Moon size={26} />
-          <h1>Where should your agents think?</h1>
-          <p>Nightwatch works while you’re away. You can change this later.</p>
+          <h1>Paste your Gemini key</h1>
+          <p>
+            Make one at{' '}
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+            >
+              aistudio.google.com/apikey
+            </a>
+            . It’s kept in your Mac’s Keychain, and you pay Google for what your
+            agents use.
+          </p>
         </div>
-        {models?.length === 0 && (
-          <div className="choice">
-            <strong>No local model found</strong>
-            <span>
-              Open Ollama and add a model that can use tools, then look again.
-            </span>
-          </div>
-        )}
-        {model && (
-          <div className="choice">
-            <div className="choice-head">
-              <strong>Use a model you already have</strong>
-              <span>{models?.length} found</span>
-            </div>
-            <span>Private and free. Nothing to download.</span>
-            <div role="radiogroup" aria-label="Model">
-              <p>Found on this Mac:</p>
-              {models?.map(({ id, label, size }) => (
+        <GeminiKey
+          onDone={async () => {
+            await look();
+            await chooseGemini();
+          }}
+          onCancel={() => {
+            setPasting(false);
+          }}
+        />
+      </Page>
+    );
+  return (
+    <Page>
+      <div>
+        <Moon size={26} />
+        <h1>Where should your agents think?</h1>
+        <p>Nightwatch works while you’re away. You can change this later.</p>
+      </div>
+      <div className="choices">
+        {ways
+          .filter(each => each.way !== 'have' || found > 0)
+          .map(each => {
+            const open = each.way === way;
+            const models = open ? rows[each.way] : undefined;
+            return (
+              <div className="choice" data-open={open} key={each.way}>
                 <button
                   type="button"
-                  key={id}
-                  role="radio"
-                  aria-checked={id === model.id}
+                  className="choice-head"
+                  aria-pressed={open}
                   onClick={() => {
-                    setPicked(id);
+                    setWay(each.way);
                   }}
                 >
-                  <span className="ring" />
-                  <span className="nw-grow">
-                    <span>{label}</span>
-                    <small>In Ollama</small>
+                  <span>
+                    <strong>{each.title}</strong>
+                    <span>{each.side}</span>
                   </span>
-                  <span className="size">{gigabytes(size)}</span>
+                  <span>{each.note}</span>
                 </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="choose-end">
-          {model ? (
+                {models && (
+                  <div
+                    className="choice-models"
+                    role="radiogroup"
+                    aria-label="Model"
+                  >
+                    {list && <p>{each.intro}</p>}
+                    {models.map(row => (
+                      <button
+                        type="button"
+                        key={keyOf(row)}
+                        role="radio"
+                        aria-checked={model && keyOf(row) === keyOf(model)}
+                        disabled={row.off}
+                        onClick={() => {
+                          setPicked({ ...picked, [way]: keyOf(row) });
+                        }}
+                      >
+                        <span className="ring" />
+                        <span className="nw-grow">
+                          <span>{row.label}</span>
+                          {row.note && <small>{row.note}</small>}
+                        </span>
+                        <span className="size">{row.size}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+      </div>
+      <div className="choose-end">
+        {state.signingIn ? (
+          <>
+            <span className="nw-grow">Finish signing in in your browser.</span>
             <Button
-              kind="main"
-              disabled={busy}
+              kind="quiet"
               onClick={() => {
-                act(() => call('chooseModel', { id: model.id }));
+                act(() => call('cancelSignIn'));
               }}
             >
-              {busy ? `Loading ${model.label}` : `Use ${model.label}`}
+              Cancel
             </Button>
-          ) : (
-            models && <Button onClick={look}>Look again</Button>
-          )}
-          {problem && (
-            <p className="nw-problem" role="alert">
-              {problem}
-            </p>
-          )}
-        </div>
-      </main>
-    </div>
+          </>
+        ) : (
+          next && (
+            <>
+              <Button kind="main" disabled={busy} onClick={next.go}>
+                {next.label}
+              </Button>
+              <span className="choose-note">{next.note}</span>
+            </>
+          )
+        )}
+      </div>
+      {failed && !state.signingIn && (
+        <p className="nw-problem" role="alert">
+          {failed}
+        </p>
+      )}
+    </Page>
   );
 }
+
+const Page = ({ children }: { children: ReactNode }) => (
+  <div className="app-empty">
+    <div className="titlebar" />
+    <main className="choose">{children}</main>
+  </div>
+);

@@ -11,6 +11,7 @@ import type {
   DaemonEvent,
   HeldAction,
   MissedNight,
+  ModelRef,
   NewTime,
   Permissions,
   ReviewList,
@@ -36,7 +37,8 @@ import type { Clock } from './clock.ts';
 import { askedByUser, toConversation } from './conversation.ts';
 import { Files } from './files.ts';
 import type { MailClient } from './mail.ts';
-import { modelLabel, type ModelSource } from './models.ts';
+import { ModelDesk } from './models/desk.ts';
+import type { ModelSource } from './models/index.ts';
 import {
   dayOf,
   latestNight,
@@ -143,7 +145,7 @@ const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
-  const { clock, system, models } = options;
+  const { clock, system } = options;
   const files = new Files(options.home);
   const store = new Store(join(options.data, 'nightwatch.sqlite'));
   const listeners = new Set<(event: DaemonEvent) => void>();
@@ -227,6 +229,18 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     changed(agentId) {
       emit({ type: 'conversation', conversation: conversation(agentId) });
       if (active.has(agentId)) changed();
+    },
+  });
+
+  const desk = new ModelDesk({
+    source: options.models,
+    files,
+    store,
+    clock,
+    useProvider: agents.useProvider,
+    changed,
+    track: work => {
+      inBackground(work);
     },
   });
 
@@ -338,7 +352,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const context = toolContext(agentId);
     const helpers = helperTools(context);
     return {
-      model: files.settings().model?.id ?? '',
+      model: desk.spec(),
       tools: agentTools(context),
       helper: helpers.length
         ? {
@@ -752,9 +766,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     publishList({ summary: '', needsYou: [], goodToKnow: [] });
     if (store.heldWithStatus('pending').length)
       inBackground(
-        modelReady().then(ready =>
-          ready && !closed ? composeList(backBrief(days)) : undefined,
-        ),
+        desk
+          .ready()
+          .then(ready =>
+            ready && !closed ? composeList(backBrief(days)) : undefined,
+          ),
       );
   }
 
@@ -822,7 +838,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           )
             continue;
         }
-        if (!(await modelReady())) return;
+        if (!(await desk.ready())) return;
         // Any of those questions may have taken a while.
         if (isClosed() || active.has(agentId)) continue;
         inBackground(
@@ -840,6 +856,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     if (closed) return;
     approvals.expire();
     noteAwake();
+    desk.tick();
     if (stage() === 'done') {
       pauseUnread();
       await retire();
@@ -884,7 +901,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       store.set('blocker', { night: night.id, blocker });
       return;
     }
-    if (!(await modelReady())) {
+    if (!(await desk.ready())) {
       store.set('blocker', { night: night.id, blocker: 'model' });
       return;
     }
@@ -996,10 +1013,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
             ? { emails: first.read, error: first.error }
             : null,
       },
-      model: settings.model && {
-        id: settings.model.id,
-        label: store.get('modelLabel', modelLabel(settings.model.id)),
-      },
+      ...desk.state(),
       gmail: settings.connections.gmail && {
         address: settings.connections.gmail.address,
       },
@@ -1060,40 +1074,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     };
   }
 
-  let modelInUse: string | null = null;
-  let loading: Promise<boolean> | undefined;
-
-  async function openModel(id: string) {
-    agents.useProvider(await models.open(id));
-    modelInUse = id;
-    files.clearProblem('model');
-  }
-
-  /** Loads the chosen model if it isn't, so one bad moment isn't for good. */
-  function modelReady(): Promise<boolean> {
-    const { model } = files.settings();
-    if (!model || modelInUse === model.id) return Promise.resolve(true);
-    return (loading ??= openModel(model.id)
-      .then(() => true)
-      .catch((error: unknown) => {
-        files.reportProblem({
-          id: 'model',
-          title: 'The model isn’t available',
-          detail: message(error),
-        });
-        return false;
-      })
-      .finally(() => {
-        loading = undefined;
-        changed();
-      }));
-  }
-  const needModel = async () => {
-    if (await modelReady()) return;
-    const problem = files.problems().find(({ id }) => id === 'model');
-    throw new Error(problem?.detail ?? 'The model isn’t available.');
-  };
-
   const needAgent = (agentId: string) => {
     if (!files.agentIds().includes(agentId))
       throw new Error('That agent no longer exists.');
@@ -1111,20 +1091,39 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       return result;
     };
 
+  async function chooseModel(ref: ModelRef) {
+    await desk.choose(ref);
+    if (!files.agentIds().includes('main')) files.createAgent(main);
+    if (stage() === 'model')
+      setStage(store.get<SetupStage>('stageBefore', 'job'));
+  }
+
   const api: DaemonApi = {
     state,
-    models: later(() => models.list()),
-    chooseModel: later(async ({ id }) => {
-      const found = (await models.list()).find(model => model.id === id);
-      if (!found) throw new Error('That model is no longer on this Mac.');
-      await openModel(id);
-      files.updateSettings(settings => ({
-        ...settings,
-        model: { provider: found.provider, id },
-      }));
-      store.set('modelLabel', found.label);
-      if (!files.agentIds().includes('main')) files.createAgent(main);
-      if (stage() === 'model') setStage('job');
+    models: later(() => desk.list()),
+    chooseModel: later(chooseModel),
+    cancelDownload: later(() => {
+      // It was the only model, so the question is open again.
+      if (desk.cancelDownload() && stage() !== 'done') {
+        store.set('stageBefore', stage());
+        setStage('model');
+      }
+    }),
+    signInToChatGpt: later(() => {
+      desk.signInToChatGpt(async () => {
+        // In setup, signing in was the choice.
+        if (stage() === 'model')
+          await chooseModel({ provider: 'chatgpt', id: 'best' });
+      });
+    }),
+    cancelSignIn: later(() => {
+      desk.cancelSignIn();
+    }),
+    addGeminiKey: later(({ key }) => desk.addGeminiKey(key)),
+    signOutOfModel: later(({ provider }) => desk.signOut(provider)),
+    addModel: later(({ repo }) => desk.addModel(repo)),
+    setModelServer: later(({ address }) => {
+      desk.setServer(address);
     }),
     chooseJob: later(() => {
       needStage('job');
@@ -1181,7 +1180,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       active.clear();
       await agents.erase();
       files.removeAgents();
-      files.updateSettings(settings => ({ ...settings, model: null }));
+      desk.reset();
       store.clear();
       setStage('model');
       applyLogin();
@@ -1193,7 +1192,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     send: later(async ({ agentId, text }) => {
       needAgent(agentId);
       if (!text.trim()) throw new Error('The message is empty.');
-      await needModel();
+      await desk.need();
       inBackground(agents.deliver(agentId, text.trim()));
     }),
     stop: later(async ({ agentId }) => {
@@ -1201,7 +1200,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       await agents.stopWork(agentId);
     }),
     runAgent: later(async ({ agentId }) => {
-      await needModel();
+      await desk.need();
       needAgent(agentId);
       if (agentId === 'main') throw new Error('Main has no work of its own.');
       if (active.has(agentId)) throw new Error('It’s already running.');
@@ -1355,14 +1354,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     answer: later(async ({ heldId, answer, button }) => {
       const held = store.held(heldId);
       if (held?.component === 'suggestion' && answer !== 'Fewer ideas')
-        await needModel();
+        await desk.need();
       const said = filed.answer(heldId, answer, button);
       // The user's own yes, so it counts as asking for it.
       if (held && said) inBackground(agents.deliver(held.agentId, said));
     }),
     seen: later(seen),
     answerMissedNight: later(async ({ answer }) => {
-      if (answer === 'run') await needModel();
+      if (answer === 'run') await desk.need();
       const missed = store.get<MissedNight | null>('missed', null);
       if (!missed) throw new Error('There’s nothing left to run.');
       if (nightInHand) throw new Error('It’s already running.');
@@ -1399,7 +1398,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     await agents.stopWork(record.agentId);
   }
   if (stage() === 'running') setStage('agent');
-  inBackground(modelReady());
+  desk.resumeDownload();
+  inBackground(desk.ready());
   for (const id of files.agentIds()) await agents.open(id);
   if (stage() === 'done') applyLogin();
   tickEveryMinute();
@@ -1431,6 +1431,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       releaseWait?.();
       listeners.clear();
       await agents.close();
+      await desk.close();
       store.close();
     },
   };

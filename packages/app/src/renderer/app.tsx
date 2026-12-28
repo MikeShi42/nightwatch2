@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { NewAgent } from './agent-pages.tsx';
 import { Chat, type Tab } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
+import { DownloadBar, inCloud } from './models.tsx';
 import { Connections, Settings } from './settings.tsx';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
@@ -37,7 +38,7 @@ export function App() {
       </div>
     );
   return state.setup.stage === 'model' ? (
-    <ChooseModel />
+    <ChooseModel state={state} />
   ) : (
     <Main state={state} />
   );
@@ -150,7 +151,9 @@ function Main({ state }: { state: AppState }) {
                     </strong>
                     <br />
                     {state.lastNight.ran
-                      ? 'run on this Mac last night'
+                      ? state.model && inCloud(state.model)
+                        ? 'used last night'
+                        : 'run on this Mac last night'
                       : 'on this Mac last night'}
                   </span>
                 </div>
@@ -191,6 +194,7 @@ function Main({ state }: { state: AppState }) {
             </div>
           )}
         </header>
+        <DownloadBar state={state} />
         {page === 'settings' ? (
           <Settings state={state} />
         ) : page === 'connections' ? (

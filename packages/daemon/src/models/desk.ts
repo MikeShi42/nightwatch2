@@ -1,0 +1,383 @@
+import type { AssistantMessage, Provider } from '@earendil-works/pi-ai';
+import type { Download, ModelList, ModelRef } from '@nightwatch/shared';
+import type { Clock } from '../clock.ts';
+import type { Files } from '../files.ts';
+import type { Store } from '../store.ts';
+import { CutOff } from './download.ts';
+import { modelLabel } from './ollama.ts';
+import { serverAddress } from './servers.ts';
+import type { ModelSource } from './source.ts';
+
+/** How long to leave a broken connection before trying the download again. */
+const RETRY_AFTER = 5 * 60_000;
+
+interface Wanted {
+  ref: ModelRef;
+  label: string;
+  total: number;
+}
+
+const keyOf = ({ provider, id }: ModelRef) => `${provider}/${id}`;
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/** Which model is in use, and everything it takes to change that. */
+export class ModelDesk {
+  #source: ModelSource;
+  #files: Files;
+  #store: Store;
+  #clock: Clock;
+  #useProvider: (provider: Provider) => void;
+  #changed: () => void;
+  #track: (work: Promise<unknown>) => void;
+
+  #inUse: { key: string; spec: string } | null = null;
+  #loading: Promise<boolean> | undefined;
+  #download: (Download & { retryAt: number | null }) | undefined;
+  #stopDownload: AbortController | undefined;
+  #stopSignIn: AbortController | undefined;
+
+  constructor(options: {
+    source: ModelSource;
+    files: Files;
+    store: Store;
+    clock: Clock;
+    useProvider: (provider: Provider) => void;
+    changed: () => void;
+    /** Follows work nobody waits for. */
+    track: (work: Promise<unknown>) => void;
+  }) {
+    this.#source = options.source;
+    this.#files = options.files;
+    this.#store = options.store;
+    this.#clock = options.clock;
+    this.#useProvider = options.useProvider;
+    this.#changed = options.changed;
+    this.#track = options.track;
+  }
+
+  #chosen = () => this.#files.settings().model;
+  #wanted = () => this.#store.get<Wanted | null>('download', null);
+  #waitsForDownload = () => {
+    const [chosen, wanted] = [this.#chosen(), this.#wanted()];
+    return chosen && wanted && keyOf(chosen) === keyOf(wanted.ref)
+      ? wanted
+      : null;
+  };
+
+  /** What agents ask Flue for. */
+  spec(): string {
+    const chosen = this.#chosen();
+    return this.#inUse?.spec ?? (chosen ? keyOf(chosen) : '');
+  }
+
+  state() {
+    const chosen = this.#chosen();
+    const download = this.#download;
+    return {
+      model: chosen && {
+        ...chosen,
+        label: this.#store.get('modelLabel', modelLabel(chosen.id)),
+      },
+      download: download
+        ? {
+            id: download.id,
+            label: download.label,
+            done: download.done,
+            total: download.total,
+            problem: download.problem,
+          }
+        : null,
+      signingIn: this.#stopSignIn !== undefined,
+    };
+  }
+
+  async list(): Promise<ModelList> {
+    const { memory, groups } = await this.#source.list(this.#files.settings());
+    const spent = this.#store.get<number>(this.#month(), 0);
+    return {
+      memory,
+      groups: groups.map(group => ({
+        ...group,
+        note:
+          group.provider === 'gemini' && group.signedIn && spent >= 0.005
+            ? `${group.note}, $${spent.toFixed(2)} this month`
+            : group.note,
+        models: group.models.map(model => {
+          const speed = this.#store.get<number>(
+            `speed:${group.provider}/${model.id}`,
+            0,
+          );
+          return speed && !group.cloud
+            ? { ...model, note: `${speed} tokens a second` }
+            : model;
+        }),
+      })),
+    };
+  }
+
+  async choose(ref: ModelRef) {
+    const { groups } = await this.#source.list(this.#files.settings());
+    const group = groups.find(({ provider }) => provider === ref.provider);
+    const model = group?.models.find(({ id }) => id === ref.id);
+    if (!model) throw new Error('That model is no longer there.');
+    if (model.ready === 'too big')
+      throw new Error(`${model.label} won’t fit in this Mac’s memory.`);
+    if (model.ready === 'yes') {
+      await this.#open(ref);
+      this.#use(ref);
+      // Picking another one is a change of mind about the download.
+      if (this.#wanted()) this.cancelDownload();
+      return;
+    }
+    this.cancelDownload();
+    this.#store.set('download', {
+      ref,
+      label: model.label,
+      total: model.size ?? 0,
+    } satisfies Wanted);
+    // Without a model yet, setup goes on and agents wait for this one.
+    if (!this.#chosen()) {
+      this.#use(ref);
+      this.#store.set('modelLabel', model.label);
+    }
+    this.resumeDownload();
+  }
+
+  #use(model: ModelRef) {
+    this.#files.updateSettings(settings => ({ ...settings, model }));
+  }
+
+  async #open(ref: ModelRef) {
+    const { provider, id, label } = await this.#source.open(
+      ref,
+      this.#files.settings(),
+    );
+    this.#useProvider(this.#observed(ref, provider));
+    this.#inUse = { key: keyOf(ref), spec: `${provider.id}/${id}` };
+    this.#store.set('modelLabel', label);
+    this.#files.clearProblem('model');
+  }
+
+  /** Loads the chosen model if it isn't, so one bad moment isn't for good. */
+  ready(): Promise<boolean> {
+    const chosen = this.#chosen();
+    if (!chosen) return Promise.resolve(false);
+    if (this.#inUse?.key === keyOf(chosen)) return Promise.resolve(true);
+    if (this.#waitsForDownload()) return Promise.resolve(false);
+    return (this.#loading ??= this.#open(chosen)
+      .then(() => true)
+      .catch((error: unknown) => {
+        this.#files.reportProblem({
+          id: 'model',
+          title: 'The model isn’t available',
+          detail: message(error),
+        });
+        return false;
+      })
+      .finally(() => {
+        this.#loading = undefined;
+        this.#changed();
+      }));
+  }
+
+  async need() {
+    if (await this.ready()) return;
+    if (!this.#chosen()) throw new Error('Pick a model in Settings first.');
+    const waiting = this.#waitsForDownload();
+    if (waiting) throw new Error(`${waiting.label} is still downloading.`);
+    const problem = this.#files.problems().find(({ id }) => id === 'model');
+    throw new Error(problem?.detail ?? 'The model isn’t available.');
+  }
+
+  /** Starts it, or carries on after a restart or a lost connection. */
+  resumeDownload() {
+    const wanted = this.#wanted();
+    if (!wanted) return;
+    if (this.#download && this.#download.problem === null) return;
+    const { ref, label, total } = wanted;
+    const stop = new AbortController();
+    const download = {
+      id: ref.id,
+      label,
+      done: this.#download?.done ?? 0,
+      total,
+      problem: null as string | null,
+      retryAt: null as number | null,
+    };
+    this.#stopDownload = stop;
+    this.#download = download;
+    this.#changed();
+    let shown = -1;
+    const progress = (done: number) => {
+      download.done = done;
+      const step = Math.floor((done / total) * 200);
+      if (step === shown) return;
+      shown = step;
+      this.#changed();
+    };
+    const work = async () => {
+      try {
+        await this.#source.download(ref.id, this.#files.settings(), {
+          signal: stop.signal,
+          progress,
+        });
+        if (stop.signal.aborted) return;
+        this.#store.set('download', null);
+        this.#download = undefined;
+        await this.#open(ref);
+        this.#use(ref);
+      } catch (error) {
+        if (stop.signal.aborted) return;
+        if (this.#download === download) {
+          download.problem = message(error);
+          if (error instanceof CutOff)
+            download.retryAt = this.#clock.now() + RETRY_AFTER;
+        } else {
+          this.#files.reportProblem({
+            id: 'model',
+            title: `${label} didn’t start`,
+            detail: message(error),
+          });
+        }
+      } finally {
+        this.#changed();
+      }
+    };
+    this.#track(work());
+  }
+
+  /** Called every minute. */
+  tick() {
+    const at = this.#download?.retryAt;
+    if (at && this.#clock.now() >= at) this.resumeDownload();
+  }
+
+  /** True when agents were waiting for it, so there's no model now. */
+  cancelDownload(): boolean {
+    const only = this.#waitsForDownload() !== null;
+    this.#stopDownload?.abort();
+    this.#stopDownload = undefined;
+    this.#download = undefined;
+    this.#store.set('download', null);
+    if (only)
+      this.#files.updateSettings(settings => ({ ...settings, model: null }));
+    this.#changed();
+    return only;
+  }
+
+  signInToChatGpt(signedIn: () => Promise<unknown>) {
+    if (this.#stopSignIn) throw new Error('ChatGPT is already open.');
+    const stop = new AbortController();
+    this.#stopSignIn = stop;
+    this.#files.clearProblem('chatgpt');
+    const cancel = this.#clock.after(10 * 60_000, () => {
+      stop.abort();
+    });
+    this.#track(
+      this.#source
+        .signInToChatGpt(stop.signal)
+        .then(signedIn)
+        .catch((error: unknown) => {
+          if (!stop.signal.aborted)
+            this.#files.reportProblem({
+              id: 'chatgpt',
+              title: 'ChatGPT didn’t connect',
+              detail: message(error),
+            });
+        })
+        .finally(() => {
+          cancel();
+          if (this.#stopSignIn === stop) this.#stopSignIn = undefined;
+          this.#changed();
+        }),
+    );
+  }
+
+  cancelSignIn() {
+    this.#stopSignIn?.abort();
+    this.#stopSignIn = undefined;
+  }
+
+  addGeminiKey = (key: string) => this.#source.addGeminiKey(key);
+
+  async signOut(provider: 'chatgpt' | 'gemini') {
+    if (this.#chosen()?.provider === provider)
+      throw new Error('Your agents use it. Pick another model first.');
+    await this.#source.signOut(provider);
+  }
+
+  async addModel(repo: string) {
+    const model = await this.#source.find(repo);
+    this.#files.updateSettings(settings => ({
+      ...settings,
+      models: [...settings.models.filter(({ id }) => id !== model.id), model],
+    }));
+    await this.choose({ provider: 'nightwatch', id: model.id });
+  }
+
+  setServer(address: string | null) {
+    const modelServer = address?.trim() ? serverAddress(address.trim()) : null;
+    if (!modelServer && this.#chosen()?.provider === 'server')
+      throw new Error('Your agents use it. Pick another model first.');
+    this.#files.updateSettings(settings => ({ ...settings, modelServer }));
+  }
+
+  /** Back to the first question. Files already here and sign-ins stay. */
+  reset() {
+    this.cancelDownload();
+    this.cancelSignIn();
+    this.#inUse = null;
+    this.#files.updateSettings(settings => ({ ...settings, model: null }));
+  }
+
+  /** A quit keeps the half-done download for next time. */
+  async close() {
+    this.#stopDownload?.abort();
+    this.#stopSignIn?.abort();
+    await this.#source.close();
+  }
+
+  #month() {
+    const now = new Date(this.#clock.now());
+    return `spent:${now.getFullYear()}-${String(now.getMonth() + 1)}`;
+  }
+
+  /** Notes how fast it answers and what it costs, without slowing it down. */
+  #observed(ref: ModelRef, provider: Provider): Provider {
+    const note = (from: number, reply: AssistantMessage) => {
+      const { cost, output } = reply.usage;
+      if (ref.provider === 'gemini' && cost.total > 0) {
+        const month = this.#month();
+        this.#store.set(month, this.#store.get<number>(month, 0) + cost.total);
+      }
+      const seconds = (this.#clock.now() - from) / 1000;
+      // Short replies mostly measure reading, not writing.
+      if (output >= 100 && seconds > 0)
+        this.#store.set(`speed:${keyOf(ref)}`, Math.round(output / seconds));
+    };
+    const watch = <
+      S extends AsyncIterable<{ type: string }> & {
+        result(): Promise<AssistantMessage>;
+      },
+    >(
+      stream: S,
+    ): S => {
+      const start = this.#clock.now();
+      this.#track(
+        stream.result().then(
+          reply => {
+            note(start, reply);
+          },
+          () => undefined,
+        ),
+      );
+      return stream;
+    };
+    return {
+      ...provider,
+      stream: (...given) => watch(provider.stream(...given)),
+      streamSimple: (...given) => watch(provider.streamSimple(...given)),
+    };
+  }
+}

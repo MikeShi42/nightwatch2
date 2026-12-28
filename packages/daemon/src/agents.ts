@@ -19,6 +19,7 @@ import { rmSync } from 'node:fs';
 import { tokensUsed } from './conversation.ts';
 
 export interface AgentSetup {
+  /** "provider/id", as Flue names it. */
   model: string;
   instructions: string;
   tools: ToolDefinition[];
@@ -53,7 +54,7 @@ export class Agents {
     this.#changed = options.changed;
     this.#Worker = function Worker({ id }) {
       const { model, instructions, tools, helper } = options.setup(id);
-      useModel(`ollama/${model}`, { maxTurns: MAX_STEPS });
+      useModel(model, { maxTurns: MAX_STEPS });
       for (const tool of tools) useTool(tool);
       if (helper)
         useSubagent({
