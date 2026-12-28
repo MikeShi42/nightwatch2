@@ -13,6 +13,7 @@ import { FakeClock } from './clock.ts';
 import { FakeMailbox, type FakeMessage } from './mail.ts';
 import { ScriptedModel } from './model.ts';
 import { FakeSystem } from './system.ts';
+import { FakeWeb } from './web.ts';
 
 export const inbox: FakeMessage[] = [
   {
@@ -49,20 +50,42 @@ export async function startHarness({
   const system = new FakeSystem();
   const mail = new FakeMailbox(inbox, ['priya@fernhill.example']);
   const calendar = new FakeCalendar();
+  const web = new FakeWeb();
+  /** What is in the Keychain. */
+  const secrets = new Map<string, string>();
+  /** Sign-in pages shown to the user. */
+  const shown: string[] = [];
   const options: DaemonOptions = {
     home: join(root, 'home'),
     data: join(root, 'data'),
     clock,
     system,
     models: model,
+    web,
+    servers: {
+      secrets: {
+        read: name => Promise.resolve(secrets.get(name)),
+        write(name, value) {
+          if (value === undefined) secrets.delete(name);
+          else secrets.set(name, value);
+          return Promise.resolve();
+        },
+      },
+      openPage(url) {
+        shown.push(url);
+        return Promise.resolve();
+      },
+    },
     gmail: {
       signIn: address =>
         Promise.resolve({ address, account: 'gmail', configPath: 'none' }),
+      signOut: () => Promise.resolve(),
       client: () => mail,
     },
     calendar: {
       signIn: address =>
         Promise.resolve({ address, account: 'calendar', configPath: 'none' }),
+      signOut: () => Promise.resolve(),
       client: () => calendar,
     },
   };
@@ -84,6 +107,9 @@ export async function startHarness({
     system,
     mail,
     calendar,
+    web,
+    secrets,
+    shown,
     get daemon() {
       return daemon;
     },
@@ -111,7 +137,7 @@ export async function startHarness({
         address: 'maya@fernhill.example',
       });
       await harness.until(state => state.gmail !== null);
-      await daemon.api.createFirstAgent();
+      await daemon.api.createFirstAgent({ details: '' });
     },
     async connectCalendar() {
       await daemon.api.connect({

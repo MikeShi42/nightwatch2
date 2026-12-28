@@ -9,6 +9,8 @@
   "dependencies": {
     "@nightwatch/daemon": "workspace:*",
     "@nightwatch/shared": "workspace:*",
-    "@earendil-works/pi-ai": "1.8.0"
+    "@earendil-works/pi-ai": "1.8.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   }
 }

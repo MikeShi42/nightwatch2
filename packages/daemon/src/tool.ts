@@ -19,3 +19,7 @@ export const tool = <
 
 export const clip = (text: string, length: number) =>
   text.length > length ? `${text.slice(0, length - 1).trimEnd()}…` : text;
+
+/** What an agent hears when a call is held. */
+export const waiting =
+  'Waiting for the user to say yes. This is normal. Do not call it again for these. Keep going with other work.';

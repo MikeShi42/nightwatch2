@@ -1,7 +1,7 @@
 import type { ModelChoice, ModelFile } from '@nightwatch/shared';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { beside } from '../beside.ts';
 import * as v from 'valibot';
 import { download } from './download.ts';
 import { ask } from './http.ts';
@@ -278,13 +278,5 @@ export class Llama {
 }
 
 /** The llama.cpp that ships with the app: beside the bundle, or in the repo. */
-export function llamaProgram(): string {
-  const places = [
-    './llama/llama-server',
-    '../../../../vendor/llama/llama-server',
-  ];
-  const paths = places.map(place =>
-    fileURLToPath(new URL(place, import.meta.url)),
-  );
-  return paths.find(path => existsSync(path)) ?? 'llama-server';
-}
+export const llamaProgram = (): string =>
+  beside('llama/llama-server', 'vendor/llama/llama-server') ?? 'llama-server';

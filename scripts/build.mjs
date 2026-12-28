@@ -22,6 +22,7 @@ await Promise.all([
     entryPoints: {
       main: at('packages/app/src/main/main.ts'),
       preload: at('packages/app/src/main/preload.ts'),
+      browser: at('packages/app/src/browser/browser.ts'),
     },
     outdir: out,
     outExtension: { '.js': '.cjs' },
@@ -56,7 +57,11 @@ await Promise.all([
 const llama = at('vendor/llama');
 if (existsSync(llama)) {
   for (const name of readdirSync(llama))
-    if (/^(llama-server|LICENSE|lib(?!llama-(?!server|common)).+\.dylib)$/.test(name))
+    if (
+      /^(llama-server|LICENSE|lib(?!llama-(?!server|common)).+\.dylib)$/.test(
+        name,
+      )
+    )
       cpSync(`${llama}/${name}`, `${out}/llama/${name}`, {
         verbatimSymlinks: true,
       });

@@ -6,6 +6,8 @@ import { DatabaseSync } from 'node:sqlite';
 export interface HeldRecord extends HeldAction {
   /** The exact arguments for each item, by key. */
   args: Record<string, Record<string, unknown>>;
+  /** What came back, for the agent to read. */
+  results?: Record<string, string>;
   /** Whether the agent has heard what the user decided. */
   told: boolean;
   /** Which button the user pressed, when there were two. */

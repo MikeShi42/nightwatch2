@@ -49,6 +49,7 @@ test('the page shows every action with what it is set to', async () => {
   const { connections } = await h.api.permissions({ agentId: 'inbox' });
   expect(connections.map(({ name }) => name)).toEqual([
     'Gmail',
+    'Web',
     'Your agents',
     'Inbox itself',
   ]);

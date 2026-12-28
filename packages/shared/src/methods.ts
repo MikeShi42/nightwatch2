@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { AccessSchema, ModelRefSchema, NewTimeSchema } from './config.ts';
+import { jobs } from './jobs.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
@@ -21,12 +22,28 @@ export const AppMethods = {
   signOutOfModel: v.object({ provider: v.picklist(['chatgpt', 'gemini']) }),
   addModel: v.object({ repo: words }),
   setModelServer: v.object({ address: v.nullable(words) }),
-  chooseJob: v.object({ job: v.literal('inbox') }),
+  chooseJob: v.union([
+    v.object({ job: v.picklist(jobs.map(job => job.id)) }),
+    v.object({
+      text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
+    }),
+  ]),
+  pickAnother: none,
   connect: v.object({
     account: v.picklist(['gmail', 'calendar']),
     address: v.pipe(v.string(), v.maxLength(254)),
   }),
-  createFirstAgent: none,
+  cancelConnect: none,
+  disconnect: v.object({ account: v.picklist(['gmail', 'calendar']) }),
+  addServer: v.object({
+    address: v.pipe(v.string(), v.maxLength(2000)),
+    key: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4000))),
+  }),
+  removeServer: v.object({ id }),
+  whoUses: none,
+  createFirstAgent: v.object({
+    details: v.pipe(v.string(), v.maxLength(4000)),
+  }),
   finishSetup: v.object({ outcome: v.picklist(['nightly', 'wait']) }),
   resetSetup: none,
   conversation: agent,

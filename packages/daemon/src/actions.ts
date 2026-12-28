@@ -2,6 +2,11 @@ import type { Access, Permissions } from '@nightwatch/shared';
 
 export type ActionGroup = 'Read-only' | 'Reversible' | 'Non-reversible';
 
+export interface ConnectionInfo {
+  name: string;
+  actions: Record<string, { name: string; group: ActionGroup }>;
+}
+
 /** Every action an agent can be allowed, asked about or denied. */
 export const connections = {
   gmail: {
@@ -29,6 +34,14 @@ export const connections = {
       move: { name: 'Move an event', group: 'Reversible' },
       answer: { name: 'Accept or decline', group: 'Reversible' },
       invite: { name: 'Send an invite', group: 'Non-reversible' },
+    },
+  },
+  web: {
+    name: 'Web',
+    actions: {
+      search: { name: 'Search', group: 'Read-only' },
+      open: { name: 'Open public pages', group: 'Read-only' },
+      submit: { name: 'Submit a form', group: 'Non-reversible' },
     },
   },
   agents: {
@@ -72,39 +85,76 @@ export const connections = {
       more_access: { name: 'Ask for more access', group: 'Reversible' },
     },
   },
-} as const satisfies Record<
-  string,
-  {
-    name: string;
-    actions: Record<string, { name: string; group: ActionGroup }>;
-  }
->;
+} as const satisfies Record<string, ConnectionInfo>;
 
-export type ConnectionId = keyof typeof connections;
-export type ActionId = {
-  [
-    C in ConnectionId
-  ]: `${C}.${keyof (typeof connections)[C]['actions'] & string}`;
-}[ConnectionId];
+type BuiltIn = keyof typeof connections;
+/** A server the user added. */
+export type ServerId = `mcp-${string}`;
+export type ConnectionId = BuiltIn | ServerId;
+export type ActionId =
+  | {
+      [
+        C in BuiltIn
+      ]: `${C}.${keyof (typeof connections)[C]['actions'] & string}`;
+    }[BuiltIn]
+  | `${ServerId}.${string}`;
+
+/** "gmail.reply" is "reply" in "gmail". A server's own names may have dots. */
+export function splitAction(id: string): { connection: string; name: string } {
+  const at = id.indexOf('.');
+  return { connection: id.slice(0, at), name: id.slice(at + 1) };
+}
+
+/** Every connection there is, with the servers the user added. */
+export class Catalog {
+  #servers: () => Record<string, ConnectionInfo>;
+
+  constructor(servers: () => Record<string, ConnectionInfo>) {
+    this.#servers = servers;
+  }
+
+  all = (): Record<string, ConnectionInfo> => ({
+    ...connections,
+    ...this.#servers(),
+  });
+
+  /** Every action's id. */
+  ids = (): string[] =>
+    Object.entries(this.all()).flatMap(([id, { actions }]) =>
+      Object.keys(actions).map(name => `${id}.${name}`),
+    );
+
+  /** Splits an id, and refuses one that doesn't exist. */
+  parse(id: string) {
+    const { connection, name } = splitAction(id);
+    const info = this.all()[connection];
+    const known =
+      info && Object.hasOwn(info.actions, name)
+        ? info.actions[name]
+        : undefined;
+    if (!known) throw new Error(`There is no action ${id}.`);
+    return { connection, name, words: known.name, group: known.group };
+  }
+
+  /** What an agent can do, in words, for its card and its own prompt. */
+  describe(permissions: Permissions) {
+    const words: Record<Access, string[]> = { allow: [], ask: [], deny: [] };
+    for (const [id, { name: from, actions }] of Object.entries(this.all())) {
+      if (!(id in permissions)) continue;
+      for (const [action, { name }] of Object.entries(actions))
+        words[accessTo(permissions, `${id}.${action}` as ActionId)].push(
+          id.startsWith('mcp-') ? `${name} (${from})` : name,
+        );
+    }
+    return words;
+  }
+}
 
 /** The one place that decides. Anything not written down is denied. */
 export function accessTo(permissions: Permissions, action: ActionId): Access {
-  const [connection, name] = action.split('.') as [string, string];
+  const { connection, name } = splitAction(action);
   const rules = permissions[connection];
   return rules?.on ? (rules.actions[name] ?? 'deny') : 'deny';
-}
-
-/** Splits an id, and refuses one that doesn't exist. */
-export function parseAction(id: string) {
-  const [connection = '', name = ''] = id.split('.');
-  const known = (
-    connections as Record<
-      string,
-      { actions: Record<string, { name: string; group: ActionGroup }> }
-    >
-  )[connection]?.actions[name];
-  if (!known) throw new Error(`There is no action ${id}.`);
-  return { connection, name, words: known.name };
 }
 
 /** Whether "don't ask again" covers all of these people. */
@@ -114,7 +164,7 @@ export async function covered(
   people: string[],
   hasEmailed: (address: string) => Promise<boolean>,
 ): Promise<boolean> {
-  const { connection, name } = parseAction(action);
+  const { connection, name } = splitAction(action);
   const rules = (permissions[connection]?.rules ?? []).filter(
     rule => rule.action === name,
   );
@@ -145,17 +195,3 @@ export const exceeds = (child: Permissions, parent: Permissions): boolean =>
         return order[accessTo(child, action)] < order[accessTo(parent, action)];
       }),
   );
-
-/** What an agent can do, in words, for its card and its own prompt. */
-export function describeAccess(permissions: Permissions) {
-  const words: Record<Access, string[]> = { allow: [], ask: [], deny: [] };
-  for (const [id, connection] of Object.entries(connections) as [
-    string,
-    { actions: Record<string, { name: string }> },
-  ][]) {
-    if (!(id in permissions)) continue;
-    for (const [action, { name }] of Object.entries(connection.actions))
-      words[accessTo(permissions, `${id}.${action}` as ActionId)].push(name);
-  }
-  return words;
-}

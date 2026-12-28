@@ -104,6 +104,7 @@ export async function signInToGoogle(
   id: GoogleService,
   address: string,
   folder: string,
+  signal: AbortSignal,
   openPage: (url: string) => Promise<unknown> = url => exec('open', [url]),
 ): Promise<GoogleAccount> {
   if (!/^[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(address))
@@ -145,7 +146,7 @@ export async function signInToGoogle(
     state: string;
     pkce_code_verifier?: string;
   };
-  const redirected = await waitForRedirect(label, started.state, () =>
+  const redirected = await waitForRedirect(label, started.state, signal, () =>
     openPage(started.authorization_uri),
   );
   await ortie(
@@ -165,17 +166,26 @@ export async function signInToGoogle(
   return { address, account: id, configPath };
 }
 
+/** Takes the token off this Mac. */
+export async function signOutOfGoogle(id: GoogleService, address: string) {
+  await exec('security', [
+    ...['delete-generic-password', '-s', `nightwatch:ortie:${id}`],
+    ...['-a', address],
+  ]).catch(() => undefined);
+}
+
 const PORT = 53_682;
 
 async function waitForRedirect(
   label: string,
   state: string,
+  given: AbortSignal,
   open: () => Promise<unknown>,
 ): Promise<string> {
   const servers: Server[] = [];
   const page = (text: string) =>
     `<!doctype html><meta charset="utf-8"><title>Nightwatch</title><p style="font:16px system-ui;margin:3em">${text}</p>`;
-  const signal = AbortSignal.timeout(10 * 60_000);
+  const signal = AbortSignal.any([given, AbortSignal.timeout(10 * 60_000)]);
   try {
     return await new Promise<string>((resolve, reject) => {
       const answer: RequestListener = (request, response) => {
@@ -197,7 +207,13 @@ async function waitForRedirect(
         }
       };
       signal.addEventListener('abort', () => {
-        reject(new Error('The Google sign-in timed out.'));
+        reject(
+          new Error(
+            given.aborted
+              ? 'The Google sign-in was cancelled.'
+              : 'The Google sign-in timed out.',
+          ),
+        );
       });
       // A browser may take localhost to mean either address.
       const listen = (host: string) =>

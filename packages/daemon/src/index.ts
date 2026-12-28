@@ -15,7 +15,7 @@ export type {
 export * from './models/index.ts';
 export { CloudModels } from './models/cloud.ts';
 export { download } from './models/download.ts';
-export type { Secrets } from './models/keychain.ts';
+export type { Secrets } from './keychain.ts';
 export { Llama, llamaProgram } from './models/llama.ts';
 export { ModelServer } from './models/model-server.ts';
 export {
@@ -35,4 +35,5 @@ export type * from './calendar.ts';
 export { calendula } from './calendula.ts';
 export { himalaya } from './himalaya.ts';
 export { folders, sockets } from './paths.ts';
+export { HiddenBrowser } from './web/browser.ts';
 export { realParts, serve } from './serve.ts';

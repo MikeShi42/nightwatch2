@@ -218,7 +218,12 @@ export type Account = 'gmail' | 'calendar';
 export interface AppState {
   setup: {
     stage: SetupStage;
-    firstRun: { emails: number; error: string | null } | null;
+    /** What the user picked, or typed. */
+    job: { id: string; text: string } | null;
+    /** The agent setup made for it. */
+    agentId: string | null;
+    /** `said` is the agent's own last words. */
+    firstRun: { emails: number; error: string | null; said: string } | null;
   };
   model: (ModelRef & { label: string }) | null;
   download: Download | null;
@@ -227,7 +232,9 @@ export interface AppState {
   gmail: { address: string } | null;
   calendar: { address: string } | null;
   /** Which sign-in is open in the user's browser. */
-  connecting: Account | null;
+  connecting: Account | 'server' | null;
+  /** MCP servers the user added. */
+  servers: { id: string; name: string; address: string }[];
   agents: AgentSummary[];
   runs: RunProgress[];
   held: HeldAction[];
@@ -321,9 +328,24 @@ export interface Api {
   /** A model by its Hugging Face name, such as "unsloth/Qwen3.5-9B-GGUF". */
   addModel(input: { repo: string }): void;
   setModelServer(input: { address: string | null }): void;
-  chooseJob(input: { job: 'inbox' }): void;
+  /** One of the jobs on offer, or the user's own words. */
+  chooseJob(input: { job: string } | { text: string }): void;
+  /** Back to the jobs on offer. */
+  pickAnother(): void;
   connect(input: { account: Account; address: string }): void;
-  createFirstAgent(): void;
+  /** Gives up on the sign-in that is open. */
+  cancelConnect(): void;
+  /** Takes back the sign-in. Agents keep their settings for next time. */
+  disconnect(input: { account: Account }): void;
+  /** Answers once it's connected, or says the server wants a key. */
+  addServer(input: { address: string; key?: string | undefined }): {
+    needsKey: string | null;
+  };
+  removeServer(input: { id: string }): void;
+  /** For each connection, the agents that have it switched on. */
+  whoUses(): Record<string, string[]>;
+  /** `details` answers the job's question. */
+  createFirstAgent(input: { details: string }): void;
   finishSetup(input: { outcome: 'nightly' | 'wait' }): void;
   resetSetup(): void;
   conversation(input: { agentId: string }): Conversation;

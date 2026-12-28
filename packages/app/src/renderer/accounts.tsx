@@ -3,7 +3,7 @@ import type { Account, AppState } from '@nightwatch/shared';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
-const accounts: { id: Account; name: string; note: string }[] = [
+export const accounts: { id: Account; name: string; note: string }[] = [
   {
     id: 'gmail',
     name: 'Gmail',
@@ -21,20 +21,27 @@ export function Accounts({
   state,
   title,
   note,
+  only = accounts.map(({ id }) => id),
 }: {
   state: AppState;
   title: string;
   note?: string;
+  /** The ones to show, first things first. */
+  only?: Account[];
 }) {
   const { problem, act } = useAction();
   return (
     <ConnectCard
       title={title}
       {...(note ? { note } : {})}
-      connections={accounts.map(account => ({
-        ...account,
-        address: state[account.id]?.address ?? null,
-      }))}
+      connections={only.flatMap(id =>
+        accounts
+          .filter(account => account.id === id)
+          .map(account => ({
+            ...account,
+            address: state[id]?.address ?? null,
+          })),
+      )}
       connecting={state.connecting}
       problem={
         problem ??
@@ -42,6 +49,9 @@ export function Accounts({
           ?.detail ??
         null
       }
+      onCancel={() => {
+        act(() => call('cancelConnect'));
+      }}
       onConnect={(id, address) => {
         act(() => call('connect', { account: id as Account, address }));
       }}

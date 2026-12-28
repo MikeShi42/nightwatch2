@@ -37,6 +37,20 @@ const chain = (...points: [number, number][]): Shape => ({
 shapes.house = chain([4, 15], [16, 5], [28, 15], [24, 27], [8, 27]);
 shapes.briefing = chain([3, 23], [8, 13], [16, 9], [24, 13], [29, 23]);
 shapes.deals = chain([5, 6], [17, 6], [28, 17], [17, 28], [5, 17]);
+shapes.trip = chain([4, 24], [12, 8], [22, 14], [29, 5]);
+shapes.trip.lines = [
+  [0, 1],
+  [1, 2],
+  [2, 3],
+];
+shapes.meals = chain([16, 4], [27, 14], [16, 28], [5, 14]);
+shapes.people = chain([6, 8], [16, 14], [26, 8], [26, 24], [6, 24]);
+shapes.work = chain([4, 27], [12, 19], [20, 19], [28, 5]);
+shapes.work.lines = [
+  [0, 1],
+  [1, 2],
+  [2, 3],
+];
 shapes.money = {
   ...chain([5, 25], [11, 16], [17, 20], [27, 6]),
   lines: [

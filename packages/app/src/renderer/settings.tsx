@@ -1,7 +1,6 @@
 import { Button } from '@nightwatch/components';
 import type { AppState } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
-import { Accounts } from './accounts.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -137,21 +136,6 @@ export function Settings({ state }: { state: AppState }) {
             )}
           </Row>
         </section>
-      </div>
-    </div>
-  );
-}
-
-export function Connections({ state }: { state: AppState }) {
-  return (
-    <div className="scroll">
-      <div className="column settings">
-        <h1>Connections</h1>
-        <Accounts state={state} title="Your accounts" />
-        <p className="nw-note">
-          New connections start off for every agent. You turn them on in each
-          agent’s permissions.
-        </p>
       </div>
     </div>
   );

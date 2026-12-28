@@ -10,6 +10,14 @@ const googleAccount = v.object({
   configPath: v.string(),
 });
 
+/** An MCP server the user added. Its key or sign-in is in the Keychain. */
+export const OwnServerSchema = v.object({
+  id: v.pipe(v.string(), v.regex(/^mcp-[a-z0-9-]{1,40}$/)),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  url: v.pipe(v.string(), v.url()),
+});
+export type OwnServer = v.InferOutput<typeof OwnServerSchema>;
+
 /** Where a model runs. The last two are in the cloud. */
 export const ModelPlaceSchema = v.picklist([
   'nightwatch',
@@ -65,6 +73,7 @@ export const SettingsSchema = v.object({
     v.object({
       gmail: v.optional(v.nullable(googleAccount), null),
       calendar: v.optional(v.nullable(googleAccount), null),
+      servers: v.optional(v.array(OwnServerSchema), []),
     }),
     {},
   ),

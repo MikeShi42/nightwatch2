@@ -13,7 +13,8 @@ import { NewAgent } from './agent-pages.tsx';
 import { Chat, type Tab } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { DownloadBar, inCloud } from './models.tsx';
-import { Connections, Settings } from './settings.tsx';
+import { Connections } from './connections.tsx';
+import { Settings } from './settings.tsx';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
 

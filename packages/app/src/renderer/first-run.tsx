@@ -4,12 +4,32 @@ import {
   Buttons,
   ProgressCard,
 } from '@nightwatch/components';
-import { plural, type AgentDetail, type AppState } from '@nightwatch/shared';
+import {
+  jobs,
+  plural,
+  type Account,
+  type AgentDetail,
+  type AppState,
+  type Job,
+} from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
+import { AgentText } from './agent-text.tsx';
 import { Accounts } from './accounts.tsx';
 import { ReviewItems } from './review-list.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
+
+/** Something the user thought of themselves. */
+const own: Job = {
+  id: 'own',
+  title: '',
+  note: '',
+  intro:
+    'I can do that. It can look things up on the web, and these help if it has to do with your email or your days.',
+  accounts: { gmail: 'optional', calendar: 'optional' },
+  connectTitle: 'Connect what it needs',
+  connectNote: 'Both are optional',
+};
 
 /** The first conversation. It's written here, so it's the same every time. */
 export function FirstRun({
@@ -19,17 +39,29 @@ export function FirstRun({
   state: AppState;
   onSomethingOff: () => void;
 }) {
-  const { stage, firstRun } = state.setup;
+  const { stage, firstRun, job: picked, agentId } = state.setup;
+  const [details, setDetails] = useState('');
   const { busy, problem, act } = useAction();
   // Without another model, everything waits for this one.
   const downloading =
     state.download !== null && state.download.id === state.model?.id;
-  const inbox = state.agents.find(({ id }) => id === 'inbox');
-  const connect = (
+  const job = jobs.find(({ id }) => id === picked?.id) ?? own;
+  const agent = state.agents.find(({ id }) => id === agentId);
+  const name = agent?.name ?? 'Your agent';
+  const uses = (Object.keys(job.accounts) as Account[]).sort(
+    (x, y) =>
+      Number(job.accounts[y] === 'needed') -
+      Number(job.accounts[x] === 'needed'),
+  );
+  const needed = uses.find(id => job.accounts[id] === 'needed');
+  const missing = needed && !state[needed] ? needed : undefined;
+  const needs = needed === 'calendar' ? 'calendar' : 'Gmail';
+  const connect = uses.length > 0 && (
     <Accounts
       state={state}
-      title="Connect Gmail to start"
-      note="Your calendar is optional"
+      only={uses}
+      title={job.connectTitle ?? 'Connect what it needs'}
+      {...(job.connectNote ? { note: job.connectNote } : {})}
     />
   );
   const alert = problem && (
@@ -52,16 +84,19 @@ export function FirstRun({
           </p>
         </div>
         <div className="jobs">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              act(() => call('chooseJob', { job: 'inbox' }));
-            }}
-          >
-            <span>Clear my inbox</span>
-            <small>Drafts replies, clears the noise</small>
-          </button>
+          {jobs.map(({ id, title, note }) => (
+            <button
+              type="button"
+              key={id}
+              disabled={busy}
+              onClick={() => {
+                act(() => call('chooseJob', { job: id }));
+              }}
+            >
+              <span>{title}</span>
+              <small>{note}</small>
+            </button>
+          ))}
         </div>
         {alert}
       </>
@@ -69,62 +104,76 @@ export function FirstRun({
   if (stage === 'connect')
     return (
       <>
-        <div className="mine">Clear my inbox</div>
-        <p>
-          Good place to start. I need to see your Gmail for that. Your calendar
-          is optional, and lets drafts offer times you’re free.
-        </p>
-        {connect}
-        {state.gmail ? (
-          <>
-            <p>
-              Gmail is connected. I’ll set up an agent, then you can run it once
-              and see how it does.
-            </p>
-            <Buttons>
-              <Button
-                kind="main"
-                disabled={busy}
-                onClick={() => {
-                  act(() => call('createFirstAgent'));
-                }}
-              >
-                See the agent
-              </Button>
-            </Buttons>
-          </>
-        ) : (
-          <Buttons>
-            <Button
-              kind="quiet"
-              disabled={busy || state.connecting !== null}
-              onClick={() => {
-                act(() => call('createFirstAgent'));
+        <div className="mine">{picked?.text}</div>
+        <p>{job.intro}</p>
+        {job.question && (
+          <label className="question">
+            <strong>{job.question.ask}</strong>
+            <textarea
+              rows={3}
+              placeholder={job.question.example}
+              value={details}
+              onChange={event => {
+                setDetails(event.target.value);
               }}
-            >
-              Skip, set it up without email
-            </Button>
-          </Buttons>
+            />
+          </label>
         )}
+        {connect}
+        {needed && !missing && (
+          <p>
+            {needed === 'gmail' ? 'Gmail' : 'Your calendar'} is connected. I’ll
+            set up an agent, then you can run it once and see how it does.
+          </p>
+        )}
+        <Buttons>
+          <Button
+            kind={missing ? 'quiet' : 'main'}
+            disabled={
+              busy ||
+              state.connecting !== null ||
+              (job.question !== undefined && !details.trim())
+            }
+            onClick={() => {
+              act(() => call('createFirstAgent', { details }));
+            }}
+          >
+            {missing
+              ? needed === 'gmail'
+                ? 'Skip, set it up without email'
+                : 'Skip, set it up without a calendar'
+              : 'See the agent'}
+          </Button>
+          <Button
+            kind="quiet"
+            disabled={busy || state.connecting !== null}
+            onClick={() => {
+              act(() => call('pickAnother'));
+            }}
+          >
+            Pick something else
+          </Button>
+        </Buttons>
         {alert}
       </>
     );
 
-  const run = state.runs.find(({ agentId }) => agentId === 'inbox');
+  const run = state.runs.find(each => each.agentId === agentId);
   const finish = (outcome: 'nightly' | 'wait') => {
     act(() => call('finishSetup', { outcome }));
   };
-  const held = state.held.filter(({ agentId }) => agentId === 'inbox');
+  const held = state.held.filter(each => each.agentId === agentId);
+  if (!agentId) return null;
   return (
     <>
       <p>
-        I made an agent called <strong>Inbox</strong>. Here’s what I told it to
+        I made an agent called <strong>{name}</strong>. Here’s what I told it to
         do.
       </p>
-      <NewAgentCard agentId="inbox" />
-      {stage === 'agent' && !state.gmail && (
+      <NewAgentCard agentId={agentId} />
+      {stage === 'agent' && missing && (
         <>
-          <p>It needs your Gmail before it can run.</p>
+          <p>It needs your {needs} before it can run.</p>
           {connect}
           <Buttons>
             <Button
@@ -138,12 +187,13 @@ export function FirstRun({
           </Buttons>
         </>
       )}
-      {stage === 'agent' && state.gmail && (
+      {stage === 'agent' && !missing && (
         <>
           <p>
-            Run it once and see how it does. It will go through the email that
-            came in since yesterday, and ask you before it archives or sends
-            anything.
+            Run it once and see how it does.{' '}
+            {job.id === 'inbox'
+              ? 'It will go through the email that came in since yesterday, and ask you before it archives or sends anything.'
+              : 'It asks you before it sends anything.'}
             {downloading && ' It can start as soon as the model is here.'}
           </p>
           <Buttons>
@@ -151,7 +201,7 @@ export function FirstRun({
               kind="main"
               disabled={busy || downloading}
               onClick={() => {
-                act(() => call('runAgent', { agentId: 'inbox' }));
+                act(() => call('runAgent', { agentId }));
               }}
             >
               Run it once
@@ -170,14 +220,14 @@ export function FirstRun({
       {stage === 'running' && run && (
         <>
           <p>
-            Inbox is running. You can leave this, and I’ll tell you when it’s
+            {name} is running. You can leave this, and I’ll tell you when it’s
             done.
           </p>
           <ProgressCard
-            icon={inbox?.icon ?? 'inbox'}
+            icon={agent?.icon ?? 'star'}
             run={run}
             onStop={() => {
-              act(() => call('stop', { agentId: 'inbox' }));
+              act(() => call('stop', { agentId }));
             }}
           />
         </>
@@ -186,13 +236,22 @@ export function FirstRun({
         <>
           <p>
             {firstRun.error
-              ? `Inbox stopped before it finished. ${firstRun.error}`
-              : `Inbox went through ${plural(firstRun.emails, 'email')}. ${
-                  held.length
+              ? `${name} stopped before it finished. ${firstRun.error}`
+              : `${
+                  firstRun.emails
+                    ? `${name} went through ${plural(firstRun.emails, 'email')}.`
+                    : `${name} is done.`
+                } ${
+                  held.some(({ action }) => action !== 'filed')
                     ? 'It needs a yes on these.'
-                    : 'Nothing in there needs you.'
+                    : held.length
+                      ? 'It has this for you.'
+                      : 'Nothing in there needs you.'
                 }`}
           </p>
+          {!firstRun.error && !held.length && firstRun.said && (
+            <AgentText text={firstRun.said} />
+          )}
           {held.length > 0 && (
             <ReviewItems
               sections={[{ title: null, items: held }]}
@@ -205,7 +264,7 @@ export function FirstRun({
                 kind="main"
                 disabled={busy}
                 onClick={() => {
-                  act(() => call('runAgent', { agentId: 'inbox' }));
+                  act(() => call('runAgent', { agentId }));
                 }}
               >
                 Try again

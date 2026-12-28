@@ -1,7 +1,7 @@
 import type { ModelRef } from '@nightwatch/shared';
 import { totalmem } from 'node:os';
 import { CloudModels } from './cloud.ts';
-import { keychain, type Secrets } from './keychain.ts';
+import { keychain, type Secrets } from '../keychain.ts';
 import { Llama } from './llama.ts';
 import { ollama } from './ollama.ts';
 import { lmStudio, omlx, otherServer } from './servers.ts';
@@ -21,7 +21,7 @@ export interface RealModelOptions {
 
 /** Every place a model can come from, on this Mac and in the cloud. */
 export function realModels(options: RealModelOptions): ModelSource {
-  const { data, program, secrets = keychain } = options;
+  const { data, program, secrets = keychain('nightwatch:model') } = options;
   const memory = options.memory ?? Math.round(totalmem() / 2 ** 30);
   const llama = new Llama({ data, program, memory });
   const splash = new Splash({ data });

@@ -394,6 +394,7 @@ strong {
 .jobs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 8px;
 }
 .jobs button {
@@ -1080,4 +1081,99 @@ strong {
   display: block;
   height: 100%;
   background: var(--primary);
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.question strong {
+  font-weight: 600;
+}
+.question textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #333338;
+  border-radius: 8px;
+  background: var(--well);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.5;
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.connections {
+  gap: 30px;
+}
+.connections-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.connections-head input,
+.connection-form input {
+  min-height: 34px;
+  box-sizing: border-box;
+  border: 1px solid #2a2a2e;
+  border-radius: 7px;
+  background: #1c1c1f;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  padding: 0 12px;
+}
+.connections-head input {
+  width: 200px;
+}
+.connections .rows > p {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.connections .rows > .nw-problem {
+  color: var(--ask);
+}
+.connection {
+  border-top: 1px solid var(--line);
+}
+.connection-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 59px;
+}
+.connection strong {
+  display: block;
+  font-weight: 600;
+}
+.connection small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.connection-users {
+  display: flex;
+  gap: 8px;
+}
+.connection-more {
+  padding: 0 0 14px;
+}
+.connection-end {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 10px;
+}
+.connection-form {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 12px;
+}
+.rows > .connection-form {
+  padding-bottom: 0;
+}
+.connection-form input {
+  flex: 1;
+  min-width: 0;
 }

@@ -130,8 +130,10 @@ export function ConnectCard(props: {
   connecting: string | null;
   problem: string | null;
   onConnect: (id: string, address: string) => void;
+  onCancel: () => void;
 }) {
-  const { title, note, connections, connecting, problem, onConnect } = props;
+  const { title, note, connections, connecting, problem } = props;
+  const { onConnect, onCancel } = props;
   const [asking, setAsking] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
   // Most people have one Google account, so it isn't asked for twice.
@@ -188,6 +190,15 @@ export function ConnectCard(props: {
                   disabled={connecting !== null}
                 >
                   {connecting === id ? 'Waiting for Google' : 'Continue'}
+                </Button>
+                <Button
+                  kind="quiet"
+                  onClick={() => {
+                    setAsking(null);
+                    if (connecting === id) onCancel();
+                  }}
+                >
+                  Cancel
                 </Button>
               </form>
             )}

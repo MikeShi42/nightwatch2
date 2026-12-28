@@ -1,54 +1,46 @@
 import type { PermissionPage, Permissions } from '@nightwatch/shared';
-import {
-  accessTo,
-  connections,
-  parseAction,
-  type ActionId,
-  type ConnectionId,
-} from './actions.ts';
+import { accessTo, type ActionId, type Catalog } from './actions.ts';
 
 const groups = ['Read-only', 'Reversible', 'Non-reversible'] as const;
 /** These come with the app, so they have no switch. */
-const builtIn: ConnectionId[] = ['agents', 'itself'];
+const builtIn = ['agents', 'itself'];
 
 /** Everything an agent can and can't do, for the Permissions page. */
 export function permissionPage(input: {
   agentId: string;
   name: string;
   permissions: Permissions;
+  catalog: Catalog;
   /** Connected accounts, with what to show beside them. */
-  accounts: Partial<Record<ConnectionId, string>>;
+  accounts: Record<string, string>;
   /** Another agent that has this connection, for "Main asks Inbox". */
-  whoHas: (connection: ConnectionId) => string | undefined;
+  whoHas: (connection: string) => string | undefined;
 }): PermissionPage {
-  const { agentId, name, permissions, accounts, whoHas } = input;
-  const ids = (Object.keys(connections) as ConnectionId[]).filter(
-    id => id in accounts || builtIn.includes(id),
+  const { agentId, name, permissions, catalog, accounts, whoHas } = input;
+  const connections = Object.entries(catalog.all()).filter(
+    ([id]) => id in accounts || builtIn.includes(id),
   );
   // What Main is for comes first on its page, and accounts on the others.
   if (agentId === 'main')
-    ids.sort(
-      (a, b) => Number(builtIn.includes(b)) - Number(builtIn.includes(a)),
+    connections.sort(
+      ([a], [b]) => Number(builtIn.includes(b)) - Number(builtIn.includes(a)),
     );
   return {
-    connections: ids.map(id => {
+    connections: connections.map(([id, info]) => {
       const canSwitch = !builtIn.includes(id);
       const on = !canSwitch || (permissions[id]?.on ?? false);
       const other = agentId === 'main' ? whoHas(id) : undefined;
-      const actions = Object.entries(
-        connections[id].actions as Record<
-          string,
-          { name: string; group: string }
-        >,
-      );
+      const actions = Object.entries(info.actions);
       return {
         id,
-        name: id === 'itself' ? `${name} itself` : connections[id].name,
+        name: id === 'itself' ? `${name} itself` : info.name,
         note: on
           ? (accounts[id] ?? '')
           : other
             ? `Off. ${name} asks ${other}.`
-            : `Off. ${name} can’t see or use it.`,
+            : id === 'web' && agentId === 'main'
+              ? `Off. ${name} hands this to other agents.`
+              : `Off. ${name} can’t see or use it.`,
         on,
         canSwitch,
         groups: on
@@ -76,7 +68,7 @@ export function permissionPage(input: {
       };
     }),
     rules: allRules(permissions).map(({ connection, rule }) => ({
-      text: `${parseAction(`${connection}.${rule.action}`).words}: ${rule.who === 'known' ? 'anyone you’ve emailed before' : rule.who.join(', ')}`,
+      text: `${catalog.parse(`${connection}.${rule.action}`).words}: ${rule.who === 'known' ? 'anyone you’ve emailed before' : rule.who.join(', ')}`,
     })),
   };
 }

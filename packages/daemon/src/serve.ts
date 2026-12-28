@@ -1,9 +1,11 @@
 import { mkdirSync } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { beside } from './beside.ts';
 import { systemClock } from './clock.ts';
 import { createDaemon, type DaemonOptions } from './daemon.ts';
-import { signInToGoogle } from './google.ts';
+import { signInToGoogle, signOutOfGoogle } from './google.ts';
 import { calendula } from './calendula.ts';
 import { himalaya } from './himalaya.ts';
 import { realModels } from './models/index.ts';
@@ -11,6 +13,11 @@ import { llamaProgram } from './models/llama.ts';
 import { sockets } from './paths.ts';
 import { listen } from './socket.ts';
 import { macSystem } from './system.ts';
+import { HiddenBrowser } from './web/browser.ts';
+import { keychain } from './keychain.ts';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
 
 export const realParts = (
   data: string,
@@ -20,14 +27,28 @@ export const realParts = (
   system: process.env.NIGHTWATCH_DATA
     ? { ...macSystem, startAtLogin: () => undefined }
     : macSystem,
+  web: new HiddenBrowser({
+    clock: systemClock,
+    program: process.execPath,
+    script:
+      beside('browser.cjs', 'packages/app/dist/browser.cjs') ?? 'browser.cjs',
+    folder: join(data, 'browser'),
+  }),
+  servers: {
+    secrets: keychain('nightwatch:server'),
+    openPage: url => exec('open', [url]),
+  },
   models: realModels({ data, program: llamaProgram() }),
   gmail: {
-    signIn: address => signInToGoogle('gmail', address, join(data, 'google')),
+    signIn: (address, signal) =>
+      signInToGoogle('gmail', address, join(data, 'google'), signal),
+    signOut: ({ address }) => signOutOfGoogle('gmail', address),
     client: account => himalaya(account),
   },
   calendar: {
-    signIn: address =>
-      signInToGoogle('calendar', address, join(data, 'google')),
+    signIn: (address, signal) =>
+      signInToGoogle('calendar', address, join(data, 'google'), signal),
+    signOut: ({ address }) => signOutOfGoogle('calendar', address),
     client: account => calendula(account),
   },
 });

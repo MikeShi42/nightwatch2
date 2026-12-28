@@ -13,7 +13,7 @@ test('setup goes on while the first model downloads, and work waits for it', asy
   await h.api.chooseJob({ job: 'inbox' });
   await h.api.connect({ account: 'gmail', address: 'maya@fernhill.example' });
   await h.until(state => state.gmail !== null);
-  await h.api.createFirstAgent();
+  await h.api.createFirstAgent({ details: '' });
   expect(h.api.state()).toMatchObject({
     setup: { stage: 'agent' },
     model: { label: 'Big model' },

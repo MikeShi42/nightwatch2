@@ -65,7 +65,7 @@ test('the calendar is connected on its own, and stays off until turned on', asyn
     'maya@fernhill.example',
   );
   await calendar.getByRole('button', { name: 'Continue' }).click();
-  await expect(calendar).toContainText('Connected');
+  await expect(calendar).toContainText('Manage');
   await page.getByRole('button', { name: 'Inbox', exact: true }).click();
   await page.getByRole('tab', { name: 'Permissions' }).click();
   await expect(

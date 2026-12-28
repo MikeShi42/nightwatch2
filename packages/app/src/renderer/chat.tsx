@@ -20,12 +20,11 @@ import {
   type HeldAction,
 } from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
+import { AgentText } from './agent-text.tsx';
 import { modelInWords } from './models.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -178,10 +177,17 @@ export function Chat({
         inputRef={input}
         agentId={agentId}
         busy={busy}
-        disabled={isMain && early}
+        disabled={isMain && state.setup.stage === 'connect'}
+        send={
+          isMain && early
+            ? text => call('chooseJob', { text })
+            : text => call('send', { agentId, text })
+        }
         placeholder={
-          isMain && settingUp && !early
-            ? 'Tell me what to change'
+          isMain && settingUp && state.setup.stage !== 'connect'
+            ? early
+              ? 'Or tell me in your own words'
+              : 'Tell me what to change'
             : tab === 'instructions'
               ? `Tell ${name} what to change`
               : tab === 'permissions'
@@ -614,24 +620,7 @@ function Entry({ entry, active }: { entry: ChatEntry; active: boolean }) {
     case 'user':
       return <div className="mine">{entry.text}</div>;
     case 'agent':
-      return (
-        <div className="markdown">
-          <Markdown
-            remarkPlugins={[remarkGfm]}
-            components={{
-              a: ({ href, children }) => (
-                <a href={href} title={href} target="_blank" rel="noreferrer">
-                  {children}
-                </a>
-              ),
-              // A picture's address can carry private text out, so none load.
-              img: ({ alt }) => <span>{alt}</span>,
-            }}
-          >
-            {entry.text}
-          </Markdown>
-        </div>
-      );
+      return <AgentText text={entry.text} />;
     case 'work':
       return <WorkLog work={entry} active={active} />;
     case 'note':
@@ -707,6 +696,7 @@ function Composer(props: {
   agentId: string;
   busy: boolean;
   disabled: boolean;
+  send: (text: string) => Promise<unknown>;
   placeholder: string;
   model: string;
   onModel: (() => void) | undefined;
@@ -717,6 +707,7 @@ function Composer(props: {
     agentId,
     busy,
     disabled,
+    send: deliver,
     placeholder,
     model,
     onModel,
@@ -730,7 +721,7 @@ function Composer(props: {
     setText('');
     onSent();
     act(() =>
-      call('send', { agentId, text: typed }).catch((error: unknown) => {
+      deliver(typed).catch((error: unknown) => {
         setText(typed);
         throw error;
       }),

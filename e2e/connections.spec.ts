@@ -1,0 +1,94 @@
+import { tasksServer } from '@nightwatch/testkit';
+import { expect, test } from './app.ts';
+
+const shots = process.env.SCREENS;
+
+test('a job that needs a question answered, from pick to result', async ({
+  night,
+  open,
+}) => {
+  await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+  const page = await open();
+  await expect(page.getByRole('button', { name: /noise|trip/ })).toHaveCount(2);
+  if (shots) await page.screenshot({ path: `${shots}/65-jobs.png` });
+  await page.getByRole('button', { name: /Keep up with customers/ }).click();
+  await page.getByRole('button', { name: 'Pick something else' }).click();
+  await page.getByRole('button', { name: /Catch price drops/ }).click();
+
+  const go = page.getByRole('button', { name: 'See the agent' });
+  await expect(go).toBeDisabled();
+  await page
+    .getByLabel(/What’s on your wishlist/)
+    .fill('A tent from https://tents.example/two under $250');
+  if (shots) await page.screenshot({ path: `${shots}/66-question.png` });
+  await go.click();
+  await expect(page.getByRole('main')).toContainText('under $250');
+
+  night.web.page('https://tents.example/two', 'Now $219.');
+  const paused = night.model.pause();
+  night.model.script(
+    'Deal watch',
+    [{ call: 'open_page', args: { url: 'https://tents.example/two' } }],
+    'The tent is **$219** today, under your $250.',
+  );
+  await page.getByRole('button', { name: 'Run it once' }).click();
+  await paused.reached;
+  await expect(page.getByText('Deal watch is running.')).toBeVisible();
+  paused.open();
+  await expect(page.getByText('Deal watch is done.')).toBeVisible();
+  await expect(page.locator('strong', { hasText: '$219' })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/67-done.png` });
+  await page.getByRole('button', { name: 'Run it every night' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Create a new agent' }),
+  ).toBeVisible();
+});
+
+test('or in the user’s own words', async ({ night, open }) => {
+  await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+  const page = await open();
+  const message = page.getByLabel('Message');
+  await message.fill('Remind me to water the plants');
+  await message.press('Enter');
+  await expect(page.locator('.mine')).toHaveText(
+    'Remind me to water the plants',
+  );
+  await page.getByRole('button', { name: 'See the agent' }).click();
+  await expect(page.getByRole('button', { name: 'Run it once' })).toBeEnabled();
+});
+
+test('add a server of your own, switch it on, and take it away', async ({
+  night,
+  open,
+}) => {
+  await using tasks = await tasksServer({ key: 'k-123' });
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  const page = await open();
+  await page.getByRole('button', { name: 'Connections' }).click();
+  const gmail = page.getByRole('group', { name: 'Gmail', exact: true });
+  await expect(gmail.getByRole('img', { name: 'Inbox' })).toBeVisible();
+
+  const address = page.getByLabel('MCP server address');
+  await address.fill('http://tasks.example');
+  await address.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Use an https address.');
+  await address.fill(tasks.address);
+  await address.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('needs a key');
+  if (shots) await page.screenshot({ path: `${shots}/68-key.png` });
+  await page.getByLabel('Key for this server').fill('k-123');
+  await page.getByLabel('Key for this server').press('Enter');
+
+  const server = page.getByRole('group', { name: 'Tasks', exact: true });
+  await expect(server).toContainText('127.0.0.1');
+  await server.getByRole('button', { name: 'Manage' }).click();
+  const use = server.getByRole('switch', { name: 'Inbox can use Tasks' });
+  await expect(use).not.toBeChecked();
+  await use.click();
+  await expect(use).toBeChecked();
+  if (shots) await page.screenshot({ path: `${shots}/69-connections.png` });
+  await server.getByRole('button', { name: 'Remove' }).click();
+  await expect(server).toBeHidden();
+  expect(night.api.state().servers).toEqual([]);
+});

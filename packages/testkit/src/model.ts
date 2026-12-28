@@ -53,6 +53,12 @@ export class ScriptedModel implements ModelSource {
     return { reached: reached.promise, open: open.resolve };
   }
 
+  /** Everything newest that an agent was shown, turn by turn. */
+  heard = (agent: string) =>
+    this.turns
+      .filter(({ system }) => system.includes(`You are ${agent},`))
+      .map(({ seen }) => seen);
+
   unused() {
     return [...this.#scripts].flatMap(([agent, left]) =>
       left.length ? [`${agent}: ${left.length}`] : [],

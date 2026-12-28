@@ -11,7 +11,7 @@ import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-code
 import type { ModelChoice, ModelGroup } from '@nightwatch/shared';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import type { Secrets } from './keychain.ts';
+import type { Secrets } from '../keychain.ts';
 import type { OpenModel, Place } from './source.ts';
 
 const exec = promisify(execFile);

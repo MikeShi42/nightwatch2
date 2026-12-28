@@ -19,7 +19,9 @@ test('the first run ends with results to check', async () => {
   await h.daemon.idle();
   expect(h.api.state().setup).toEqual({
     stage: 'check',
-    firstRun: { emails: 3, error: null },
+    job: { id: 'inbox', text: 'Clear my inbox' },
+    agentId: 'inbox',
+    firstRun: { emails: 3, error: null, said: 'Done.' },
   });
 });
 
@@ -116,7 +118,7 @@ test('the agent can be set up before Gmail, and says what it needs', async () =>
   await using h = await startHarness();
   await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await h.api.chooseJob({ job: 'inbox' });
-  await h.api.createFirstAgent();
+  await h.api.createFirstAgent({ details: '' });
   expect(h.api.state().setup.stage).toBe('agent');
   await expect(h.api.runAgent({ agentId: 'inbox' })).rejects.toThrow(
     'Connect Gmail',

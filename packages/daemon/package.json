@@ -6,11 +6,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client.ts",
-    "./paths": "./src/paths.ts"
+    "./paths": "./src/paths.ts",
+    "./web": "./src/web/web.ts",
+    "./web/address": "./src/web/address.ts",
+    "./web/page": "./src/web/page.ts"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "1.8.0",
     "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/pi-mcp": "1.8.0",
     "@flue/runtime": "3.0.0-beta.4",
     "@flue/sdk": "3.0.0-beta.4",
     "@modelcontextprotocol/sdk": "^1.32.3",

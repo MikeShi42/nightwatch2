@@ -2,23 +2,30 @@ import type { Access, NewTime, Permissions } from '@nightwatch/shared';
 import * as v from 'valibot';
 import {
   accessTo,
-  connections,
   covered,
   order,
-  parseAction,
+  splitAction,
   strictest,
   type ActionId,
-  type ConnectionId,
+  type Catalog,
 } from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
 import type { Filed } from './filed.ts';
 import type { Files } from './files.ts';
 import { listTools, nextStepsTool, suggestTool } from './list-tools.ts';
-import { clip, tool, type AnyTool } from './tool.ts';
+import { clip, tool, waiting, type AnyTool } from './tool.ts';
 import type { CalendarClient, CalendarEvent } from './calendar.ts';
 import type { MailClient } from './mail.ts';
-import type { AccountId } from './starters.ts';
+import type { OwnServers } from './servers.ts';
 import type { Store } from './store.ts';
+import type { KnownAddresses } from './web/known.ts';
+import type { Pages } from './web/pages.ts';
+import {
+  formValues,
+  openPageTools,
+  submitFormTool,
+  webSearchTools,
+} from './web/tools.ts';
 
 const HOUR = 60 * 60_000;
 const ids = v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(100));
@@ -36,14 +43,14 @@ const reason = v.optional(
     v.description('One short line on why now. Example: You’re free at 2:00'),
   ),
 );
-const waiting =
-  'Waiting for the user to say yes. This is normal. Do not call it again for these. Keep going with other work.';
 
 /** What a run has seen, so its progress is measured and not claimed. */
 export interface RunWatch {
   since: number | undefined;
   found: Set<string>;
   read: Set<string>;
+  /** Web pages it opened. */
+  pages: Set<string>;
   /** Set when the mailbox couldn't be read, so the run can't pass as done. */
   trouble: string | null;
 }
@@ -62,6 +69,12 @@ export interface ToolContext {
   filed: Filed;
   mail: () => MailClient;
   calendar: () => CalendarClient;
+  pages: Pages;
+  known: KnownAddresses;
+  servers: OwnServers;
+  catalog: Catalog;
+  /** What a new agent can be given. */
+  connected: () => { id: string; name: string }[];
   run: () => RunWatch | undefined;
   progress: () => void;
   startRun: (agentId: string) => string;
@@ -97,8 +110,8 @@ async function decide(
     : access;
 }
 
-const refusal = (action: ActionId) =>
-  `Not allowed: the user has switched off “${parseAction(action).words}”. Leave it.`;
+const refusal = ({ catalog }: ToolContext, action: ActionId) =>
+  `Not allowed: the user has switched off “${catalog.parse(action).words}”. Leave it.`;
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const grantKey = (agentId: string, action: string) =>
   `grant:${agentId}:${action}`;
@@ -120,7 +133,7 @@ function gated(
     ...inner,
     run: async (call: { data: Record<string, unknown> }) => {
       const access = await decide(context, action);
-      if (access === 'deny') return refusal(action);
+      if (access === 'deny') return refusal(context, action);
       const { agentId, store, files, approvals } = context;
       if (
         access === 'allow' ||
@@ -128,7 +141,7 @@ function gated(
       )
         return run(call);
       const { name } = files.agent(agentId);
-      const { connection, words } = parseAction(action);
+      const { connection, words } = context.catalog.parse(action);
       approvals.hold({
         agentId,
         connection,
@@ -160,7 +173,8 @@ function gated(
 export interface AgentRequest {
   name: string;
   instructions: string;
-  accounts: AccountId[];
+  /** Ids of connections it can use. */
+  accounts: string[];
   temporaryUntil?: string | undefined;
   time?: NewTime | undefined;
 }
@@ -198,6 +212,10 @@ export function agentTools(context: ToolContext, approved = false): AnyTool[] {
     ...(can('calendar.move') ? [moveTool(context)] : []),
     ...(can('calendar.answer') ? [answerTool(context)] : []),
     ...(can('calendar.add', 'calendar.invite') ? [addTool(context)] : []),
+    ...one('web.search', webSearchTools),
+    ...one('web.open', openPageTools),
+    ...(can('web.submit') ? [submitFormTool(context)] : []),
+    ...serverTools(context, approved),
     ...one('agents.see', overviewTools),
     ...one('agents.run', runTools, input => text(input, 'agent')),
     ...one('agents.message', messageTools, input =>
@@ -227,6 +245,37 @@ export function agentTools(context: ToolContext, approved = false): AnyTool[] {
   ];
 }
 
+/** Each call to a server the user added is asked about by itself. */
+const serverTools = (context: ToolContext, approved: boolean): AnyTool[] => {
+  const permissions = permissionsOf(context);
+  return Object.keys(permissions).flatMap(id =>
+    context.servers.tools(id).flatMap(({ action: name, tool: each }) => {
+      const action = `${id}.${name}` as ActionId;
+      if (accessTo(permissions, action) === 'deny') return [];
+      const learning = {
+        ...each,
+        run: async (call: { data: unknown }) => {
+          const result = await (
+            each.run as (call: { data: unknown }) => Promise<string>
+          )(call);
+          context.known.learn(result);
+          return result;
+        },
+      } as unknown as AnyTool;
+      return [approved ? learning : gated(context, action, learning, inLines)];
+    }),
+  );
+};
+
+/** Exactly what will be sent, one line for each part. */
+const inLines = (input: Record<string, unknown>) =>
+  Object.entries(input)
+    .map(
+      ([name, value]) =>
+        `${name}: ${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`,
+    )
+    .join('\n') || 'Nothing is sent along.';
+
 /** What a helper gets: it can look, and nothing else. */
 export function helperTools(context: ToolContext): AnyTool[] {
   const permissions = permissionsOf(context);
@@ -239,6 +288,12 @@ export function helperTools(context: ToolContext): AnyTool[] {
     ...(accessTo(permissions, 'gmail.search') === 'allow'
       ? searchTools(context).map(each => gated(context, 'gmail.search', each))
       : []),
+    ...(accessTo(permissions, 'web.search') === 'allow'
+      ? webSearchTools(context).map(each => gated(context, 'web.search', each))
+      : []),
+    ...(accessTo(permissions, 'web.open') === 'allow'
+      ? openPageTools(context).map(each => gated(context, 'web.open', each))
+      : []),
   ];
 }
 
@@ -246,6 +301,7 @@ export function helperTools(context: ToolContext): AnyTool[] {
 export function carriers(
   mail: () => MailClient,
   calendar: () => CalendarClient,
+  pages: Pages,
   setInstructions: (agentId: string, text: string) => void,
   own: {
     create: (args: Record<string, unknown>) => void;
@@ -255,7 +311,7 @@ export function carriers(
     setAccess: (agentId: string, action: ActionId, access: Access) => void;
     /** Lets an agent look at something for a day. */
     grant: (agentId: string, action: string) => void;
-    call: (agentId: string, tool: string, input: unknown) => Promise<void>;
+    call: (agentId: string, tool: string, input: unknown) => Promise<string>;
   },
 ): Record<string, Carry> {
   return {
@@ -274,6 +330,14 @@ export function carriers(
       calendar().answer({ id: String(id), answer: answer as 'yes' | 'no' }),
     'calendar.add': ({ event }) =>
       calendar().add(event as Parameters<CalendarClient['add']>[0]),
+    'web.submit': async ({ url, form, fields }, body) => {
+      const page = await pages.submit({
+        url: String(url),
+        form: Number(form),
+        values: formValues(body, fields as { name: string; label: string }[]),
+      });
+      return `The page then said:\n${clip(`${page.title}\n${page.text}`, 1500)}`;
+    },
     'agents.edit_instructions': ({ agentId }, body) => {
       setInstructions(String(agentId), body);
       return Promise.resolve();
@@ -307,7 +371,8 @@ export function carriers(
   };
 }
 
-function readTools({ agentId, mail, run, progress, approvals }: ToolContext) {
+function readTools(context: ToolContext) {
+  const { agentId, mail, run, progress, approvals, known } = context;
   const page = 25;
   return [
     tool({
@@ -354,6 +419,7 @@ function readTools({ agentId, mail, run, progress, approvals }: ToolContext) {
           try {
             const m = await mail().read(id);
             run()?.read.add(id);
+            known.learn(m.text);
             parts.push(
               `<email id="${id}">\nFrom: ${m.from.name} <${m.from.email}>\nSubject: ${m.subject}\nDate: ${m.date}\n\n${clip(m.text, 2000)}\n</email>`,
             );
@@ -423,7 +489,7 @@ function archiveTool(context: ToolContext) {
       const hold = [];
       for (const m of found) {
         const access = await decide(context, 'gmail.archive', [m.from.email]);
-        if (access === 'deny') return refusal('gmail.archive');
+        if (access === 'deny') return refusal(context, 'gmail.archive');
         if (access === 'ask') hold.push(m);
         else await mail().archive(m.id);
       }
@@ -675,7 +741,7 @@ function moveTool(context: ToolContext) {
       if (event.repeats)
         return 'That event repeats, so it can’t be moved here. Tell the user.';
       const access = await decide(context, 'calendar.move');
-      if (access === 'deny') return refusal('calendar.move');
+      if (access === 'deny') return refusal(context, 'calendar.move');
       if (access === 'allow') {
         await calendar().move({ id, start, end });
         return 'Moved.';
@@ -764,7 +830,7 @@ function answerTool(context: ToolContext) {
           continue;
         }
         const access = await decide(context, 'calendar.answer', [from]);
-        if (access === 'deny') return refusal('calendar.answer');
+        if (access === 'deny') return refusal(context, 'calendar.answer');
         if (access === 'allow') {
           await calendar().answer({ id, answer });
           results.push(`${event.title}: answered.`);
@@ -824,7 +890,7 @@ function addTool(context: ToolContext) {
       const { title: name, start, end, location, notes, guests } = event;
       const action = guests.length ? 'calendar.invite' : 'calendar.add';
       const access = await decide(context, action, guests);
-      if (access === 'deny') return refusal(action);
+      if (access === 'deny') return refusal(context, action);
       if (access === 'allow') {
         await calendar().add(event);
         return guests.length ? 'Added, and the invites are out.' : 'Added.';
@@ -1025,7 +1091,7 @@ const removeTool = (context: ToolContext) =>
         ? 'agents.remove_temporary'
         : 'agents.remove_lasting';
       const access = await decide(context, action);
-      if (access === 'deny') return refusal(action);
+      if (access === 'deny') return refusal(context, action);
       if (access === 'allow') {
         context.removeAgent(agent);
         return 'Removed.';
@@ -1055,10 +1121,6 @@ const removeTool = (context: ToolContext) =>
     },
   });
 
-const actionIds = Object.entries(connections).flatMap(([id, { actions }]) =>
-  Object.keys(actions).map(name => `${id}.${name}`),
-);
-
 const permissionTool = (context: ToolContext) =>
   tool({
     name: 'change_permission',
@@ -1066,7 +1128,7 @@ const permissionTool = (context: ToolContext) =>
       'Change what an agent may do, when the user asked for it. More freedom always needs their yes.',
     input: v.object({
       agent: v.pipe(v.string(), v.description('Its id')),
-      action: v.picklist(actionIds),
+      action: v.picklist(context.catalog.ids()),
       access: v.picklist(['allow', 'ask', 'deny']),
     }),
     async run({ agent, action: id, access: wanted }) {
@@ -1075,7 +1137,7 @@ const permissionTool = (context: ToolContext) =>
       if (!files.agentIds().includes(agent))
         return `There is no agent ${agent}.`;
       const may = await decide(context, 'agents.change_permissions');
-      if (may === 'deny') return refusal('agents.change_permissions');
+      if (may === 'deny') return refusal(context, 'agents.change_permissions');
       const now = accessTo(files.permissions(agent), action);
       if (now === wanted) return 'It is already set that way.';
       if (may === 'allow' && order[wanted] > order[now]) {
@@ -1083,7 +1145,7 @@ const permissionTool = (context: ToolContext) =>
         return 'Changed.';
       }
       const { name } = files.agent(agent);
-      const words = lower(parseAction(action).words);
+      const words = lower(context.catalog.parse(action).words);
       approvals.hold({
         agentId,
         connection: 'agents',
@@ -1106,7 +1168,7 @@ const permissionTool = (context: ToolContext) =>
             key: `${agent}:${action}`,
             action: 'agents.change_permissions',
             label: name,
-            detail: parseAction(action).words,
+            detail: context.catalog.parse(action).words,
             body: `Now: ${now}\nAfter: ${wanted}`,
             editable: false,
             args: { agentId: agent, action, access: wanted },
@@ -1121,12 +1183,14 @@ const permissionTool = (context: ToolContext) =>
 function accessTools(context: ToolContext): AnyTool[] {
   const { agentId, files, approvals } = context;
   const permissions = permissionsOf(context);
-  const blocked = actionIds.filter(
-    id =>
-      permissions[id.split('.')[0] as ConnectionId] &&
-      !id.startsWith('agents.') &&
-      accessTo(permissions, id as ActionId) === 'deny',
-  );
+  const blocked = context.catalog
+    .ids()
+    .filter(
+      id =>
+        permissions[splitAction(id).connection] &&
+        !id.startsWith('agents.') &&
+        accessTo(permissions, id as ActionId) === 'deny',
+    );
   if (!blocked.length) return [];
   return [
     tool({
@@ -1144,13 +1208,13 @@ function accessTools(context: ToolContext): AnyTool[] {
       async run({ action: id, why }) {
         const action = id as ActionId;
         const access = await decide(context, 'itself.more_access');
-        if (access === 'deny') return refusal('itself.more_access');
+        if (access === 'deny') return refusal(context, 'itself.more_access');
         if (access === 'allow') {
           context.setAccess(agentId, action, 'ask');
           return 'You can now ask for it. Call the tool for it.';
         }
         const { name } = files.agent(agentId);
-        const { words } = parseAction(action);
+        const { words } = context.catalog.parse(action);
         approvals.hold({
           agentId,
           connection: 'itself',
@@ -1229,7 +1293,7 @@ function toTime(input: v.InferOutput<typeof timeSchema>): NewTime {
   };
 }
 
-const createTool = ({ createAgent }: ToolContext) =>
+const createTool = ({ createAgent, connected }: ToolContext) =>
   tool({
     name: 'create_agent',
     description:
@@ -1248,8 +1312,12 @@ const createTool = ({ createAgent }: ToolContext) =>
       ),
       needs: v.optional(
         v.pipe(
-          v.array(v.picklist(['gmail', 'calendar'])),
-          v.description('Accounts its work needs'),
+          v.array(v.picklist(connected().map(({ id }) => id))),
+          v.description(
+            `What its work needs: ${connected()
+              .map(({ id, name }) => (id === name ? id : `${id} (${name})`))
+              .join(', ')}`,
+          ),
         ),
         [],
       ),

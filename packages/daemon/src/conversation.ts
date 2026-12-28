@@ -34,6 +34,11 @@ const resultText = (tool: ToolCallState) =>
 
 const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
 
+const siteOf = (url: unknown) =>
+  URL.canParse(String(url))
+    ? new URL(String(url)).hostname.replace(/^www\./, '')
+    : 'a page';
+
 function step(tool: ToolCallState): WorkStep {
   const { args } = tool;
   const failed = tool.result?.isError ?? false;
@@ -61,6 +66,15 @@ function step(tool: ToolCallState): WorkStep {
         ];
       case 'send_email':
         return ['Send an email', held ? 'Asked you' : 'Done'];
+      case 'search_web':
+        return [`Searched the web for “${String(args.words)}”`, ''];
+      case 'open_page':
+        return [`Read ${siteOf(args.url)}`, ''];
+      case 'submit_form':
+        return [
+          `Fill in a form on ${siteOf(args.url)}`,
+          held ? 'Asked you' : '',
+        ];
       case 'see_agents':
         return ['Checked on your agents', ''];
       case 'run_agent':
@@ -93,7 +107,10 @@ function step(tool: ToolCallState): WorkStep {
       case 'save_memory':
         return ['Saved to memory', '1 line'];
       default:
-        return [tool.name.replaceAll('_', ' '), ''];
+        return [
+          tool.name.replace(/^mcp__(.+?)__/, '$1: ').replaceAll('_', ' '),
+          held ? 'Asked you' : '',
+        ];
     }
   })();
   return {
