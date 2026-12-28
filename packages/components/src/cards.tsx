@@ -114,71 +114,87 @@ export function AgentCard(props: {
   );
 }
 
-/** Asks for a connection an agent needs. */
-export function ConnectCard(props: {
+export interface Connection {
+  id: string;
+  name: string;
+  note: string;
   address: string | null;
-  connecting: boolean;
+}
+
+/** Accounts to connect. Google's own page does the signing in. */
+export function ConnectCard(props: {
+  title: string;
+  note?: string;
+  connections: Connection[];
+  /** Which one is waiting for Google. */
+  connecting: string | null;
   problem: string | null;
-  onConnect: (address: string) => void;
+  onConnect: (id: string, address: string) => void;
 }) {
-  const { address, connecting, problem, onConnect } = props;
-  const [asking, setAsking] = useState(false);
+  const { title, note, connections, connecting, problem, onConnect } = props;
+  const [asking, setAsking] = useState<string | null>(null);
   const [typed, setTyped] = useState('');
+  // Most people have one Google account, so it isn't asked for twice.
+  const known = connections.find(({ address }) => address)?.address ?? '';
   return (
-    <Card
-      icon="star"
-      title="Connect Gmail to start"
-      note="You sign in on Google’s own page"
-    >
+    <Card icon="star" title={title} note={note}>
       <Well>
-        <div className="nw-connection">
-          <span className="nw-grow">
-            <span className="nw-line nw-medium">Gmail</span>
-            <span className="nw-line nw-muted">
-              {address ?? 'Reads and drafts. Asks before it archives or sends.'}
-            </span>
-          </span>
-          {address ? (
-            <span className="nw-good">Connected</span>
-          ) : (
-            !asking && (
-              <Button
-                kind="main"
-                onClick={() => {
-                  setAsking(true);
+        {connections.map(({ id, name, note: about, address }) => (
+          <div key={id} role="group" aria-label={name}>
+            <div className="nw-connection">
+              <span className="nw-grow">
+                <span className="nw-line nw-medium">{name}</span>
+                <span className="nw-line nw-muted">{address ?? about}</span>
+              </span>
+              {address ? (
+                <span className="nw-good">Connected</span>
+              ) : (
+                asking !== id && (
+                  <Button
+                    kind="main"
+                    disabled={connecting !== null}
+                    onClick={() => {
+                      setTyped(known);
+                      setAsking(id);
+                    }}
+                  >
+                    Connect
+                  </Button>
+                )
+              )}
+            </div>
+            {!address && asking === id && (
+              <form
+                className="nw-address"
+                onSubmit={event => {
+                  event.preventDefault();
+                  if (typed.trim()) onConnect(id, typed.trim());
                 }}
               >
-                Connect
-              </Button>
-            )
-          )}
-        </div>
-        {!address && asking && (
-          <form
-            className="nw-address"
-            onSubmit={event => {
-              event.preventDefault();
-              if (typed.trim()) onConnect(typed.trim());
-            }}
-          >
-            <input
-              type="email"
-              aria-label="Your Gmail address"
-              placeholder="Your Gmail address"
-              autoFocus
-              value={typed}
-              disabled={connecting}
-              onChange={event => {
-                setTyped(event.target.value);
-              }}
-            />
-            <Button kind="main" type="submit" disabled={connecting}>
-              {connecting ? 'Waiting for Google' : 'Continue'}
-            </Button>
-          </form>
-        )}
+                <input
+                  type="email"
+                  aria-label="Your Gmail address"
+                  placeholder="Your Gmail address"
+                  autoFocus
+                  value={typed}
+                  disabled={connecting !== null}
+                  onChange={event => {
+                    setTyped(event.target.value);
+                  }}
+                />
+                <Button
+                  kind="main"
+                  type="submit"
+                  disabled={connecting !== null}
+                >
+                  {connecting === id ? 'Waiting for Google' : 'Continue'}
+                </Button>
+              </form>
+            )}
+          </div>
+        ))}
       </Well>
-      {problem && !address && !connecting && (
+      {problem && !connecting && (
         <p className="nw-problem" role="alert">
           {problem}
         </p>

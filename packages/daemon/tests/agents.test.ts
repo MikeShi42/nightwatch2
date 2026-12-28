@@ -89,7 +89,7 @@ test('an agent nobody asked for waits for a yes, and shows what it could do', as
 test('an agent can’t give away access it doesn’t have', async () => {
   await using h = await ready();
   // Main may create agents, but has no access to Gmail itself.
-  h.model.script('Main', create({ needs_gmail: true }), 'Asked.');
+  h.model.script('Main', create({ needs: ['gmail'] }), 'Asked.');
   await h.api.send({ agentId: 'main', text: 'Make one that reads my email' });
   expect(await h.pending()).toHaveLength(1);
   expect(h.api.state().agents).toHaveLength(2);

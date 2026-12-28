@@ -46,7 +46,10 @@ test('from first open to a first approved action', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Use Test model' }).click();
   await page.getByRole('button', { name: 'Clear my inbox' }).click();
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Gmail' })
+    .getByRole('button', { name: 'Connect' })
+    .click();
   await page
     .getByRole('textbox', { name: 'Your Gmail address' })
     .fill('maya@fernhill.example');

@@ -16,7 +16,7 @@ const seconds = () => Math.round(performance.now() / 1000);
 
 await h.api.chooseModel({ id });
 await h.api.chooseJob({ job: 'inbox' });
-await h.api.connectGmail({ address: 'maya@fernhill.example' });
+await h.api.connect({ account: 'gmail', address: 'maya@fernhill.example' });
 await h.until(state => state.gmail !== null);
 await h.api.createFirstAgent();
 console.log(`${id} loaded after ${seconds()} s`);

@@ -4,6 +4,12 @@ import * as v from 'valibot';
 export const AccessSchema = v.picklist(['allow', 'ask', 'deny']);
 export type Access = v.InferOutput<typeof AccessSchema>;
 
+const googleAccount = v.object({
+  address: v.string(),
+  account: v.string(),
+  configPath: v.string(),
+});
+
 /** settings.json */
 export const SettingsSchema = v.object({
   /** Null until the user has chosen one during setup. */
@@ -25,16 +31,8 @@ export const SettingsSchema = v.object({
   ),
   connections: v.optional(
     v.object({
-      gmail: v.optional(
-        v.nullable(
-          v.object({
-            address: v.string(),
-            account: v.string(),
-            configPath: v.string(),
-          }),
-        ),
-        null,
-      ),
+      gmail: v.optional(v.nullable(googleAccount), null),
+      calendar: v.optional(v.nullable(googleAccount), null),
     }),
     {},
   ),

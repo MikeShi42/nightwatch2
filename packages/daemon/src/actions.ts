@@ -20,6 +20,17 @@ export const connections = {
       delete: { name: 'Delete for good', group: 'Non-reversible' },
     },
   },
+  calendar: {
+    name: 'Google Calendar',
+    actions: {
+      see: { name: 'See events', group: 'Read-only' },
+      guests: { name: 'See who is invited', group: 'Read-only' },
+      add: { name: 'Add an event', group: 'Reversible' },
+      move: { name: 'Move an event', group: 'Reversible' },
+      answer: { name: 'Accept or decline', group: 'Reversible' },
+      invite: { name: 'Send an invite', group: 'Non-reversible' },
+    },
+  },
   agents: {
     name: 'Your agents',
     actions: {

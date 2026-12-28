@@ -1,7 +1,8 @@
-import { Button, ConnectCard } from '@nightwatch/components';
+import { Button } from '@nightwatch/components';
 import type { AppState, LocalModel } from '@nightwatch/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { gigabytes } from './choose-model.tsx';
+import { Accounts } from './accounts.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -166,30 +167,15 @@ export function Settings({ state }: { state: AppState }) {
 }
 
 export function Connections({ state }: { state: AppState }) {
-  const { problem, act } = useAction();
   return (
     <div className="scroll">
       <div className="column settings">
         <h1>Connections</h1>
-        {state.gmail ? (
-          <section>
-            <h2>Connected</h2>
-            <Row title="Gmail" note={state.gmail.address} />
-          </section>
-        ) : (
-          <ConnectCard
-            address={null}
-            connecting={state.gmailConnecting}
-            problem={
-              problem ??
-              state.problems.find(({ id }) => id === 'gmail')?.detail ??
-              null
-            }
-            onConnect={address => {
-              act(() => call('connectGmail', { address }));
-            }}
-          />
-        )}
+        <Accounts state={state} title="Your accounts" />
+        <p className="nw-note">
+          New connections start off for every agent. You turn them on in each
+          agent’s permissions.
+        </p>
       </div>
     </div>
   );

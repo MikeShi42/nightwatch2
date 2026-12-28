@@ -4,14 +4,14 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import type { GmailAccount } from './daemon.ts';
+import type { GoogleAccount } from './daemon.ts';
 
 const exec = promisify(execFile);
 const quote = (value: string | string[]) => JSON.stringify(value);
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
 /** A copy in ~/.local/bin wins, then Homebrew, then PATH. */
-export function program(name: 'himalaya' | 'ortie'): string {
+export function program(name: 'himalaya' | 'calendula' | 'ortie'): string {
   const places = [join(homedir(), '.local/bin'), '/opt/homebrew/bin'];
   return (
     places.map(place => join(place, name)).find(path => existsSync(path)) ??
@@ -26,22 +26,43 @@ const clientId =
   '406964657835-aq8lmia8j95dhl1a2bvharmfk3t1hgqj.apps.googleusercontent.com';
 const publicSecret = 'kSmqreRr0qwBWJgbf5Y-PjSU';
 
-/** Sign-in and mail settings. Tokens only ever live in the macOS Keychain. */
-export function gmailConfigs(address: string, ortieConfig: string) {
-  const service = 'nightwatch:ortie:gmail';
+export type GoogleService = 'gmail' | 'calendar';
+const services = {
+  gmail: {
+    name: 'Gmail',
+    program: 'himalaya',
+    scope: 'https://mail.google.com/',
+  },
+  calendar: {
+    name: 'Google Calendar',
+    program: 'calendula',
+    scope: 'https://www.googleapis.com/auth/calendar',
+  },
+} as const;
+
+/**
+ * Sign-in and client settings, one sign-in per service, so connecting email
+ * never hands over the calendar. Tokens only ever live in the macOS Keychain.
+ */
+export function googleConfigs(
+  id: GoogleService,
+  address: string,
+  ortieConfig: string,
+) {
+  const service = `nightwatch:ortie:${id}`;
   const token = quote([
     program('ortie'),
-    ...['--config', ortieConfig, '--account', 'gmail', '--log-level', 'off'],
+    ...['--config', ortieConfig, '--account', id, '--log-level', 'off'],
     ...['token', 'show', '--auto-refresh'],
   ]);
   return {
-    ortie: `[accounts.gmail]
+    ortie: `[accounts.${id}]
 client-id = ${quote(clientId)}
 client-secret.raw = ${quote(publicSecret)}
 endpoints.authorization = "https://accounts.google.com/o/oauth2/v2/auth"
 endpoints.token = "https://oauth2.googleapis.com/token"
 endpoints.redirection = "http://localhost:53682"
-scopes = ["https://mail.google.com/"]
+scopes = [${quote(services[id].scope)}]
 extras.access_type = "offline"
 extras.prompt = "consent"
 extras.login_hint = ${quote(address)}
@@ -49,7 +70,15 @@ auto-refresh = true
 storage.read.command = ${quote(['security', 'find-generic-password', '-s', service, '-a', address, '-w'])}
 storage.write.command = ${quote(`security add-generic-password -U -s ${shellQuote(service)} -a ${shellQuote(address)} -w "$(cat)"`)}
 `,
-    himalaya: `[accounts.gmail]
+    client:
+      id === 'calendar'
+        ? // Google's own API is closed to this app identity, so it uses CalDAV.
+          `[accounts.calendar]
+caldav.home = "https://apidata.googleusercontent.com/caldav/v2"
+caldav.auth.bearer.token.command = ${token}
+calendar.default = ${quote(`${address}/events`)}
+`
+        : `[accounts.gmail]
 email = ${quote(address)}
 imap.server = "imaps://imap.gmail.com:993"
 imap.sasl.xoauth2.username = ${quote(address)}
@@ -71,31 +100,36 @@ smtp.sasl.xoauth2.token.command = ${token}
  * puts the token in the Keychain. Its output may hold secrets, so errors never
  * include it.
  */
-export async function signInToGmail(
+export async function signInToGoogle(
+  id: GoogleService,
   address: string,
   folder: string,
   openPage: (url: string) => Promise<unknown> = url => exec('open', [url]),
-): Promise<GmailAccount> {
+): Promise<GoogleAccount> {
   if (!/^[\w.!#$%&'*+/=?^`{|}~-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(address))
     throw new Error('Enter your whole Gmail address.');
-  for (const name of ['himalaya', 'ortie'] as const)
+  const { name: label, program: client } = services[id];
+  for (const name of [client, 'ortie'] as const)
     await exec(program(name), ['--version']).catch(() => {
       throw new Error(
-        'Gmail needs two small programs, himalaya and ortie. Install them with Homebrew, then try again.',
+        `${label} needs two small programs, ${client} and ortie. Install them, then try again.`,
       );
     });
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const ortieConfig = join(folder, 'ortie.toml');
-  const configPath = join(folder, 'himalaya.toml');
-  const configs = gmailConfigs(address, ortieConfig);
+  const ortieConfig = join(
+    folder,
+    id === 'gmail' ? 'ortie.toml' : 'ortie-calendar.toml',
+  );
+  const configPath = join(folder, `${client}.toml`);
+  const configs = googleConfigs(id, address, ortieConfig);
   writeFileSync(ortieConfig, configs.ortie, { mode: 0o600 });
-  writeFileSync(configPath, configs.himalaya, { mode: 0o600 });
+  writeFileSync(configPath, configs.client, { mode: 0o600 });
 
   const ortie = (args: string[], failure: string) =>
     exec(
       program('ortie'),
       [
-        ...['--config', ortieConfig, '--account', 'gmail'],
+        ...['--config', ortieConfig, '--account', id],
         ...['--log-level', 'off', ...args],
       ],
       { timeout: 60_000 },
@@ -111,7 +145,7 @@ export async function signInToGmail(
     state: string;
     pkce_code_verifier?: string;
   };
-  const redirected = await waitForRedirect(started.state, () =>
+  const redirected = await waitForRedirect(label, started.state, () =>
     openPage(started.authorization_uri),
   );
   await ortie(
@@ -128,12 +162,13 @@ export async function signInToGmail(
     ['token', 'inspect'],
     'The sign-in finished, but nothing was saved to the Keychain.',
   );
-  return { address, account: 'gmail', configPath };
+  return { address, account: id, configPath };
 }
 
 const PORT = 53_682;
 
 async function waitForRedirect(
+  label: string,
   state: string,
   open: () => Promise<unknown>,
 ): Promise<string> {
@@ -152,10 +187,12 @@ async function waitForRedirect(
         }
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         if (url.searchParams.has('code')) {
-          response.end(page('Gmail is connected. You can close this tab.'));
+          response.end(page(`${label} is connected. You can close this tab.`));
           resolve(url.href);
         } else {
-          response.end(page('Gmail isn’t connected. You can close this tab.'));
+          response.end(
+            page(`${label} isn’t connected. You can close this tab.`),
+          );
           reject(new Error('The Google sign-in was cancelled.'));
         }
       };

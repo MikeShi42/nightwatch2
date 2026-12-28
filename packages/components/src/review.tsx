@@ -1,5 +1,5 @@
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { AgentIcon, Chevron } from './icons.tsx';
 import { Button, Buttons } from './ui.tsx';
 
@@ -16,6 +16,8 @@ export interface ReviewItemProps {
   onApprove: (decision: Decision) => void;
   onDecline: () => void;
   /** The answer to whether it needs asking next time. */
+  /** Draws an email as its sender made it. */
+  drawEmail?: (id: string, text: string) => ReactNode;
   onNext: (choice: NextChoice | 'ask') => void;
   /** Why the last try didn't work. */
   problem?: string | undefined;
@@ -51,7 +53,7 @@ export function resultText(held: HeldAction): string {
  */
 export function ReviewItem(props: ReviewItemProps) {
   const { held, icon, open, onToggle, onApprove, onDecline, onNext } = props;
-  const { problem, busy } = props;
+  const { problem, busy, drawEmail } = props;
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export function ReviewItem(props: ReviewItemProps) {
               onTick={toggle}
               onChange={edit}
               onEdit={setEditing}
+              drawEmail={drawEmail}
             />
           )}
           {(problem ?? held.items.find(item => item.error)?.error) && (
@@ -281,14 +284,22 @@ export function Batch(props: {
   onTick: (key: string) => void;
   onChange: (key: string, text: string) => void;
   onEdit: (key: string | null) => void;
+  drawEmail?: ReviewItemProps['drawEmail'];
 }) {
-  const { held, left, edits, editing, onTick, onChange, onEdit } = props;
+  const { held, left, edits, editing, onTick, onChange, onEdit, drawEmail } =
+    props;
   const [viewing, setViewing] = useState<string | null>(null);
   return (
     <div
       className="nw-well nw-batch"
       role="group"
-      aria-label={held.component === 'batch' ? 'Emails' : 'Replies'}
+      aria-label={
+        held.connection === 'calendar'
+          ? 'Invites'
+          : held.component === 'batch'
+            ? 'Emails'
+            : 'Replies'
+      }
     >
       {held.items.map(item => {
         const open = viewing === item.key;
@@ -332,6 +343,8 @@ export function Batch(props: {
                       onChange(item.key, next);
                     }}
                   />
+                ) : item.email && drawEmail ? (
+                  drawEmail(item.email, text)
                 ) : (
                   <div className="nw-text">{text}</div>
                 )}

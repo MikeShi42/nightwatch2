@@ -13,6 +13,8 @@ export interface MailSummary {
 
 export interface MailMessage extends MailSummary {
   text: string;
+  /** As the sender made it. Never show it outside a sandbox. */
+  html: string | null;
   /** Where a reply would really go. */
   replyTo: MailAddress;
 }

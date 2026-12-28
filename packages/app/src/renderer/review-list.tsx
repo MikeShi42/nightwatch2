@@ -1,6 +1,7 @@
 import { ReviewItem, type Decision } from '@nightwatch/components';
 import type { AppState, HeldAction } from '@nightwatch/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { EmailView } from './email.tsx';
 import { call } from './store.ts';
 
 const typing = (target: EventTarget | null) =>
@@ -105,6 +106,7 @@ export function ReviewItems({
           onDecline={() => {
             decline(held);
           }}
+          drawEmail={(id, text) => <EmailView id={id} text={text} />}
           onNext={choice => {
             answer(held, () => call('answerNext', { heldId: held.id, choice }));
           }}

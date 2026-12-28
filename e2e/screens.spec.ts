@@ -40,7 +40,10 @@ test('first run', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Clear my inbox' }).waitFor();
   await shot('2-job');
   await page.getByRole('button', { name: 'Clear my inbox' }).click();
-  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Gmail' })
+    .getByRole('button', { name: 'Connect' })
+    .click();
   await shot('3-connect');
   await page
     .getByRole('textbox', { name: 'Your Gmail address' })
@@ -199,4 +202,51 @@ test('permissions', async ({ night, open }) => {
   await page.getByRole('tab', { name: 'Permissions' }).click();
   await page.getByText('What Main can do').waitFor();
   await shot('32-main-permissions');
+});
+
+test('accounts and email', async ({ night, open }) => {
+  const digest = night.mail.inbox.find(({ id }) => id === '2');
+  if (digest)
+    digest.html =
+      '<div style="font-family:Georgia;padding:16px;background:#f4f0ff"><h2>Your week in Figma</h2><p>4 files were updated in your team.</p><img src="https://figma.example/a.png" width="80" height="40"><p><a href="https://figma.example">See what changed</a></p></div>';
+  await night.setUpInbox();
+  await night.connectCalendar();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.switchConnection({
+    agentId: 'inbox',
+    connection: 'calendar',
+    on: true,
+  });
+  night.model.script(
+    'Inbox',
+    [
+      { call: 'archive_email', args: { ids: ['2', '3'] } },
+      {
+        call: 'move_event',
+        args: {
+          id: 'review',
+          start: '2026-12-31T16:00',
+          end: '2026-12-31T17:00',
+          reason: 'Priya asked for later',
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  const digestRow = page.getByRole('button', { name: /^Your weekly digest/ });
+  const batch = page.getByRole('button', { name: /^Archive 2 emails/ });
+  if ((await batch.getAttribute('aria-expanded')) !== 'true')
+    await batch.click();
+  await digestRow.click();
+  await page.frameLocator('iframe').getByRole('heading').waitFor();
+  await shot('40-email');
+  await page.getByRole('button', { name: /^Move Design/ }).click();
+  await shot('41-move');
+  await page.getByRole('button', { name: 'Connections' }).click();
+  await shot('42-connections');
 });

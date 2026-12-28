@@ -9,7 +9,7 @@ const itself: Permissions[string] = {
 };
 
 /** What an account starts with once it is switched on for an agent. */
-export const startingAccess: Record<string, Permissions[string]> = {
+export const startingAccess = {
   gmail: {
     on: true,
     actions: {
@@ -23,12 +23,28 @@ export const startingAccess: Record<string, Permissions[string]> = {
       delete: 'deny',
     },
   },
-};
+  calendar: {
+    on: true,
+    actions: {
+      see: 'allow',
+      guests: 'allow',
+      add: 'ask',
+      move: 'ask',
+      answer: 'ask',
+      invite: 'deny',
+    },
+  },
+} as const satisfies Record<string, Permissions[string]>;
+
+/** The accounts an agent can be given. */
+export type AccountId = keyof typeof startingAccess;
 
 /** Where every new agent starts: it can look, and asks before it acts. */
-export const newAgentPermissions = (accounts: string[]): Permissions => ({
+export const newAgentPermissions = (accounts: AccountId[]): Permissions => ({
   ...Object.fromEntries(
-    Object.entries(startingAccess).filter(([id]) => accounts.includes(id)),
+    Object.entries(startingAccess).filter(([id]) =>
+      accounts.includes(id as AccountId),
+    ),
   ),
   agents: {
     on: true,
@@ -81,9 +97,10 @@ Write like a person. One pick, one reason, no reports in chat.`,
 const emailSteps = `Go through the new email now.
 1. Call list_new_email until there is no more.
 2. Read what could need the user. Skip reading obvious newsletters and receipts.
-3. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several.
-4. Call archive_email once with every email that needs nothing.
-5. Finish with one or two sentences: how many you went through, and what the user should read themselves.
+3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
+4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several.
+5. Call archive_email once with every email that needs nothing.
+6. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
 
 /** What "Clear my inbox" sets up. */

@@ -5,6 +5,7 @@ export interface FakeMessage {
   from: { name: string; email: string };
   subject: string;
   text: string;
+  html?: string;
   date: string;
   replyTo?: { name: string; email: string };
 }
@@ -61,6 +62,7 @@ export class FakeMailbox implements MailClient {
     return Promise.resolve({
       ...this.#summary(message),
       text: message.text,
+      html: message.html ?? null,
       replyTo: message.replyTo ?? message.from,
     });
   }

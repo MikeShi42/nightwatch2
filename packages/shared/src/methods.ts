@@ -12,7 +12,10 @@ export const AppMethods = {
   models: none,
   chooseModel: v.object({ id }),
   chooseJob: v.object({ job: v.literal('inbox') }),
-  connectGmail: v.object({ address: v.pipe(v.string(), v.maxLength(254)) }),
+  connect: v.object({
+    account: v.picklist(['gmail', 'calendar']),
+    address: v.pipe(v.string(), v.maxLength(254)),
+  }),
   createFirstAgent: none,
   finishSetup: v.object({ outcome: v.picklist(['nightly', 'wait']) }),
   resetSetup: none,
@@ -43,6 +46,7 @@ export const AppMethods = {
     whenBusy: v.optional(v.picklist(['wait', 'run'])),
     until: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
   }),
+  email: v.object({ id }),
   permissions: agent,
   setAccess: v.object({
     agentId: id,

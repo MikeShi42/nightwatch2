@@ -1,6 +1,7 @@
 import type { AgentReply } from '@flue/sdk';
 import type {
   Access,
+  Account,
   AgentDetail,
   ApiInput,
   ApiMethod,
@@ -21,6 +22,7 @@ import { join } from 'node:path';
 import * as v from 'valibot';
 import {
   accessTo,
+  connections,
   describeAccess,
   exceeds,
   parseAction,
@@ -28,6 +30,7 @@ import {
 } from './actions.ts';
 import { Agents, type AgentSetup } from './agents.ts';
 import { Approvals } from './approvals.ts';
+import type { CalendarClient } from './calendar.ts';
 import type { Clock } from './clock.ts';
 import { askedByUser, toConversation } from './conversation.ts';
 import { Files } from './files.ts';
@@ -51,6 +54,7 @@ import {
   newAgentPermissions,
   runBrief,
   startingAccess,
+  type AccountId,
 } from './starters.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
 import type { System } from './system.ts';
@@ -69,7 +73,7 @@ const DAY = 24 * 60 * MINUTE;
 /** A night's work that keeps failing is given up on, not repeated until dawn. */
 const TRIES_PER_NIGHT = 2;
 
-export interface GmailAccount {
+export interface GoogleAccount {
   address: string;
   account: string;
   configPath: string;
@@ -83,10 +87,14 @@ export interface DaemonOptions {
   clock: Clock;
   system: System;
   models: ModelSource;
+  calendar: {
+    signIn(address: string): Promise<GoogleAccount>;
+    client(account: GoogleAccount): CalendarClient;
+  };
   gmail: {
     /** Opens Google's own consent page and waits for the user. */
-    signIn(input: { address: string }): Promise<GmailAccount>;
-    client(account: GmailAccount): MailClient;
+    signIn(address: string): Promise<GoogleAccount>;
+    client(account: GoogleAccount): MailClient;
   };
 }
 
@@ -131,11 +139,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const listeners = new Set<(event: DaemonEvent) => void>();
   const active = new Map<string, ActiveRun>();
   const working = new Set<Promise<unknown>>();
-  let gmailConnecting = false;
+  let connecting: Account | null = null;
   let closed = false;
   let stateDue = false;
   const isClosed = () => closed;
   let mailbox: { key: string; client: MailClient } | undefined;
+  let planner: { key: string; client: CalendarClient } | undefined;
 
   /** Follows work nobody waits for, so `idle` knows about it. */
   const track = <T>(work: Promise<T>): Promise<T> => {
@@ -188,6 +197,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     return mailbox.client;
   };
 
+  const calendar = (): CalendarClient => {
+    const account = files.settings().connections.calendar;
+    if (!account) throw new Error('Google Calendar isn’t connected.');
+    const key = JSON.stringify(account);
+    if (planner?.key !== key)
+      planner = { key, client: options.calendar.client(account) };
+    return planner.client;
+  };
+  /** The accounts the user has connected. */
+  const connected = (): AccountId[] => {
+    const accounts = files.settings().connections;
+    return (['gmail', 'calendar'] as const).filter(id => accounts[id]);
+  };
+
   const agents = new Agents({
     folder: join(options.data, 'conversations'),
     setup: agentSetup,
@@ -201,7 +224,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     store,
     files,
     clock,
-    carry: carriers(mail, setInstructions, {
+    carry: carriers(mail, calendar, setInstructions, {
       create({ request, permissions }) {
         addAgent(request as AgentRequest, permissions as Permissions);
       },
@@ -266,6 +289,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     store,
     approvals,
     mail,
+    calendar,
     run: () => active.get(agentId)?.watch,
     progress: changed,
     startRun(target) {
@@ -422,7 +446,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   function requestAgent(by: string, request: AgentRequest): string {
     const parent = files.permissions(by);
     const permissions = newAgentPermissions(
-      request.gmail && files.settings().connections.gmail ? ['gmail'] : [],
+      connected().filter(id => request.accounts.includes(id)),
     );
     const action: ActionId = request.temporaryUntil
       ? 'agents.create_temporary'
@@ -874,7 +898,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       gmail: settings.connections.gmail && {
         address: settings.connections.gmail.address,
       },
-      gmailConnecting,
+      calendar: settings.connections.calendar && {
+        address: settings.connections.calendar.address,
+      },
+      connecting,
       agents: ids.map(id => ({
         id,
         name: files.agent(id).name,
@@ -980,35 +1007,41 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needStage('job');
       setStage('connect');
     }),
-    connectGmail: later(({ address }) => {
-      if (gmailConnecting) throw new Error('Google is already open.');
-      gmailConnecting = true;
+    connect: later(({ account, address }) => {
+      if (connecting) throw new Error('Google is already open.');
+      connecting = account;
+      const name = connections[account].name;
       inBackground(
-        options.gmail
-          .signIn({ address })
-          .then(account => {
+        options[account]
+          .signIn(address)
+          .then(signedIn => {
             files.updateSettings(settings => ({
               ...settings,
-              connections: { ...settings.connections, gmail: account },
+              connections: { ...settings.connections, [account]: signedIn },
             }));
-            files.clearProblem('gmail');
+            files.clearProblem(account);
           })
           .catch((error: unknown) => {
             files.reportProblem({
-              id: 'gmail',
-              title: 'Gmail didn’t connect',
+              id: account,
+              title: `${name} didn’t connect`,
               detail: message(error),
             });
           })
           .finally(() => {
-            gmailConnecting = false;
+            connecting = null;
             changed();
           }),
       );
     }),
     createFirstAgent: later(() => {
       needStage('connect');
-      files.createAgent(inbox);
+      // Set up before Gmail is connected, it still needs its email access.
+      const accounts = new Set<AccountId>(['gmail', ...connected()]);
+      files.createAgent({
+        ...inbox,
+        permissions: newAgentPermissions([...accounts]),
+      });
       setStage('agent');
     }),
     finishSetup: later(() => {
@@ -1106,11 +1139,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     createAgent: later(({ job }) => {
       const text = job.charAt(0).toUpperCase() + job.slice(1);
       const name = text.length > 28 ? `${text.slice(0, 27).trim()}…` : text;
-      const gmail = files.settings().connections.gmail !== null;
       return {
         agentId: addAgent(
-          { name, instructions: text, gmail },
-          newAgentPermissions(gmail ? ['gmail'] : []),
+          { name, instructions: text, accounts: connected() },
+          newAgentPermissions(connected()),
         ),
       };
     }),
@@ -1136,14 +1168,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       }
       if (whenBusy) files.setSchedule(agentId, { whenBusy });
     }),
+    email: later(async ({ id }) => {
+      const { subject, text, html } = await mail().read(id);
+      return { subject, text, html };
+    }),
     permissions: later(({ agentId }) => {
       needAgent(agentId);
-      const { gmail } = files.settings().connections;
+      const accounts = files.settings().connections;
       return permissionPage({
         agentId,
         name: files.agent(agentId).name,
         permissions: files.permissions(agentId),
-        accounts: gmail ? { gmail: gmail.address } : {},
+        accounts: Object.fromEntries(
+          connected().map(id => [id, accounts[id]?.address ?? '']),
+        ),
         whoHas(connection) {
           const other = files
             .agentIds()
@@ -1162,8 +1200,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }),
     switchConnection: later(({ agentId, connection, on }) => {
       needAgent(agentId);
-      const start = startingAccess[connection];
-      if (!start) throw new Error('That can’t be switched.');
+      if (!(connection in startingAccess))
+        throw new Error('That can’t be switched.');
+      const start = startingAccess[connection as AccountId];
       const permissions = files.permissions(agentId);
       files.setPermissions(agentId, {
         ...permissions,

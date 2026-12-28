@@ -16,6 +16,7 @@ export interface HoldItem {
   detail: string;
   body: string;
   subject?: string;
+  email?: string;
   editable: boolean;
   args: Record<string, unknown>;
   /** Whose addresses it involves, for "don't ask again". */
@@ -307,6 +308,10 @@ const repeatable: Partial<
   'gmail.email_new': { do: 'send', to: 'To' },
   'gmail.archive': { do: 'archive', to: 'From' },
   'gmail.draft': { do: 'write drafts' },
+  'calendar.add': { do: 'add events' },
+  'calendar.move': { do: 'move events' },
+  'calendar.answer': { do: 'answer invites', to: 'From' },
+  'calendar.invite': { do: 'send invites', to: 'To' },
   'agents.edit_instructions': { do: 'change instructions' },
   'agents.create_asked': { do: 'create agents you ask for' },
   'itself.edit': { do: 'change its own instructions' },
@@ -333,8 +338,8 @@ function nextTime(
                     people === 1 && to === 'To'
                       ? `To ${only}`
                       : people === 1
-                        ? 'From this sender'
-                        : `${to} these ${people} ${to === 'To' ? 'people' : 'senders'}`,
+                        ? 'From this person'
+                        : `${to} these ${people} people`,
                 },
               ]
             : []),
@@ -350,7 +355,7 @@ function nextTime(
             choice: 'always',
             label:
               to === 'From'
-                ? 'Any email'
+                ? 'From anyone'
                 : action === 'gmail.email_known'
                   ? 'To anyone I’ve emailed before'
                   : 'To anyone',

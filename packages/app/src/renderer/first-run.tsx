@@ -2,11 +2,11 @@ import {
   AgentCard,
   Button,
   Buttons,
-  ConnectCard,
   ProgressCard,
 } from '@nightwatch/components';
 import { plural, type AgentDetail, type AppState } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
+import { Accounts } from './accounts.tsx';
 import { ReviewItems } from './review-list.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -23,13 +23,10 @@ export function FirstRun({
   const { busy, problem, act } = useAction();
   const inbox = state.agents.find(({ id }) => id === 'inbox');
   const connect = (
-    <ConnectCard
-      address={state.gmail?.address ?? null}
-      connecting={state.gmailConnecting}
-      problem={state.problems.find(({ id }) => id === 'gmail')?.detail ?? null}
-      onConnect={address => {
-        act(() => call('connectGmail', { address }));
-      }}
+    <Accounts
+      state={state}
+      title="Connect Gmail to start"
+      note="Your calendar is optional"
     />
   );
   const alert = problem && (
@@ -70,7 +67,10 @@ export function FirstRun({
     return (
       <>
         <div className="mine">Clear my inbox</div>
-        <p>Good place to start. I need to see your Gmail for that.</p>
+        <p>
+          Good place to start. I need to see your Gmail for that. Your calendar
+          is optional, and lets drafts offer times you’re free.
+        </p>
         {connect}
         {state.gmail ? (
           <>
@@ -94,7 +94,7 @@ export function FirstRun({
           <Buttons>
             <Button
               kind="quiet"
-              disabled={busy || state.gmailConnecting}
+              disabled={busy || state.connecting !== null}
               onClick={() => {
                 act(() => call('createFirstAgent'));
               }}

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as v from 'valibot';
-import type { GmailAccount } from './daemon.ts';
+import type { GoogleAccount } from './daemon.ts';
 import { program } from './google.ts';
 import type { MailAddress, MailClient, MailSummary } from './mail.ts';
 
@@ -52,22 +52,30 @@ const MessageSchema = v.object({
   ),
 });
 
-function textOf(message: v.InferOutput<typeof MessageSchema>): string {
+const partsOf = (
+  message: v.InferOutput<typeof MessageSchema>,
+  indexes: number[],
+  kind: 'Text' | 'Html',
+) => {
   const attached = new Set(message.attachments);
-  const parts = (indexes: number[], kind: 'Text' | 'Html') =>
-    [...new Set(indexes)]
-      .filter(index => !attached.has(index))
-      .map(index => {
-        const body = message.parts[index]?.body as
-          Record<string, unknown> | undefined;
-        const text = body?.[kind];
-        return typeof text === 'string' ? text : '';
-      })
-      .filter(Boolean)
-      .join('\n\n');
-  let text = parts(message.text_body, 'Text');
+  return [...new Set(indexes)]
+    .filter(index => !attached.has(index))
+    .map(index => {
+      const body = message.parts[index]?.body as
+        Record<string, unknown> | undefined;
+      const text = body?.[kind];
+      return typeof text === 'string' ? text : '';
+    })
+    .filter(Boolean)
+    .join('\n\n');
+};
+const htmlOf = (message: v.InferOutput<typeof MessageSchema>) =>
+  partsOf(message, message.html_body, 'Html');
+
+function textOf(message: v.InferOutput<typeof MessageSchema>): string {
+  let text = partsOf(message, message.text_body, 'Text');
   if (!text.trim()) {
-    const page = load(parts(message.html_body, 'Html'));
+    const page = load(htmlOf(message));
     page('script,style,noscript,svg,head').remove();
     page('p,div,li,br,tr,h1,h2,h3').append('\n');
     text = page.root().text();
@@ -85,7 +93,7 @@ const person = (from: {
 
 /** The user's mailbox, through the Himalaya command-line email client. */
 export function himalaya(
-  { account, configPath }: Pick<GmailAccount, 'account' | 'configPath'>,
+  { account, configPath }: Pick<GoogleAccount, 'account' | 'configPath'>,
   binary = program('himalaya'),
 ): MailClient {
   // Its output can hold private mail, so errors never repeat it.
@@ -225,6 +233,8 @@ export function himalaya(
         subject: subject.success ? subject.output.Text.slice(0, 500) : '',
         date: dateOf(value('date')),
         text: textOf(message),
+        // Longer than any real email, and an end to what the app has to draw.
+        html: htmlOf(message).slice(0, 2_000_000) || null,
         replyTo: people('reply_to')[0] ?? from,
       };
     },

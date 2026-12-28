@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { systemClock } from './clock.ts';
 import { createDaemon, type DaemonOptions } from './daemon.ts';
-import { signInToGmail } from './google.ts';
+import { signInToGoogle } from './google.ts';
+import { calendula } from './calendula.ts';
 import { himalaya } from './himalaya.ts';
 import { ollama } from './models.ts';
 import { sockets } from './paths.ts';
@@ -20,8 +21,13 @@ export const realParts = (
     : macSystem,
   models: ollama(),
   gmail: {
-    signIn: ({ address }) => signInToGmail(address, join(data, 'google')),
+    signIn: address => signInToGoogle('gmail', address, join(data, 'google')),
     client: account => himalaya(account),
+  },
+  calendar: {
+    signIn: address =>
+      signInToGoogle('calendar', address, join(data, 'google')),
+    client: account => calendula(account),
   },
 });
 

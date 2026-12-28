@@ -49,6 +49,8 @@ export interface HeldItem {
   /** Shown when opened. For a message, this is the exact text that will be sent. */
   body: string;
   subject?: string;
+  /** The email it is about, to show as its sender made it. */
+  email?: string;
   editable: boolean;
   status: 'pending' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -93,6 +95,12 @@ export interface PermissionPage {
   rules: { text: string }[];
 }
 
+export interface Email {
+  subject: string;
+  text: string;
+  html: string | null;
+}
+
 export interface ReviewList {
   id: string;
   summary: string;
@@ -123,6 +131,8 @@ export interface Problem {
   detail: string;
 }
 
+export type Account = 'gmail' | 'calendar';
+
 export interface AppState {
   setup: {
     stage: SetupStage;
@@ -130,7 +140,9 @@ export interface AppState {
   };
   model: { id: string; label: string } | null;
   gmail: { address: string } | null;
-  gmailConnecting: boolean;
+  calendar: { address: string } | null;
+  /** Which sign-in is open in the user's browser. */
+  connecting: Account | null;
   agents: AgentSummary[];
   runs: RunProgress[];
   held: HeldAction[];
@@ -208,7 +220,7 @@ export interface Api {
   models(): LocalModel[];
   chooseModel(input: { id: string }): void;
   chooseJob(input: { job: 'inbox' }): void;
-  connectGmail(input: { address: string }): void;
+  connect(input: { account: Account; address: string }): void;
   createFirstAgent(): void;
   finishSetup(input: { outcome: 'nightly' | 'wait' }): void;
   resetSetup(): void;
@@ -229,6 +241,8 @@ export interface Api {
     whenBusy?: 'wait' | 'run' | undefined;
     until?: string | null | undefined;
   }): void;
+  /** One email in the user's inbox. */
+  email(input: { id: string }): Email;
   permissions(input: { agentId: string }): PermissionPage;
   setAccess(input: {
     agentId: string;

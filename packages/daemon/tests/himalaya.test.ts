@@ -26,9 +26,10 @@ test('it lists, reads, drafts, archives and replies', async () => {
     text: 'Does Thursday at 2:00 work?',
     date: '2026-12-28T16:00:00.000Z',
   });
-  expect((await mail.read(older?.id ?? '')).text).toBe(
-    '4 files were updated & saved.',
-  );
+  expect(message.html).toBeNull();
+  const digest = await mail.read(older?.id ?? '');
+  expect(digest.text).toBe('4 files were updated & saved.');
+  expect(digest.html).toContain('<p>4 files were updated');
 
   await mail.draftReply({
     id: message.id,

@@ -8,6 +8,7 @@ import {
   type DaemonOptions,
 } from '@nightwatch/daemon';
 import type { AppState, HeldAction } from '@nightwatch/shared';
+import { FakeCalendar } from './calendar.ts';
 import { FakeClock } from './clock.ts';
 import { FakeMailbox, type FakeMessage } from './mail.ts';
 import { ScriptedModel } from './model.ts';
@@ -47,6 +48,7 @@ export async function startHarness({
   const model = new ScriptedModel();
   const system = new FakeSystem();
   const mail = new FakeMailbox(inbox, ['priya@fernhill.example']);
+  const calendar = new FakeCalendar();
   const options: DaemonOptions = {
     home: join(root, 'home'),
     data: join(root, 'data'),
@@ -54,9 +56,14 @@ export async function startHarness({
     system,
     models: model,
     gmail: {
-      signIn: ({ address }) =>
+      signIn: address =>
         Promise.resolve({ address, account: 'gmail', configPath: 'none' }),
       client: () => mail,
+    },
+    calendar: {
+      signIn: address =>
+        Promise.resolve({ address, account: 'calendar', configPath: 'none' }),
+      client: () => calendar,
     },
   };
   let stop = () => daemon.close();
@@ -76,6 +83,7 @@ export async function startHarness({
     model,
     system,
     mail,
+    calendar,
     get daemon() {
       return daemon;
     },
@@ -98,9 +106,19 @@ export async function startHarness({
     async setUpInbox() {
       await daemon.api.chooseModel({ id: 'test-model' });
       await daemon.api.chooseJob({ job: 'inbox' });
-      await daemon.api.connectGmail({ address: 'maya@fernhill.example' });
+      await daemon.api.connect({
+        account: 'gmail',
+        address: 'maya@fernhill.example',
+      });
       await harness.until(state => state.gmail !== null);
       await daemon.api.createFirstAgent();
+    },
+    async connectCalendar() {
+      await daemon.api.connect({
+        account: 'calendar',
+        address: 'maya@fernhill.example',
+      });
+      await harness.until(state => state.calendar !== null);
     },
     async [Symbol.asyncDispose]() {
       await stop();
