@@ -5,13 +5,25 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 
 export interface App {
   page: Page;
   close(): Promise<void>;
 }
 
-const main = new URL('../packages/app/dist/main.cjs', import.meta.url).pathname;
+const packaged = process.env.NIGHTWATCH_APP;
+/** What is being tested: a packaged app, or the last build. */
+export const shipped = packaged
+  ? {
+      program: join(packaged, 'Contents/MacOS/Nightwatch'),
+      files: join(packaged, 'Contents/Resources/app'),
+    }
+  : {
+      program: createRequire(import.meta.url)('electron') as string,
+      files: new URL('../packages/app/dist', import.meta.url).pathname,
+    };
 
 export async function openApp(folders: {
   home: string;
@@ -28,8 +40,9 @@ export async function openApp(folders: {
     args: [
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
-      main,
+      ...(packaged ? [] : [join(shipped.files, 'main.cjs')]),
     ],
+    executablePath: shipped.program,
     env: {
       ...env,
       NIGHTWATCH_HOME: folders.home,

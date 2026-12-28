@@ -148,7 +148,13 @@ export async function startHarness({
     },
     async [Symbol.asyncDispose]() {
       await stop();
-      await rm(root, { recursive: true, force: true });
+      // A helper that is just closing may still be writing.
+      await rm(root, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+        retryDelay: 100,
+      });
     },
   };
   return harness;

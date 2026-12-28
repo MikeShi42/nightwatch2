@@ -150,6 +150,26 @@ const Line = ({
   </svg>
 );
 
+export const WorkingIcon = () => (
+  <svg
+    role="img"
+    aria-label="Working"
+    width="11"
+    height="11"
+    viewBox="0 0 11 11"
+  >
+    <circle
+      cx="5.5"
+      cy="5.5"
+      r="4.6"
+      fill="none"
+      stroke="#8E8E95"
+      strokeWidth="1.2"
+    />
+    <path d="M5.5 .9a4.6 4.6 0 0 1 0 9.200z" fill="#8E8E95" />
+  </svg>
+);
+
 export const LinkIcon = () => (
   <Line>
     <path d="M6 10L10 6M7.5 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M8.5 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1" />

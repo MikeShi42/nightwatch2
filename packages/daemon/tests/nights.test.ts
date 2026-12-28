@@ -99,6 +99,58 @@ test('after a night asleep it says when and why, and can run then', async () => 
   expect(h.api.state().list?.topics).toEqual(['archive-email']);
 });
 
+test('only the work for a meeting today can be made up', async () => {
+  await using h = await evening();
+  await h.connectCalendar();
+  h.calendar.block('Northwind', '2026-12-29T09:30', '2026-12-29T10:00');
+  const { agentId } = await h.api.createAgent({ job: 'brief me' });
+  await h.api.switchConnection({ agentId, connection: 'calendar', on: true });
+  await h.api.addTime({
+    agentId,
+    time: {
+      kind: 'nightly',
+      from: '22:00',
+      before: '06:00',
+      task: 'Prepare for today’s meetings',
+    },
+  });
+  h.clock.sleepUntil('2026-12-29T07:42:00-08:00');
+  await pass(h, '2026-12-29T07:44:00-08:00');
+  expect(h.api.state().missed?.tasks).toMatchObject([
+    { agentId, detail: 'Northwind is at 9:30 am', soon: true },
+    { agentId: 'inbox', soon: false },
+  ]);
+  await h.api.answerMissedNight({ answer: 'run', only: agentId });
+  await h.daemon.idle();
+  const ran = h.model.turns.map(({ system }) => system);
+  expect(ran.some(text => text.includes('You are Brief me'))).toBe(true);
+  expect(ran.some(text => text.includes('You are Inbox,'))).toBe(false);
+});
+
+test('an agent has something to read until its chat is opened', async () => {
+  await using h = await evening();
+  const unread = () =>
+    h.api.state().agents.find(({ id }) => id === 'inbox')?.unread;
+  expect(unread()).toBe(false);
+  await h.api.send({ agentId: 'inbox', text: 'Anything from Priya?' });
+  expect(unread()).toBe(false);
+  await h.daemon.idle();
+  expect(unread()).toBe(true);
+  await h.api.read({ agentId: 'inbox' });
+  expect(unread()).toBe(false);
+
+  // What is on Main's list is there to read already, until that is folded.
+  h.system.idle = 3600;
+  h.model.script('Inbox', ...nightWork);
+  await pass(h, '2026-12-29T07:00:00-08:00');
+  expect(await h.pending()).toHaveLength(1);
+  expect(unread()).toBe(false);
+  h.clock.advance(MINUTE);
+  await h.api.send({ agentId: 'main', text: 'What’s on Thursday?' });
+  await h.daemon.idle();
+  expect(unread()).toBe(true);
+});
+
 test('a night that started before setup was never missed', async () => {
   await using h = await startHarness({ start: '2026-12-29T01:00:00-08:00' });
   await h.setUpInbox();

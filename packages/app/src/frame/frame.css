@@ -101,6 +101,9 @@ small,
   align-items: center;
   gap: 14px;
 }
+.bar > :last-child {
+  text-align: right;
+}
 .bar small {
   white-space: nowrap;
 }

@@ -1,5 +1,6 @@
 import react from '@vitejs/plugin-react';
 import { build } from 'esbuild';
+import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, URL } from 'node:url';
@@ -15,6 +16,8 @@ const node = {
   target: 'node24',
   logLevel: 'warning',
   external: ['electron'],
+  // How the app knows that the background program is from the same build.
+  define: { 'process.env.NIGHTWATCH_BUILD': JSON.stringify(randomUUID()) },
 };
 await Promise.all([
   build({

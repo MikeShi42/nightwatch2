@@ -3,7 +3,7 @@ import { folders, sockets } from '@nightwatch/daemon/paths';
 import type { ApiMethod, DaemonEvent } from '@nightwatch/shared';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
+import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { claimPageFrames, keepFramesInPlace } from './page-frame.ts';
 
@@ -27,7 +27,33 @@ function startDaemon() {
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** After an update, the old background program makes way for the new one. */
+async function replaceOldDaemon() {
+  const running = await connectToDaemon(sockets(data).app).catch(() => null);
+  if (!running) return;
+  try {
+    const { pid, build } = JSON.parse(
+      readFileSync(join(data, 'daemon.json'), 'utf8'),
+    ) as { pid: number; build?: string };
+    if (build === process.env.NIGHTWATCH_BUILD) return;
+    // It finishes what it is writing first. Work it had begun starts again.
+    process.kill(pid, 'SIGTERM');
+    for (let tries = 0; tries < 100; tries += 1) {
+      await pause(100);
+      const still = await connectToDaemon(sockets(data).app).catch(() => null);
+      if (!still) return;
+      still.close();
+    }
+  } catch {
+    // It was started some other way, and is left alone.
+  } finally {
+    running.close();
+  }
+}
+let checked: Promise<void> | undefined;
+
 async function reachDaemon(): Promise<DaemonClient> {
+  await (checked ??= replaceOldDaemon());
   const attempt = () =>
     connectToDaemon(sockets(data).app, {
       event(event: DaemonEvent) {

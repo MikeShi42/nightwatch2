@@ -17,11 +17,17 @@
     "build": "node scripts/build.mjs",
     "fetch-llama": "node scripts/fetch-llama.mjs",
     "start": "pnpm build && electron packages/app/dist/main.cjs",
+    "package": "pnpm build && node scripts/package.mjs",
     "e2e": "pnpm build && playwright test",
     "eval:job": "ELECTRON_RUN_AS_NODE=1 electron evals/job.ts"
   },
   "devDependencies": {
+    "@electron/packager": "20.3.1",
     "@eslint/js": "^10.0.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@nightwatch/daemon": "workspace:*",
+    "@nightwatch/shared": "workspace:*",
+    "@nightwatch/testkit": "workspace:*",
     "@playwright/test": "^1.66.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
@@ -37,9 +43,6 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.77.0",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2",
-    "@nightwatch/shared": "workspace:*",
-    "@nightwatch/daemon": "workspace:*",
-    "@nightwatch/testkit": "workspace:*"
+    "vitest": "^5.1.2"
   }
 }

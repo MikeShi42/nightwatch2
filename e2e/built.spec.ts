@@ -212,7 +212,7 @@ test('code on a page can’t reach the network or the app', async ({
   await night.api.send({ agentId: 'inbox', text: 'Show me.' });
   await night.daemon.idle();
   const page = await open();
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('button', { name: /^Inbox/ }).click();
   const frame = page.frameLocator('iframe');
   await expect(frame.getByText('finished')).toBeVisible();
   for (const name of [
@@ -247,7 +247,7 @@ for (const [how, leave] of Object.entries({
     await night.api.send({ agentId: 'inbox', text: 'Show me.' });
     await night.daemon.idle();
     const page = await open();
-    await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+    await page.getByRole('button', { name: /^Inbox/ }).click();
     const button = page.frameLocator('iframe').getByText('Leave');
     await button.click();
     await expect(button).toBeHidden();
@@ -271,7 +271,7 @@ test('a part that breaks says so, and the agent hears why', async ({
   await night.api.send({ agentId: 'inbox', text: 'Show me.' });
   await night.daemon.idle();
   const page = await open();
-  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('button', { name: /^Inbox/ }).click();
   await expect(
     page.frameLocator('iframe').getByText('couldn’t be drawn'),
   ).toBeVisible();

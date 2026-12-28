@@ -38,16 +38,11 @@ export function inSections(held: HeldAction[], state: AppState): Section[] {
 export function ReviewItems({
   sections,
   state,
-  closed = false,
 }: {
   sections: Section[];
   state: AppState;
-  /** Starts with every row shut. */
-  closed?: boolean;
 }) {
-  const [picked, setPicked] = useState<string | null | undefined>(
-    closed ? null : undefined,
-  );
+  const [picked, setPicked] = useState<string | null | undefined>();
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const openAgent = useContext(OpenAgent);

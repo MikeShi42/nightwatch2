@@ -3,6 +3,7 @@ import {
   Button,
   LinkIcon,
   Moon,
+  WorkingIcon,
   Plus,
   SidebarIcon,
   SlidersIcon,
@@ -125,11 +126,18 @@ function Main({ state }: { state: AppState }) {
                 />
               )}
               {others.length === 0 && <p>Your agents will show up here.</p>}
-              {others.map(({ id, name, icon, running }) => (
+              {others.map(({ id, name, icon, running, unread }) => (
                 <button type="button" key={id} {...link({ agent: id })}>
                   <AgentIcon icon={icon} />
                   <span>{name}</span>
-                  {running && <span className="running" aria-label="Working" />}
+                  {running && <WorkingIcon />}
+                  {unread && (
+                    <span
+                      role="img"
+                      className="unread"
+                      aria-label="Something to read"
+                    />
+                  )}
                 </button>
               ))}
             </div>

@@ -18,6 +18,8 @@ export interface AgentSummary {
   name: string;
   icon: string;
   running: boolean;
+  /** It has something new that isn't on Main's list. */
+  unread: boolean;
   temporary: boolean;
   paused: boolean;
 }
@@ -167,7 +169,13 @@ export interface MissedNight {
   night: string;
   /** Why nothing ran, in the user's words. */
   reason: string;
-  tasks: { agentId: string; title: string; detail: string }[];
+  tasks: {
+    agentId: string;
+    title: string;
+    detail: string;
+    /** It is for something that happens today. */
+    soon: boolean;
+  }[];
   answer: 'open' | 'run' | 'wait';
 }
 
@@ -429,7 +437,13 @@ export interface Api {
   }): void;
   /** The user is at the app. Without this, the list goes quiet. */
   seen(): void;
-  answerMissedNight(input: { answer: 'run' | 'wait' }): void;
+  /** The user has an agent's chat open. */
+  read(input: { agentId: string }): void;
+  /** `only` runs one agent's work, and leaves the rest for tonight. */
+  answerMissedNight(input: {
+    answer: 'run' | 'wait';
+    only?: string | undefined;
+  }): void;
   updateSettings(input: Partial<AppState['settings']>): void;
   undo(input: { changeId: number }): void;
   /** `look` shows it with an earlier version of the agent's own part. */

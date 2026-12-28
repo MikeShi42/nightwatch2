@@ -143,7 +143,7 @@ export function ConnectCard(props: {
   return (
     <Card icon="star" title={title} note={note}>
       <Well>
-        {connections.map(({ id, name, note: about, address }) => (
+        {connections.map(({ id, name, note: about, address }, index) => (
           <div key={id} role="group" aria-label={name}>
             <div className="nw-connection">
               <span className="nw-grow">
@@ -155,7 +155,7 @@ export function ConnectCard(props: {
               ) : (
                 asking !== id && (
                   <Button
-                    kind="main"
+                    kind={index ? 'plain' : 'main'}
                     disabled={connecting !== null}
                     onClick={() => {
                       setTyped(known);

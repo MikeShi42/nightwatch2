@@ -110,7 +110,11 @@ export const AppMethods = {
     button: v.optional(words),
   }),
   seen: none,
-  answerMissedNight: v.object({ answer: v.picklist(['run', 'wait']) }),
+  read: v.object({ agentId: v.string() }),
+  answerMissedNight: v.object({
+    answer: v.picklist(['run', 'wait']),
+    only: v.optional(v.string()),
+  }),
   updateSettings: v.partial(
     v.object({
       idleMinutes: v.pipe(v.number(), v.minValue(0), v.maxValue(240)),

@@ -103,7 +103,7 @@ export function timeInWords(entry: Time, now: number): string {
 export const dayOf = dayId;
 export const startOfYesterday = (now: number) => at(new Date(now), '00:00', -1);
 
-const clockTime = (time: number) =>
+export const clockTime = (time: number) =>
   new Date(time)
     .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     .replaceAll(' ', ' ')

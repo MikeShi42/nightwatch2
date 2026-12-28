@@ -19,12 +19,19 @@ import {
   type ChatEntry,
   type HeldAction,
 } from '@nightwatch/shared';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
+import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { Receipt } from './receipt.tsx';
 import { modelInWords } from './models.tsx';
@@ -78,6 +85,12 @@ export function Chat({
     held => held.agentId === agentId && held.status === 'pending',
   );
   const busy = conversation?.busy ?? false;
+  const unread =
+    tab === 'chat' &&
+    state.agents.some(each => each.id === agentId && each.unread);
+  useEffect(() => {
+    if (unread) void call('read', { agentId }).catch(() => undefined);
+  }, [unread, agentId]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -205,7 +218,11 @@ export function Chat({
                 ? `Tell ${name} what it can do`
                 : tab === 'memory'
                   ? `Tell ${name} what to fix, add or forget`
-                  : `Message ${name}`
+                  : entries.findLast(
+                        ({ kind }) => kind === 'page' || kind === 'user',
+                      )?.kind === 'page'
+                    ? `Tell ${name} what to change about this report`
+                    : `Message ${name}`
         }
         onSent={() => {
           onTab('chat');
@@ -459,6 +476,7 @@ function TodaysList({
   folded: boolean;
 }) {
   const [open, setOpen] = useState(true);
+  const openAgent = useContext(OpenAgent);
   const left = items.filter(({ status }) => status === 'pending').length;
   if (folded)
     return (
@@ -477,14 +495,30 @@ function TodaysList({
           <Chevron open={open} />
         </button>
         {open && left > 0 && (
-          <ReviewItems
-            sections={inSections(
+          <div role="group" aria-label="Still open">
+            {inSections(
               items.filter(({ status }) => status === 'pending'),
               state,
-            )}
-            state={state}
-            closed
-          />
+            )
+              .flatMap(section => section.items)
+              .map(({ id, agentId, title }) => {
+                const agent = state.agents.find(each => each.id === agentId);
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    className="moved"
+                    onClick={() => {
+                      openAgent(agentId);
+                    }}
+                  >
+                    <AgentIcon icon={agent?.icon ?? ''} size={18} />
+                    <span className="nw-grow">{title}</span>
+                    <span className="nw-muted">Now in {agent?.name}</span>
+                  </button>
+                );
+              })}
+          </div>
         )}
       </div>
     );
@@ -546,8 +580,9 @@ function Missed({ state }: { state: AppState }) {
   const { missed } = state;
   if (!missed) return null;
   const run = state.runs[0];
-  const answer = (choice: 'run' | 'wait') => {
-    act(() => call('answerMissedNight', { answer: choice }));
+  const urgent = missed.tasks.find(({ soon }) => soon);
+  const answer = (choice: 'run' | 'wait', only?: string) => {
+    act(() => call('answerMissedNight', { answer: choice, only }));
   };
   return (
     <>
@@ -604,6 +639,17 @@ function Missed({ state }: { state: AppState }) {
             >
               Run now
             </Button>
+            {urgent && missed.tasks.length > 1 && (
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  answer('run', urgent.agentId);
+                }}
+              >
+                Just{' '}
+                {state.agents.find(({ id }) => id === urgent.agentId)?.name}
+              </Button>
+            )}
             <Button
               kind="quiet"
               disabled={busy}

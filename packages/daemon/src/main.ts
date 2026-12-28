@@ -10,7 +10,11 @@ if (!running) {
   process.exit(0);
 }
 // So the app, or a person, can stop exactly this process.
-writeFileSync(join(data, 'daemon.pid'), String(process.pid), { mode: 0o600 });
+writeFileSync(
+  join(data, 'daemon.json'),
+  JSON.stringify({ pid: process.pid, build: process.env.NIGHTWATCH_BUILD }),
+  { mode: 0o600 },
+);
 console.log(`Nightwatch is running. Files: ${home}`);
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.once(signal, () => {

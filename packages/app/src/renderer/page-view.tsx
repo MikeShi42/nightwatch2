@@ -1,4 +1,4 @@
-import { AgentIcon, Button, Buttons } from '@nightwatch/components';
+import { Button, Buttons } from '@nightwatch/components';
 import type { PageView } from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { call, useView } from './store.ts';
@@ -148,7 +148,6 @@ export function PageCard({ pageId }: { pageId: string }) {
         )}
       </section>
       <div className="page-foot">
-        <AgentIcon icon={agent?.icon ?? 'star'} size={16} />
         <span className="nw-grow">
           Page made by {name}
           {page.from && `, from ${page.from}`}.

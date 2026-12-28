@@ -39,6 +39,7 @@ import type { MailClient } from './mail.ts';
 import { ModelDesk } from './models/desk.ts';
 import type { ModelSource } from './models/index.ts';
 import {
+  clockTime,
   dayOf,
   latestNight,
   latestTime,
@@ -953,6 +954,33 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     });
   }
 
+  /** Sends what the user said or decided, and notes when the answer is in. */
+  async function tell(agentId: string, text: string) {
+    if (agentId === 'main') store.set('mainTalked', clock.now());
+    await agents.deliver(agentId, text);
+    if (closed) return;
+    store.set(`answered:${agentId}`, true);
+    changed();
+  }
+
+  const openItems = (agentId: string) =>
+    store
+      .heldWithStatus('pending')
+      .flatMap(held => (held.agentId === agentId ? [held.id] : []));
+
+  /** What Main's list already shows isn't news a second time. */
+  function unread(agentId: string): boolean {
+    if (agentId === 'main' || stage() !== 'done') return false;
+    const list = store.get<{ createdAt: number } | null>('list', null);
+    const folded =
+      store.get<number>('mainTalked', 0) > (list?.createdAt ?? Infinity);
+    const read = store.get<string[]>(`read:${agentId}`, []);
+    return (
+      store.get<boolean>(`answered:${agentId}`, false) ||
+      (folded && openItems(agentId).some(id => !read.includes(id)))
+    );
+  }
+
   const awayFor = () => clock.now() - store.get('seen', clock.now());
 
   /** Counts days the Mac was on, from the minutes this has been running. */
@@ -1196,15 +1224,33 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         .runs()
         .find(r => r.agentId === agentId && r.endedAt && !r.error)?.startedAt;
       let detail = '';
-      if (files.permissions(agentId).gmail?.on)
+      let soon = false;
+      const allowed = files.permissions(agentId);
+      if (allowed.calendar?.on && /meeting|calendar|brief/i.test(entry.task))
+        try {
+          const today = dayOf(clock.now());
+          const next = (await calendar().list({ from: today, to: today }))
+            .filter(
+              ({ allDay, start }) => !allDay && Date.parse(start) > clock.now(),
+            )
+            .sort((a, b) => a.start.localeCompare(b.start))[0];
+          if (next) {
+            soon = true;
+            detail = `${next.title} is at ${clockTime(Date.parse(next.start))}`;
+          }
+        } catch {
+          // The same goes for the calendar.
+        }
+      if (!soon && allowed.gmail?.on)
         try {
           const found = await mail().list(since === undefined ? {} : { since });
           detail = `${found.length} waiting`;
         } catch {
           // Offline, perhaps. The count is only a help.
         }
-      tasks.push({ agentId, title: entry.task, detail });
+      tasks.push({ agentId, title: entry.task, detail, soon });
     }
+    tasks.sort((a, b) => Number(b.soon) - Number(a.soon));
     // Closing may have happened while the mailbox was asked.
     if (isClosed()) return;
     store.set('missedNoted', night.id);
@@ -1280,6 +1326,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         name: files.agent(id).name,
         icon: files.agent(id).icon,
         running: active.has(id) || agents.busy(id),
+        unread: unread(id),
         temporary: files.agent(id).until !== null,
         paused: files.schedule(id).paused,
       })),
@@ -1557,7 +1604,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (!text.trim()) throw new Error('The message is empty.');
       await desk.need();
       known.learn(text);
-      inBackground(agents.deliver(agentId, text.trim()));
+      inBackground(tell(agentId, text.trim()));
     }),
     stop: later(async ({ agentId }) => {
       needAgent(agentId);
@@ -1756,10 +1803,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         await desk.need();
       const said = filed.answer(heldId, answer, button);
       // The user's own yes, so it counts as asking for it.
-      if (held && said) inBackground(agents.deliver(held.agentId, said));
+      if (held && said) inBackground(tell(held.agentId, said));
     }),
     seen: later(seen),
-    answerMissedNight: later(async ({ answer }) => {
+    read: later(({ agentId }) => {
+      needAgent(agentId);
+      store.set(`answered:${agentId}`, false);
+      store.set(`read:${agentId}`, openItems(agentId));
+    }),
+    answerMissedNight: later(async ({ answer, only }) => {
       if (answer === 'run') await desk.need();
       const missed = store.get<MissedNight | null>('missed', null);
       if (!missed) throw new Error('There’s nothing left to run.');
@@ -1768,7 +1820,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (answer === 'wait') return;
       const night = { id: missed.night, start: 0, end: 0 };
       nightInHand = runNight(
-        missed.tasks.map(({ agentId }) => ({ agentId, night })),
+        missed.tasks
+          .filter(({ agentId }) => only === undefined || agentId === only)
+          .map(({ agentId }) => ({ agentId, night })),
       ).finally(() => (nightInHand = undefined));
       inBackground(nightInHand);
     }),
@@ -1820,9 +1874,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         throw new Error('That isn’t one of the buttons.');
       await desk.need();
       // The user's own press, so it counts as asking for it.
-      inBackground(
-        agents.deliver(page.agentId, `${button} (from “${page.name}”)`),
-      );
+      inBackground(tell(page.agentId, `${button} (from “${page.name}”)`));
     }),
     pageFailed: later(({ pageId, component, error }) => {
       // An old page may be drawn with an old version, so that is what failed.

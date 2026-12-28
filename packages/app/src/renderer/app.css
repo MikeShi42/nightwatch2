@@ -302,9 +302,10 @@ strong {
 .agents > button > :nth-child(2) {
   flex: 1;
 }
-.running {
-  width: 7px;
-  height: 7px;
+.unread {
+  flex: none;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--primary);
 }
@@ -464,6 +465,34 @@ strong {
 .folded {
   border-radius: 10px;
   background: var(--card);
+}
+/* The ring goes around the whole box, not the field inside it. */
+.composer:has(textarea:focus-visible) {
+  border-color: var(--primary);
+}
+.composer textarea:focus-visible {
+  outline: none;
+}
+.folded .moved {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  padding: 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+.folded .moved .nw-muted {
+  font-weight: 400;
+}
+.folded [role='group'] {
+  border-top: 1px solid var(--line);
+  padding: 4px 0;
 }
 .folded > button {
   width: 100%;

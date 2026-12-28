@@ -203,6 +203,30 @@ test('chat streams, renders Markdown, and shows the work behind it', async ({
   await expect(page.getByText('Design review')).toBeVisible();
 });
 
+test('once Main is asked something else, open items move to their agent', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  night.model.script('Inbox', ...work);
+  night.model.script('Main', publish, 'Done.');
+  night.system.idle = 3600;
+  night.clock.advanceTo('2026-12-28T22:01:00-08:00');
+  await night.daemon.idle();
+  night.clock.advanceTo('2026-12-28T22:02:00-08:00');
+  const page = await open();
+  await page.getByLabel('Message').fill('What’s on Thursday?');
+  await page.getByLabel('Message').press('Enter');
+  const dot = page.getByRole('img', { name: 'Something to read' });
+  await expect(dot).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Reply to Priya about Thursday Now in Inbox' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
+  await expect(dot).toBeHidden();
+});
+
 test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup({ outcome: 'wait' });
