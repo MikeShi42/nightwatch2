@@ -1,0 +1,452 @@
+import { Button, Buttons } from '@nightwatch/components';
+import type { AgentDetail, NewTime } from '@nightwatch/shared';
+import { useCallback, useEffect, useState } from 'react';
+import Markdown from 'react-markdown';
+import { call, useView } from './store.ts';
+import { useAction } from './use-action.ts';
+
+/** An agent's files, read again whenever anything changes. */
+function useAgent(agentId: string) {
+  const { state } = useView();
+  const [agent, setAgent] = useState<AgentDetail | null>(null);
+  const load = useCallback(() => {
+    void call('agent', { agentId }).then(setAgent, () => undefined);
+  }, [agentId]);
+  useEffect(load, [load, state]);
+  return agent;
+}
+
+function TextPage(props: {
+  title: string;
+  text: string;
+  empty: string;
+  rows: number;
+  onSave: (text: string) => Promise<unknown>;
+}) {
+  const { title, text, empty, rows, onSave } = props;
+  const [draft, setDraft] = useState<string | null>(null);
+  const { busy, problem, act } = useAction();
+  return (
+    <>
+      <div className="page-title">
+        <h1>{title}</h1>
+        {draft === null && (
+          <Button
+            onClick={() => {
+              setDraft(text);
+            }}
+          >
+            Edit
+          </Button>
+        )}
+      </div>
+      {draft === null ? (
+        <div className="markdown">
+          {text ? <Markdown>{text}</Markdown> : <p>{empty}</p>}
+        </div>
+      ) : (
+        <form
+          className="page-edit"
+          onSubmit={event => {
+            event.preventDefault();
+            act(async () => {
+              await onSave(draft);
+              setDraft(null);
+            });
+          }}
+        >
+          <textarea
+            className="nw-editor"
+            aria-label={title}
+            rows={rows}
+            autoFocus
+            value={draft}
+            onChange={event => {
+              setDraft(event.target.value);
+            }}
+          />
+          <Buttons>
+            <Button kind="main" type="submit" disabled={busy}>
+              Save
+            </Button>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                setDraft(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </Buttons>
+        </form>
+      )}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function Memory({ agentId }: { agentId: string }) {
+  const agent = useAgent(agentId);
+  return (
+    agent && (
+      <TextPage
+        title="Memory"
+        text={agent.memory}
+        empty="Nothing yet. It saves what it learns about you here."
+        rows={14}
+        onSave={text => call('setMemory', { agentId, text })}
+      />
+    )
+  );
+}
+
+export function Instructions({
+  agentId,
+  onRemoved,
+}: {
+  agentId: string;
+  onRemoved: () => void;
+}) {
+  const agent = useAgent(agentId);
+  const [removing, setRemoving] = useState(false);
+  const { busy, problem, act } = useAction();
+  if (!agent) return null;
+  const isMain = agentId === 'main';
+  return (
+    <>
+      <TextPage
+        title="Instructions"
+        text={agent.instructions}
+        empty="No instructions yet."
+        rows={8}
+        onSave={text => call('setInstructions', { agentId, text })}
+      />
+      <section className="rows">
+        <h2>When it runs</h2>
+        <div className="setting">
+          <span className="nw-grow">When you message it</span>
+          <small>Right away</small>
+        </div>
+        {isMain && (
+          <div className="setting">
+            <span className="nw-grow">When your agents finish</span>
+            <small>Updates your list</small>
+          </div>
+        )}
+        {agent.times.map(({ id, when, task }) => (
+          <div className="setting" key={id}>
+            <span className="nw-grow">
+              {when}
+              <small>{task}</small>
+            </span>
+            <Button
+              kind="quiet"
+              aria-label={`Remove ${when}`}
+              disabled={busy}
+              onClick={() => {
+                act(() => call('removeTime', { agentId, timeId: id }));
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+        {!isMain && <AddTime agentId={agentId} />}
+      </section>
+      {!isMain && (
+        <section className="rows">
+          <h2>How it runs</h2>
+          <label className="setting">
+            <span className="nw-grow">If your Mac is busy</span>
+            <select
+              value={agent.whenBusy}
+              onChange={event => {
+                const whenBusy = event.target.value === 'run' ? 'run' : 'wait';
+                act(() => call('updateAgent', { agentId, whenBusy }));
+              }}
+            >
+              <option value="wait">Waits until it’s idle</option>
+              <option value="run">Runs anyway</option>
+            </select>
+          </label>
+          <div className="setting">
+            <span className="nw-grow">Lasts</span>
+            <select
+              aria-label="Lasts"
+              value={agent.until ? 'day' : 'stop'}
+              onChange={event => {
+                const until =
+                  event.target.value === 'day' ? dayFromNow(7) : null;
+                act(() => call('updateAgent', { agentId, until }));
+              }}
+            >
+              <option value="stop">Until you stop it</option>
+              <option value="day">Until a day</option>
+            </select>
+            {agent.until && (
+              <input
+                type="date"
+                aria-label="Last day"
+                value={agent.until}
+                onChange={event => {
+                  const until = event.target.value;
+                  if (until) act(() => call('updateAgent', { agentId, until }));
+                }}
+              />
+            )}
+          </div>
+          <div className="setting">
+            <span className="nw-grow">
+              {removing ? `Remove ${agent.name}?` : 'Remove this agent'}
+              <small>Its files stay in the removed folder.</small>
+            </span>
+            {removing ? (
+              <>
+                <Button
+                  kind="main"
+                  disabled={busy}
+                  onClick={() => {
+                    act(async () => {
+                      await call('removeAgent', { agentId });
+                      onRemoved();
+                    });
+                  }}
+                >
+                  Remove it
+                </Button>
+                <Button
+                  kind="quiet"
+                  onClick={() => {
+                    setRemoving(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </>
+            ) : (
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  setRemoving(true);
+                }}
+              >
+                Remove
+              </Button>
+            )}
+          </div>
+        </section>
+      )}
+      {isMain && (
+        <p className="nw-note">
+          Main works like any other agent, except that you can’t remove it.
+        </p>
+      )}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+const two = (n: number) => String(n).padStart(2, '0');
+function dayFromNow(days: number): string {
+  // The page's own clock. It only fills in a date the user can change.
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
+}
+
+const repeats = {
+  nightly: 'Every night',
+  daily: 'Every day',
+  weekdays: 'Every weekday',
+  once: 'Once',
+};
+type Repeat = keyof typeof repeats;
+
+function AddTime({ agentId }: { agentId: string }) {
+  const [open, setOpen] = useState(false);
+  const [repeat, setRepeat] = useState<Repeat>('nightly');
+  const [time, setTime] = useState('16:00');
+  const [date, setDate] = useState(() => dayFromNow(1));
+  const [exact, setExact] = useState(false);
+  const [task, setTask] = useState('');
+  const { busy, problem, act } = useAction();
+  if (!open)
+    return (
+      <div className="setting">
+        <button
+          type="button"
+          className="add"
+          onClick={() => {
+            setOpen(true);
+          }}
+        >
+          Add a time
+        </button>
+      </div>
+    );
+  const chosen = (): NewTime => {
+    const work = { task: task.trim() || 'Do the work in your instructions' };
+    if (repeat === 'nightly')
+      return { ...work, kind: 'nightly', before: '06:00' };
+    if (repeat === 'once') return { ...work, kind: 'once', date, time, exact };
+    return {
+      ...work,
+      kind: 'daily',
+      time,
+      exact,
+      ...(repeat === 'weekdays' ? { days: [1, 2, 3, 4, 5] } : {}),
+    };
+  };
+  return (
+    <form
+      className="add-time"
+      aria-label="Add a time"
+      onSubmit={event => {
+        event.preventDefault();
+        act(async () => {
+          await call('addTime', { agentId, time: chosen() });
+          setOpen(false);
+          setTask('');
+        });
+      }}
+    >
+      <div>
+        <select
+          aria-label="How often"
+          value={repeat}
+          autoFocus
+          onChange={event => {
+            setRepeat(event.target.value as Repeat);
+          }}
+        >
+          {Object.entries(repeats).map(([value, name]) => (
+            <option key={value} value={value}>
+              {name}
+            </option>
+          ))}
+        </select>
+        {repeat === 'nightly' ? (
+          <small>Any time before 6 am</small>
+        ) : (
+          <>
+            {repeat === 'once' && (
+              <input
+                type="date"
+                aria-label="Day"
+                required
+                value={date}
+                onChange={event => {
+                  setDate(event.target.value);
+                }}
+              />
+            )}
+            <select
+              aria-label="Around or exactly"
+              value={exact ? 'at' : 'around'}
+              onChange={event => {
+                setExact(event.target.value === 'at');
+              }}
+            >
+              <option value="around">around</option>
+              <option value="at">exactly at</option>
+            </select>
+            <input
+              type="time"
+              aria-label="Time"
+              required
+              value={time}
+              onChange={event => {
+                setTime(event.target.value);
+              }}
+            />
+          </>
+        )}
+      </div>
+      <input
+        aria-label="What to do"
+        placeholder="What to do then, if it’s something special"
+        value={task}
+        maxLength={200}
+        onChange={event => {
+          setTask(event.target.value);
+        }}
+      />
+      {exact && repeat !== 'nightly' && (
+        <small>Starts even while you’re using your Mac or on battery.</small>
+      )}
+      <Buttons>
+        <Button kind="main" type="submit" disabled={busy}>
+          Add
+        </Button>
+        <Button
+          kind="quiet"
+          onClick={() => {
+            setOpen(false);
+          }}
+        >
+          Cancel
+        </Button>
+      </Buttons>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </form>
+  );
+}
+
+export function NewAgent({
+  onMade,
+  onCancel,
+}: {
+  onMade: (agentId: string) => void;
+  onCancel: () => void;
+}) {
+  const [job, setJob] = useState('');
+  const { busy, problem, act } = useAction();
+  return (
+    <form
+      className="new-agent"
+      onSubmit={event => {
+        event.preventDefault();
+        if (job.trim())
+          act(async () => {
+            onMade((await call('createAgent', { job })).agentId);
+          });
+      }}
+    >
+      <label htmlFor="job">What should it take care of?</label>
+      <input
+        id="job"
+        value={job}
+        placeholder="Watch for new job openings"
+        autoFocus
+        onChange={event => {
+          setJob(event.target.value);
+        }}
+      />
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+      <Buttons>
+        <Button kind="main" type="submit" disabled={busy || !job.trim()}>
+          Create agent
+        </Button>
+        <Button kind="quiet" onClick={onCancel}>
+          Cancel
+        </Button>
+      </Buttons>
+    </form>
+  );
+}

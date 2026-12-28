@@ -24,13 +24,32 @@ export const connections = {
     name: 'Your agents',
     actions: {
       see: { name: 'See what every agent did', group: 'Read-only' },
+      message: { name: 'Message other agents', group: 'Reversible' },
       run: { name: 'Start or pause a run', group: 'Reversible' },
-      edit_instructions: { name: 'Edit instructions', group: 'Reversible' },
+      create_temporary: {
+        name: 'Create temporary agents',
+        group: 'Reversible',
+      },
+      create_asked: {
+        name: 'Create lasting agents you ask for',
+        group: 'Reversible',
+      },
+      create_unasked: {
+        name: 'Create lasting agents you didn’t ask for',
+        group: 'Reversible',
+      },
+      edit_instructions: {
+        name: 'Edit instructions and times',
+        group: 'Reversible',
+      },
     },
   },
   itself: {
     name: 'Itself',
-    actions: { remember: { name: 'Save memories', group: 'Reversible' } },
+    actions: {
+      edit: { name: 'Edit its instructions and times', group: 'Reversible' },
+      remember: { name: 'Save memories', group: 'Reversible' },
+    },
   },
 } as const satisfies Record<
   string,
@@ -57,6 +76,18 @@ export function accessTo(permissions: Permissions, action: ActionId): Access {
 const order: Record<Access, number> = { allow: 0, ask: 1, deny: 2 };
 export const strictest = (access: Access[]): Access =>
   access.reduce((a, b) => (order[b] > order[a] ? b : a), 'allow');
+
+/** Whether one agent could do something the other can't. */
+export const exceeds = (child: Permissions, parent: Permissions): boolean =>
+  Object.entries(child).some(
+    ([connection, { on, actions }]) =>
+      on &&
+      connection !== 'itself' &&
+      Object.keys(actions).some(name => {
+        const action = `${connection}.${name}` as ActionId;
+        return order[accessTo(child, action)] < order[accessTo(parent, action)];
+      }),
+  );
 
 /** What an agent can do, in words, for its card and its own prompt. */
 export function describeAccess(permissions: Permissions) {

@@ -29,6 +29,29 @@ const shapes: Record<string, Shape> = {
   },
 };
 
+const chain = (...points: [number, number][]): Shape => ({
+  points,
+  lead: 1,
+  lines: points.map((_, at) => [at, (at + 1) % points.length]),
+});
+shapes.house = chain([4, 15], [16, 5], [28, 15], [24, 27], [8, 27]);
+shapes.briefing = chain([3, 23], [8, 13], [16, 9], [24, 13], [29, 23]);
+shapes.deals = chain([5, 6], [17, 6], [28, 17], [17, 28], [5, 17]);
+shapes.money = {
+  ...chain([5, 25], [11, 16], [17, 20], [27, 6]),
+  lines: [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+  ],
+};
+
+export const Plus = () => (
+  <Line size={14} box={14} width={1.6}>
+    <path d="M7 1.5v11M1.5 7h11" />
+  </Line>
+);
+
 export function AgentIcon({
   icon,
   size = 20,

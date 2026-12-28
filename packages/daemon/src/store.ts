@@ -13,8 +13,8 @@ export interface HeldRecord extends HeldAction {
 export interface RunRecord {
   id: string;
   agentId: string;
-  cause: 'user' | 'night';
-  /** The night it belongs to, such as 2026-12-29. */
+  cause: 'user' | 'night' | 'time';
+  /** The night it belongs to, such as 2026-12-29, or the time that came round. */
   night: string | null;
   startedAt: number;
   endedAt: number | null;

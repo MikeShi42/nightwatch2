@@ -19,6 +19,14 @@ export function tokensUsed(view: ConversationView): number {
   return Object.values(models).reduce((sum, use) => sum + use.totalTokens, 0);
 }
 
+/** Whether the user's own message set off what the agent is doing now. */
+export function askedByUser(view: ConversationView | undefined): boolean {
+  const last = view
+    ? conversationMessages(view).findLast(({ type }) => type === 'user')
+    : undefined;
+  return last?.type === 'user' && last.message.kind !== 'signal';
+}
+
 const resultText = (tool: ToolCallState) =>
   tool.result?.content
     .flatMap(part => (part.type === 'text' ? [part.text] : []))
@@ -59,6 +67,21 @@ function step(tool: ToolCallState): WorkStep {
         return ['Started a run', ''];
       case 'edit_instructions':
         return ['Change instructions', held ? 'Asked you' : 'Done'];
+      case 'message_agent':
+        return [`Messaged ${String(args.agent)}`, ''];
+      case 'create_agent':
+        return [
+          `Create an agent called ${String(args.name)}`,
+          held ? 'Asked you' : 'Done',
+        ];
+      case 'add_time':
+        return ['Added a time to run', held ? 'Asked you' : ''];
+      case 'remove_time':
+        return ['Removed a time', held ? 'Asked you' : ''];
+      case 'see_times':
+        return ['Checked when it runs', ''];
+      case 'task':
+        return ['Handed work to a helper', ''];
       case 'save_memory':
         return ['Saved to memory', '1 line'];
       default:
@@ -147,7 +170,10 @@ export function toConversation(
         .flatMap(part => (part.type === 'text' ? [part.text] : []))
         .join('')
         .trim();
-      if (text && !listShown)
+      if (text && !listShown) {
+        if (cause && !work)
+          entries.push({ kind: 'note', id: `why-${message.id}`, text: cause });
+        cause = null;
         entries.push({
           kind: 'agent',
           id: message.id,
@@ -155,6 +181,7 @@ export function toConversation(
           at,
           streaming: message.streaming,
         });
+      }
       for (const listId of lists) {
         entries.push({ kind: 'list', id: `list-${listId}`, listId, at });
         listShown = true;

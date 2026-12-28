@@ -57,7 +57,7 @@ export function ReviewItem(props: ReviewItemProps) {
   const shown = open && (waiting || held.status === 'failed');
   const chosen = held.items.filter(item => !left.has(item.key));
   const [only] = held.items;
-  const single = held.items.length === 1 && only?.editable;
+  const single = held.component === 'message' && only;
   const count = chosen.length;
   const verb =
     held.items.length === 1
@@ -101,6 +101,7 @@ export function ReviewItem(props: ReviewItemProps) {
           {single ? (
             <Message
               item={only}
+              toPerson={held.connection === 'gmail'}
               text={edits[only.key] ?? only.body}
               editing={editing === only.key}
               onChange={text => {
@@ -133,7 +134,7 @@ export function ReviewItem(props: ReviewItemProps) {
               >
                 {verb}
               </Button>
-              {single && (
+              {single && only.editable && (
                 <Button
                   onClick={() => {
                     setEditing(editing ? null : only.key);
@@ -191,11 +192,15 @@ export function Message(props: {
   text: string;
   editing: boolean;
   onChange: (text: string) => void;
+  /** Whether it goes to someone, or changes something in Nightwatch. */
+  toPerson: boolean;
 }) {
-  const { item, text, editing } = props;
+  const { item, text, editing, toPerson } = props;
   return (
     <div className="nw-well nw-message">
-      <div className="nw-muted">To {item.label}</div>
+      <div className="nw-muted">
+        {toPerson ? `To ${item.label}` : item.detail}
+      </div>
       {editing ? <Editor {...props} /> : <div className="nw-text">{text}</div>}
     </div>
   );

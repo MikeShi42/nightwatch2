@@ -1,0 +1,253 @@
+import { startHarness, type Harness } from '@nightwatch/testkit';
+import { expect, test } from 'vitest';
+
+const MINUTE = 60_000;
+
+async function ready() {
+  const h = await startHarness();
+  await h.setUpInbox();
+  await h.api.finishSetup({ outcome: 'wait' });
+  await h.daemon.idle();
+  return h;
+}
+
+async function pass(h: Harness, until: string) {
+  const end = new Date(until).getTime();
+  while (h.clock.now() < end) {
+    h.clock.advance(Math.min(MINUTE, end - h.clock.now()));
+    await h.daemon.idle();
+  }
+}
+
+const said = async (h: Harness, agentId: string) =>
+  (await h.api.conversation({ agentId })).entries.flatMap(entry =>
+    entry.kind === 'agent' ? [entry.text] : [],
+  );
+
+const create = (more = {}) => [
+  {
+    call: 'create_agent',
+    args: {
+      name: 'House',
+      instructions: 'Get quotes for the fence.',
+      ...more,
+    },
+  },
+];
+
+test('the user can make an agent, talk to it and remove it', async () => {
+  await using h = await ready();
+  const { agentId } = await h.api.createAgent({
+    job: 'watch for new job openings',
+  });
+  const agent = await h.api.agent({ agentId });
+  expect(agent.instructions).toBe('Watch for new job openings');
+  // It can look, and has to ask before it acts.
+  expect(agent.allowed).toContain('Read messages');
+  expect(agent.asks).toContain('Archive');
+  h.model.script('Watch for new job openings', 'Which kind of job?');
+  await h.api.send({ agentId, text: 'Hi' });
+  await h.daemon.idle();
+  expect(await said(h, agentId)).toEqual(['Which kind of job?']);
+
+  await h.api.removeAgent({ agentId });
+  expect(h.api.state().agents.map(({ id }) => id)).toEqual(['main', 'inbox']);
+  await expect(h.api.removeAgent({ agentId: 'main' })).rejects.toThrow();
+
+  // The next one with the same name starts from nothing.
+  const next = await h.api.createAgent({ job: 'watch for new job openings' });
+  expect(next.agentId).not.toBe(agentId);
+  expect(await said(h, next.agentId)).toEqual([]);
+});
+
+test('Main creates an agent the user asked for', async () => {
+  await using h = await ready();
+  h.model.script('Main', create(), 'House is ready.');
+  await h.api.send({ agentId: 'main', text: 'Make an agent for the house' });
+  await h.daemon.idle();
+  expect(h.api.state().agents.map(({ name }) => name)).toContain('House');
+});
+
+test('an agent nobody asked for waits for a yes, and shows what it could do', async () => {
+  await using h = await ready();
+  // Inbox may only ask for lasting agents.
+  h.model.script('Inbox', create(), 'I suggested one.');
+  await h.api.runAgent({ agentId: 'inbox' });
+  const [held] = await h.pending();
+  expect(held?.title).toBe('Create an agent called House');
+  expect(held?.items[0]?.body).toContain('Get quotes for the fence.');
+  expect(held?.items[0]?.body).toContain('Asks first:');
+  expect(h.api.state().agents).toHaveLength(2);
+  await h.api.approve({
+    heldId: held?.id ?? '',
+    include: ['House'],
+    edits: {},
+  });
+  expect(h.api.state().agents.map(({ name }) => name)).toContain('House');
+});
+
+test('an agent can’t give away access it doesn’t have', async () => {
+  await using h = await ready();
+  // Main may create agents, but has no access to Gmail itself.
+  h.model.script('Main', create({ needs_gmail: true }), 'Asked.');
+  await h.api.send({ agentId: 'main', text: 'Make one that reads my email' });
+  expect(await h.pending()).toHaveLength(1);
+  expect(h.api.state().agents).toHaveLength(2);
+});
+
+test('a temporary agent leaves after its last day', async () => {
+  await using h = await ready();
+  h.model.script('Main', create({ temporary_until: '2026-12-29' }), 'Done.');
+  await h.api.send({ agentId: 'main', text: 'Get me fence quotes' });
+  await h.daemon.idle();
+  expect(h.api.state().agents).toMatchObject([
+    {},
+    { id: 'house', temporary: true },
+    {},
+  ]);
+  await pass(h, '2026-12-28T10:05:00-08:00');
+  expect(h.api.state().agents).toHaveLength(3);
+  h.clock.sleepUntil('2026-12-30T00:01:00-08:00');
+  await pass(h, '2026-12-30T00:03:00-08:00');
+  expect(h.api.state().agents).toHaveLength(2);
+});
+
+test('agents ask each other, and the answer comes back', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Main',
+    [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
+    'Inbox is on it.',
+    ({ seen }) => {
+      expect(seen).toContain('Inbox answered: Priya wrote.');
+      return 'Priya wrote.';
+    },
+  );
+  h.model.script('Inbox', ({ seen }) => {
+    expect(seen).toContain('Main asks: Who wrote?');
+    return 'Priya wrote.';
+  });
+  await h.api.send({ agentId: 'main', text: 'Who wrote to me?' });
+  await h.daemon.idle();
+  expect(await said(h, 'main')).toEqual(['Inbox is on it.', 'Priya wrote.']);
+});
+
+test('agents that keep writing to each other are stopped', async () => {
+  await using h = await ready();
+  const again = [
+    { call: 'message_agent', args: { agent: 'inbox', text: 'And now?' } },
+  ];
+  for (let n = 0; n < 12; n += 1) h.model.script('Main', again, 'Asked.');
+  await h.api.send({ agentId: 'main', text: 'Ask Inbox' });
+  await h.daemon.idle();
+  const asked = h.model.turns.filter(({ seen }) => seen.includes('Main asks:'));
+  expect(asked).toHaveLength(5);
+});
+
+test('a helper reads for the agent but can’t act', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Inbox',
+    [
+      {
+        call: 'task',
+        args: {
+          description: 'Read one email',
+          prompt: 'What does email 1 want?',
+          agent: 'helper',
+        },
+      },
+    ],
+    'She wants Thursday.',
+  );
+  let tools: string[] = [];
+  h.model.helper(turn => {
+    ({ tools } = turn);
+    return 'Priya wants Thursday at 2:00.';
+  });
+  await h.api.send({ agentId: 'inbox', text: 'What does Priya want?' });
+  await h.daemon.idle();
+  expect(await said(h, 'inbox')).toEqual(['She wants Thursday.']);
+  expect(tools.sort()).toEqual(['read_email', 'search_email']);
+});
+
+test('one-off, repeating and exact times', async () => {
+  await using h = await ready();
+  const { agentId } = await h.api.createAgent({ job: 'Watch the bike' });
+  const add = (time: Parameters<typeof h.api.addTime>[0]['time']) =>
+    h.api.addTime({ agentId, time });
+  await add({ kind: 'once', date: '2026-12-28', time: '16:00', task: 'Look' });
+  await add({
+    kind: 'daily',
+    time: '12:00',
+    days: [1, 2, 3, 4, 5],
+    exact: true,
+    task: 'Noon check',
+  });
+  const { times } = await h.api.agent({ agentId });
+  expect(times.map(({ when }) => when)).toEqual([
+    'Today around 4 pm',
+    'Every weekday at 12 pm',
+  ]);
+  const ran = () =>
+    h.model.turns.flatMap(
+      ({ seen }) => /Do this now: ([^.]+)/.exec(seen)?.[1] ?? [],
+    );
+
+  // The user is at the Mac. Only the exact time starts anyway.
+  h.system.idle = 0;
+  await pass(h, '2026-12-28T11:59:00-08:00');
+  expect(ran()).toEqual([]);
+  await pass(h, '2026-12-28T16:30:00-08:00');
+  expect(ran()).toEqual(['Noon check']);
+
+  h.system.idle = 3600;
+  await pass(h, '2026-12-28T16:32:00-08:00');
+  expect(ran()).toEqual(['Noon check', 'Look']);
+  // Done once, so it is off the list.
+  expect((await h.api.agent({ agentId })).times).toHaveLength(1);
+});
+
+test('a time that passed before it was added is not made up', async () => {
+  await using h = await ready();
+  h.system.idle = 3600;
+  const { agentId } = await h.api.createAgent({ job: 'Watch the bike' });
+  await h.api.addTime({
+    agentId,
+    time: { kind: 'daily', time: '09:00', task: 'Look' },
+  });
+  await expect(
+    h.api.addTime({
+      agentId,
+      time: { kind: 'once', date: '2026-12-28', time: '09:00', task: 'Look' },
+    }),
+  ).rejects.toThrow('already passed');
+  await pass(h, '2026-12-28T10:05:00-08:00');
+  expect(h.model.turns).toEqual([]);
+});
+
+test('an agent changes its own times by chat', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Inbox',
+    [
+      {
+        call: 'add_time',
+        args: {
+          repeat: 'once',
+          date: '2026-12-29',
+          time: '16:00',
+          task: 'Look for the invoice',
+        },
+      },
+    ],
+    'I’ll look tomorrow.',
+  );
+  await h.api.send({ agentId: 'inbox', text: 'Check again tomorrow at 4' });
+  await h.daemon.idle();
+  const { times } = await h.api.agent({ agentId: 'inbox' });
+  expect(times.map(({ when }) => when)).toEqual([
+    'Every night, any time before 6 am',
+    'Tomorrow around 4 pm',
+  ]);
+});

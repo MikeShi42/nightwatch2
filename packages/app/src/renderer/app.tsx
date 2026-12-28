@@ -3,12 +3,14 @@ import {
   Button,
   LinkIcon,
   Moon,
+  Plus,
   SidebarIcon,
   SlidersIcon,
 } from '@nightwatch/components';
 import { formatTokens, type AppState } from '@nightwatch/shared';
 import { useState } from 'react';
-import { Chat } from './chat.tsx';
+import { NewAgent } from './agent-pages.tsx';
+import { Chat, type Tab } from './chat.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { Connections, Settings } from './settings.tsx';
 import { connect, useView } from './store.ts';
@@ -42,6 +44,8 @@ export function App() {
 
 function Main({ state }: { state: AppState }) {
   const [page, setPage] = useState<Page>({ agent: 'main' });
+  const [tab, setTab] = useState<Tab>('chat');
+  const [adding, setAdding] = useState(false);
   const [sidebar, setSidebar] = useState(true);
   // Nothing to see there until there's an agent.
   const early = ['job', 'connect'].includes(state.setup.stage);
@@ -54,6 +58,7 @@ function Main({ state }: { state: AppState }) {
         ? ('page' as const)
         : undefined,
     onClick: () => {
+      setTab('chat');
       setPage(to);
     },
   });
@@ -85,7 +90,35 @@ function Main({ state }: { state: AppState }) {
               Main
             </button>
             <div className="agents">
-              <div className="agents-title">Agents</div>
+              <div className="agents-title">
+                Agents
+                {state.setup.stage === 'done' && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Create a new agent"
+                    title="Create a new agent"
+                    aria-expanded={adding}
+                    onClick={() => {
+                      setAdding(!adding);
+                    }}
+                  >
+                    <Plus />
+                  </button>
+                )}
+              </div>
+              {adding && (
+                <NewAgent
+                  onCancel={() => {
+                    setAdding(false);
+                  }}
+                  onMade={agentId => {
+                    setAdding(false);
+                    setTab('chat');
+                    setPage({ agent: agentId });
+                  }}
+                />
+              )}
               {others.length === 0 && <p>Your agents will show up here.</p>}
               {others.map(({ id, name, icon, running }) => (
                 <button type="button" key={id} {...link({ agent: id })}>
@@ -128,7 +161,31 @@ function Main({ state }: { state: AppState }) {
         <header className="page-head" data-alone={!sidebar}>
           {!sidebar && toggle}
           {agent && <AgentIcon icon={agent.icon} />}
-          {agent?.name ?? (page === 'settings' ? 'Settings' : 'Connections')}
+          <span className="nw-grow">
+            {agent?.name ??
+              (page === 'settings'
+                ? 'Settings'
+                : page === 'connections'
+                  ? 'Connections'
+                  : 'Main')}
+          </span>
+          {agentId && state.setup.stage === 'done' && (
+            <div className="tabs" role="tablist">
+              {(['chat', 'instructions', 'memory'] as const).map(name => (
+                <button
+                  type="button"
+                  role="tab"
+                  key={name}
+                  aria-selected={tab === name}
+                  onClick={() => {
+                    setTab(name);
+                  }}
+                >
+                  {name.charAt(0).toUpperCase() + name.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
         </header>
         {page === 'settings' ? (
           <Settings state={state} />
@@ -139,6 +196,8 @@ function Main({ state }: { state: AppState }) {
             key={agent?.id ?? 'main'}
             agentId={agent?.id ?? 'main'}
             state={state}
+            tab={tab}
+            onTab={setTab}
             onSettings={() => {
               setPage('settings');
             }}

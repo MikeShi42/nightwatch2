@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '@flue/runtime';
-import type { Permissions } from '@nightwatch/shared';
+import type { NewTime, Permissions } from '@nightwatch/shared';
 import * as v from 'valibot';
 import { accessTo, strictest, type ActionId } from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
@@ -46,7 +46,22 @@ export interface ToolContext {
   run: () => RunWatch | undefined;
   progress: () => void;
   startRun: (agentId: string) => string;
+  /** Sends another agent a message. Its answer comes back later. */
+  messageAgent: (to: string, text: string) => string;
+  /** Holds a new agent for a yes, or creates it, as the permissions say. */
+  createAgent: (request: AgentRequest) => string;
+  addTime: (agentId: string, time: NewTime) => string;
+  removeTime: (agentId: string, timeId: string) => string;
+  timesOf: (agentId: string) => string;
   publishList: (input: { summary: string; topics: string[] }) => string;
+}
+
+export interface AgentRequest {
+  name: string;
+  instructions: string;
+  gmail: boolean;
+  temporaryUntil?: string | undefined;
+  time?: NewTime | undefined;
 }
 
 type AnyTool = ToolDefinition;
@@ -75,8 +90,31 @@ export function agentTools(context: ToolContext): AnyTool[] {
     ...(can('gmail.email_known', 'gmail.email_new') ? [sendTool(context)] : []),
     ...(can('agents.see') ? overviewTools(context) : []),
     ...(can('agents.run') ? [runTool(context)] : []),
-    ...(can('agents.edit_instructions') ? [instructionsTool(context)] : []),
+    ...(can('agents.message') ? [messageTool(context)] : []),
+    ...(can(
+      'agents.create_temporary',
+      'agents.create_asked',
+      'agents.create_unasked',
+    )
+      ? [createTool(context)]
+      : []),
+    ...(can('agents.edit_instructions', 'itself.edit')
+      ? [instructionsTool(context), ...timeTools(context)]
+      : []),
     ...(can('itself.remember') ? [memoryTool(context)] : []),
+  ];
+}
+
+/** What a helper gets: it can look, and nothing else. */
+export function helperTools(context: ToolContext): AnyTool[] {
+  const { permissions } = context;
+  return [
+    ...(accessTo(permissions, 'gmail.read') === 'allow'
+      ? readTools(context).filter(({ name }) => name === 'read_email')
+      : []),
+    ...(accessTo(permissions, 'gmail.search') === 'allow'
+      ? [searchTool(context)]
+      : []),
   ];
 }
 
@@ -84,6 +122,11 @@ export function agentTools(context: ToolContext): AnyTool[] {
 export function carriers(
   mail: () => MailClient,
   setInstructions: (agentId: string, text: string) => void,
+  own: {
+    create: (args: Record<string, unknown>) => void;
+    addTime: (agentId: string, time: NewTime) => void;
+    removeTime: (agentId: string, timeId: string) => void;
+  },
 ): Record<string, Carry> {
   return {
     'gmail.archive': ({ id }) => mail().archive(String(id)),
@@ -93,6 +136,18 @@ export function carriers(
       mail().send({ to: to as string[], subject: String(subject), body }),
     'agents.edit_instructions': ({ agentId }, body) => {
       setInstructions(String(agentId), body);
+      return Promise.resolve();
+    },
+    'agents.create': args => {
+      own.create(args);
+      return Promise.resolve();
+    },
+    'agents.add_time': ({ agentId, time }) => {
+      own.addTime(String(agentId), time as NewTime);
+      return Promise.resolve();
+    },
+    'agents.remove_time': ({ agentId, timeId }) => {
+      own.removeTime(String(agentId), String(timeId));
       return Promise.resolve();
     },
   };
@@ -370,7 +425,7 @@ function sendTool({ agentId, mail, approvals, permissions }: ToolContext) {
   });
 }
 
-function overviewTools({ files, store, publishList }: ToolContext) {
+function overviewTools({ agentId, files, store, publishList }: ToolContext) {
   return [
     tool({
       name: 'see_agents',
@@ -382,7 +437,7 @@ function overviewTools({ files, store, publishList }: ToolContext) {
         const held = store.heldWithStatus('pending');
         return files
           .agentIds()
-          .filter(id => id !== 'main')
+          .filter(id => id !== 'main' && id !== agentId)
           .map(id => {
             const last = runs.find(r => r.agentId === id);
             const lines = held
@@ -401,24 +456,27 @@ function overviewTools({ files, store, publishList }: ToolContext) {
           .join('\n');
       },
     }),
-    tool({
-      name: 'publish_list',
-      description:
-        'Show the user their list. Nightwatch draws the items; you write one or two short sentences to go above them and put the topics in order, most urgent first. Topics come from see_agents.',
-      input: v.object({
-        summary: v.pipe(
-          v.string(),
-          v.description(
-            'What happened, in under 25 words. Do not list the items.',
-          ),
-        ),
-        topics: v.array(v.string()),
-      }),
-      run: ({ summary, topics }) =>
-        publishList({ summary: clip(summary, 240), topics }),
-    }),
+    ...(agentId === 'main' ? [listTool(publishList)] : []),
   ];
 }
+
+const listTool = (publishList: ToolContext['publishList']) =>
+  tool({
+    name: 'publish_list',
+    description:
+      'Show the user their list. Nightwatch draws the items; you write one or two short sentences to go above them and put the topics in order, most urgent first. Topics come from see_agents.',
+    input: v.object({
+      summary: v.pipe(
+        v.string(),
+        v.description(
+          'What happened, in under 25 words. Do not list the items.',
+        ),
+      ),
+      topics: v.array(v.string()),
+    }),
+    run: ({ summary, topics }) =>
+      publishList({ summary: clip(summary, 240), topics }),
+  });
 
 const runTool = ({ startRun }: ToolContext) =>
   tool({
@@ -447,7 +505,9 @@ const instructionsTool = ({
       if (!files.agentIds().includes(agent))
         return `There is no agent ${agent}.`;
       const { name } = files.agent(agent);
-      if (accessTo(permissions, 'agents.edit_instructions') === 'allow') {
+      const access = editAccess(permissions, agentId, agent);
+      if (access === 'deny') return 'Changing that agent is not allowed.';
+      if (access === 'allow') {
         files.setInstructions(agent, instructions);
         return 'Changed.';
       }
@@ -475,6 +535,197 @@ const instructionsTool = ({
       return waiting;
     },
   });
+
+/** An agent's say over itself and over others are separate permissions. */
+const editAccess = (
+  permissions: Permissions,
+  agentId: string,
+  target: string,
+) =>
+  accessTo(
+    permissions,
+    target === agentId ? 'itself.edit' : 'agents.edit_instructions',
+  );
+
+const messageTool = ({ messageAgent }: ToolContext) =>
+  tool({
+    name: 'message_agent',
+    description:
+      'Ask another agent to do or find something. It works on its own and its answer reaches you later as a new message, so don’t wait for it.',
+    input: v.object({
+      agent: v.pipe(v.string(), v.description('Its id')),
+      text: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+    }),
+    run: ({ agent, text }) => messageAgent(agent, text),
+  });
+
+const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+const timeInput = {
+  repeat: v.pipe(
+    v.picklist(['every_night', 'every_day', 'once']),
+    v.description(
+      'every_night runs whenever the Mac is free overnight, and suits most work.',
+    ),
+  ),
+  time: v.optional(
+    v.pipe(v.string(), v.description('24-hour HH:MM. Not for every_night.')),
+  ),
+  date: v.optional(v.pipe(v.string(), v.description('YYYY-MM-DD, for once.'))),
+  days: v.optional(v.array(v.picklist(weekdays))),
+  exact: v.optional(
+    v.pipe(
+      v.boolean(),
+      v.description('Only when the user needs it at that very minute.'),
+    ),
+  ),
+  task: v.pipe(v.string(), v.minLength(1), v.maxLength(200)),
+};
+const timeSchema = v.object(timeInput);
+
+function toTime(input: v.InferOutput<typeof timeSchema>): NewTime {
+  const { repeat, task, exact = false } = input;
+  if (repeat === 'every_night')
+    return { kind: 'nightly', before: '06:00', task };
+  const time = input.time;
+  if (!time || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+    throw new Error('Give a time as HH:MM, such as 16:00.');
+  if (repeat === 'once') {
+    const date = input.date;
+    if (!date || Number.isNaN(Date.parse(date)))
+      throw new Error('Give a date as YYYY-MM-DD.');
+    return { kind: 'once', date, time, exact, task };
+  }
+  return {
+    kind: 'daily',
+    time,
+    exact,
+    task,
+    ...(input.days?.length
+      ? { days: input.days.map(day => weekdays.indexOf(day)) }
+      : {}),
+  };
+}
+
+const createTool = ({ createAgent }: ToolContext) =>
+  tool({
+    name: 'create_agent',
+    description:
+      'Create an agent for work nobody else covers. Make it temporary when the work has an end. Check see_agents first.',
+    input: v.object({
+      name: v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.maxLength(40),
+        v.description('One or two words, such as Lisbon trip'),
+      ),
+      instructions: v.pipe(
+        v.string(),
+        v.minLength(1),
+        v.description('What it should do and never do, in the user’s words.'),
+      ),
+      needs_gmail: v.optional(v.boolean(), false),
+      temporary_until: v.optional(
+        v.pipe(v.string(), v.isoDate(), v.description('YYYY-MM-DD')),
+      ),
+      runs: v.optional(timeSchema),
+    }),
+    run: ({ name, instructions, needs_gmail, temporary_until, runs }) =>
+      createAgent({
+        name,
+        instructions,
+        gmail: needs_gmail,
+        temporaryUntil: temporary_until,
+        time: runs && toTime(runs),
+      }),
+  });
+
+function timeTools(context: ToolContext) {
+  const { agentId, files, approvals, permissions } = context;
+  const target = v.optional(
+    v.pipe(v.string(), v.description('An agent’s id. Left out, it is you.')),
+    agentId,
+  );
+  /** Does it, asks, or refuses, as the permissions say. */
+  const change = (
+    agent: string,
+    what: { action: string; title: string; detail: string; args: object },
+    now: () => string,
+  ) => {
+    if (!files.agentIds().includes(agent)) return `There is no agent ${agent}.`;
+    const access = editAccess(permissions, agentId, agent);
+    if (access === 'deny') return 'Changing that agent is not allowed.';
+    if (access === 'allow') return now();
+    approvals.hold({
+      agentId,
+      connection: 'agents',
+      action: what.action,
+      component: 'message',
+      topic: `${what.action}:${agent}:${what.detail}`,
+      title: () => clip(what.title, 50),
+      reason: 'From what you told me',
+      verb: { one: 'Change it', many: 'Change them', past: 'Changed' },
+      items: [
+        {
+          key: agent,
+          action:
+            agent === agentId ? 'itself.edit' : 'agents.edit_instructions',
+          label: files.agent(agent).name,
+          detail: what.title,
+          body: what.detail,
+          editable: false,
+          args: { agentId: agent, ...what.args },
+        },
+      ],
+    });
+    return waiting;
+  };
+  return [
+    tool({
+      name: 'see_times',
+      description: 'See when an agent runs, with the id of each time.',
+      input: v.object({ agent: target }),
+      run: ({ agent }) =>
+        files.agentIds().includes(agent)
+          ? context.timesOf(agent)
+          : `There is no agent ${agent}.`,
+    }),
+    tool({
+      name: 'add_time',
+      description:
+        'Add a time for an agent to run, such as "check the price again tomorrow at 4 pm".',
+      input: v.object({ agent: target, ...timeInput }),
+      run({ agent, ...input }) {
+        const time = toTime(input);
+        return change(
+          agent,
+          {
+            action: 'agents.add_time',
+            title: `Add a time for ${agent}`,
+            detail: input.task,
+            args: { time },
+          },
+          () => context.addTime(agent, time),
+        );
+      },
+    }),
+    tool({
+      name: 'remove_time',
+      description: 'Remove one of an agent’s times. Ids come from see_times.',
+      input: v.object({ agent: target, time: v.string() }),
+      run: ({ agent, time }) =>
+        change(
+          agent,
+          {
+            action: 'agents.remove_time',
+            title: `Remove a time for ${agent}`,
+            detail: time,
+            args: { timeId: time },
+          },
+          () => context.removeTime(agent, time),
+        ),
+    }),
+  ];
+}
 
 const memoryTool = ({ agentId, files }: ToolContext) =>
   tool({

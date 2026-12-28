@@ -39,6 +39,11 @@ export class ScriptedModel implements ModelSource {
     this.#scripts.set(agent, [...(this.#scripts.get(agent) ?? []), ...replies]);
   }
 
+  /** What a helper says. Helpers have no name of their own. */
+  helper(...replies: (Reply | Script)[]) {
+    this.script('a helper', ...replies);
+  }
+
   /** Holds the next model call until `open()`, so a test can look mid-run. */
   pause() {
     const reached = Promise.withResolvers<void>();
@@ -65,7 +70,9 @@ export class ScriptedModel implements ModelSource {
         const turn = describe(context);
         this.turns.push(turn);
         const agent = [...this.#scripts.keys()].find(name =>
-          turn.system.includes(`You are ${name},`),
+          turn.system.includes(
+            name === 'a helper' ? 'You are a helper for' : `You are ${name},`,
+          ),
         );
         const next = agent ? this.#scripts.get(agent)?.shift() : undefined;
         const reply = typeof next === 'function' ? next(turn) : (next ?? 'OK.');

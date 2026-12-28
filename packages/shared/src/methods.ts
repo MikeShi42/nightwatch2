@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { NewTimeSchema } from './config.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
@@ -26,6 +27,21 @@ export const AppMethods = {
   setInstructions: v.object({
     agentId: id,
     text: v.pipe(v.string(), v.maxLength(100_000)),
+  }),
+  setMemory: v.object({
+    agentId: id,
+    text: v.pipe(v.string(), v.maxLength(100_000)),
+  }),
+  createAgent: v.object({
+    job: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
+  }),
+  removeAgent: agent,
+  addTime: v.object({ agentId: id, time: NewTimeSchema }),
+  removeTime: v.object({ agentId: id, timeId: id }),
+  updateAgent: v.object({
+    agentId: id,
+    whenBusy: v.optional(v.picklist(['wait', 'run'])),
+    until: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
   }),
   approve: v.object({
     heldId: id,

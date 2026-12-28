@@ -1,7 +1,7 @@
-import type { Schedule } from '@nightwatch/shared';
+import type { Time } from '@nightwatch/shared';
 import type { SleepSpan } from './system.ts';
 
-type NightlyRun = Schedule['runs'][number];
+type NightlyRun = Extract<Time, { kind: 'nightly' }>;
 
 export interface Night {
   /** The date it started on, such as 2026-12-28. */
@@ -39,6 +39,68 @@ export function latestNight(
   return { id: dayId(start), start, end: at(today, before, back + overnight) };
 }
 
+const HOUR = 3_600_000;
+/** A time missed by more than this has lost its point. */
+const LATE = 12 * HOUR;
+
+/** The newest moment a time came round, if it is still worth acting on. */
+export function latestTime(entry: Time, now: number): Night | undefined {
+  if (entry.kind === 'nightly') return latestNight(entry, now);
+  const night = (start: number, end: number): Night | undefined =>
+    start <= now && now < end && start >= entry.addedAt
+      ? { id: `${entry.id}@${new Date(start).toISOString()}`, start, end }
+      : undefined;
+  if (entry.kind === 'once') {
+    const start = at(new Date(`${entry.date}T00:00`), entry.time);
+    return night(start, Infinity);
+  }
+  for (const back of [0, -1]) {
+    const start = at(new Date(now), entry.time, back);
+    const right = entry.days?.includes(new Date(start).getDay()) ?? true;
+    const found = right ? night(start, start + LATE) : undefined;
+    if (found) return found;
+  }
+  return undefined;
+}
+
+const clockWords = (time: string) => {
+  const [hours = 0, minutes = 0] = time.split(':').map(Number);
+  return `${hours % 12 || 12}${minutes ? `:${String(minutes).padStart(2, '0')}` : ''} ${hours < 12 ? 'am' : 'pm'}`;
+};
+const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** A time in the user's words, such as "Tomorrow around 4 pm". */
+export function timeInWords(entry: Time, now: number): string {
+  if (entry.kind === 'nightly')
+    return `Every night, any time before ${clockWords(entry.before)}`;
+  const when = `${entry.exact ? 'at' : 'around'} ${clockWords(entry.time)}`;
+  if (entry.kind === 'daily') {
+    const { days } = entry;
+    if (!days || days.length === 7) return `Every day ${when}`;
+    if (days.length === 5 && !days.includes(0) && !days.includes(6))
+      return `Every weekday ${when}`;
+    return `${[...days]
+      .sort()
+      .map(day => dayNames[day])
+      .join(', ')} ${when}`;
+  }
+  const date = new Date(`${entry.date}T00:00`);
+  const away = Math.round(
+    (date.getTime() - at(new Date(now), '00:00')) / (24 * HOUR),
+  );
+  const name =
+    away === 0
+      ? 'Today'
+      : away === 1
+        ? 'Tomorrow'
+        : date.toLocaleDateString('en-US', {
+            weekday: away > 0 && away < 7 ? 'long' : undefined,
+            ...(away > 0 && away < 7 ? {} : { month: 'short', day: 'numeric' }),
+          });
+  return `${name} ${when}`;
+}
+
+export const dayOf = dayId;
 export const startOfYesterday = (now: number) => at(new Date(now), '00:00', -1);
 
 const clockTime = (time: number) =>

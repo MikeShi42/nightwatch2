@@ -8,9 +8,11 @@ import {
   type Problem,
   type Schedule,
   type Settings,
+  type Time,
 } from '@nightwatch/shared';
 import {
   mkdirSync,
+  existsSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -22,10 +24,10 @@ import * as v from 'valibot';
 
 export interface NewAgent {
   id: string;
-  file: AgentFile;
+  file: v.InferInput<typeof AgentFileSchema>;
   instructions: string;
   permissions: Permissions;
-  schedule: Schedule;
+  schedule: v.InferInput<typeof ScheduleSchema>;
 }
 
 const read = (path: string) => {
@@ -119,13 +121,17 @@ export class Files {
     this.#json(`agents/${id}/agent.json`, AgentFileSchema, {
       name: id,
       icon: 'star',
+      until: null,
     });
 
   permissions = (id: string): Permissions =>
     this.#json(`agents/${id}/permissions.json`, PermissionsSchema, {});
 
   schedule = (id: string): Schedule =>
-    this.#json(`agents/${id}/schedule.json`, ScheduleSchema, { runs: [] });
+    this.#json(`agents/${id}/schedule.json`, ScheduleSchema, {
+      runs: [],
+      whenBusy: 'wait',
+    });
 
   instructions = (id: string) =>
     read(join(this.home, 'agents', id, 'instructions.md'))?.trim() ?? '';
@@ -151,6 +157,66 @@ export class Files {
     this.#writeJson(`agents/${id}/permissions.json`, permissions);
     this.#writeJson(`agents/${id}/schedule.json`, schedule);
     this.#writeJson(`agents/${id}/agent.json`, file);
+  }
+
+  updateAgent(id: string, change: Partial<AgentFile>) {
+    this.#writeJson(`agents/${id}/agent.json`, {
+      ...this.agent(id),
+      ...change,
+    });
+  }
+
+  setSchedule(id: string, change: Partial<Schedule>) {
+    this.#writeJson(`agents/${id}/schedule.json`, {
+      ...this.schedule(id),
+      ...change,
+    });
+  }
+
+  addTime(id: string, time: Time) {
+    const { runs } = this.schedule(id);
+    this.setSchedule(id, { runs: [...runs, time] });
+  }
+
+  removeTime(id: string, timeId: string) {
+    const { runs } = this.schedule(id);
+    this.setSchedule(id, { runs: runs.filter(run => run.id !== timeId) });
+  }
+
+  setMemory(id: string, text: string) {
+    this.#write(
+      `agents/${id}/memory.md`,
+      text.trim() ? `${text.trim()}\n` : '',
+    );
+  }
+
+  /** An id nobody has had, so a new agent can't inherit an old conversation. */
+  freeId(name: string): string {
+    const base =
+      name
+        .toLowerCase()
+        .normalize('NFKD')
+        .replaceAll(/[^a-z0-9]+/g, '-')
+        .slice(0, 40)
+        .replaceAll(/^-+|-+$/g, '') || 'agent';
+    const taken = (id: string) =>
+      ['agents', 'removed'].some(folder =>
+        existsSync(join(this.home, folder, id)),
+      );
+    let id = base;
+    for (let n = 2; taken(id); n += 1) id = `${base}-${n}`;
+    return id;
+  }
+
+  /** Moves an agent's files aside. The user can still find them. */
+  removeAgent(id: string) {
+    mkdirSync(join(this.home, 'removed'), { recursive: true, mode: 0o700 });
+    renameSync(join(this.home, 'agents', id), join(this.home, 'removed', id));
+    for (const path of [...this.#good.keys(), ...this.#problems.keys()])
+      if (path.startsWith(`agents/${id}/`)) {
+        this.#good.delete(path);
+        this.#problems.delete(path);
+      }
   }
 
   removeAgents() {

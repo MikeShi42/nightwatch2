@@ -3,6 +3,7 @@ import {
   init,
   setProvider,
   useModel,
+  useSubagent,
   useTool,
   type ToolDefinition,
 } from '@flue/runtime';
@@ -21,6 +22,8 @@ export interface AgentSetup {
   model: string;
   instructions: string;
   tools: ToolDefinition[];
+  /** Someone to hand reading to, so long texts stay out of the agent's own notes. */
+  helper?: { instructions: string; tools: ToolDefinition[] } | undefined;
 }
 
 /** One generous cap, so a confused model can't loop all night. */
@@ -49,9 +52,19 @@ export class Agents {
     this.#folder = options.folder;
     this.#changed = options.changed;
     this.#Worker = function Worker({ id }) {
-      const { model, instructions, tools } = options.setup(id);
+      const { model, instructions, tools, helper } = options.setup(id);
       useModel(`ollama/${model}`, { maxTurns: MAX_STEPS });
       for (const tool of tools) useTool(tool);
+      if (helper)
+        useSubagent({
+          name: 'helper',
+          description:
+            'Reads and searches a lot of email and reports back in a few lines. It can’t change or send anything.',
+          agent: () => {
+            for (const tool of helper.tools) useTool(tool);
+            return helper.instructions;
+          },
+        });
       return instructions;
     };
   }

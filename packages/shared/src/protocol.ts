@@ -1,3 +1,5 @@
+import type { NewTime } from './config.ts';
+
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
 export type SetupStage =
@@ -15,6 +17,7 @@ export interface AgentSummary {
   name: string;
   icon: string;
   running: boolean;
+  temporary: boolean;
 }
 
 export interface RunProgress {
@@ -149,6 +152,8 @@ export type ChatEntry =
       startedAt: number;
       endedAt: number | null;
     }
+  /** Why the agent spoke, when the user hadn't. */
+  | { kind: 'note'; id: string; text: string }
   | { kind: 'list'; id: string; listId: string; at: number }
   | { kind: 'error'; id: string; text: string; at: number };
 
@@ -167,6 +172,10 @@ export interface AgentDetail {
   memory: string;
   /** Plain-word summary of the schedule. */
   runs: string;
+  times: { id: string; when: string; task: string }[];
+  whenBusy: 'wait' | 'run';
+  /** A temporary agent's last day. */
+  until: string | null;
   allowed: string[];
   asks: string[];
   denied: string[];
@@ -188,6 +197,17 @@ export interface Api {
   runAgent(input: { agentId: string }): void;
   agent(input: { agentId: string }): AgentDetail;
   setInstructions(input: { agentId: string; text: string }): void;
+  setMemory(input: { agentId: string; text: string }): void;
+  /** The user's own request, so it needs no approval. */
+  createAgent(input: { job: string }): { agentId: string };
+  removeAgent(input: { agentId: string }): void;
+  addTime(input: { agentId: string; time: NewTime }): void;
+  removeTime(input: { agentId: string; timeId: string }): void;
+  updateAgent(input: {
+    agentId: string;
+    whenBusy?: 'wait' | 'run' | undefined;
+    until?: string | null | undefined;
+  }): void;
   approve(input: {
     heldId: string;
     include: string[];

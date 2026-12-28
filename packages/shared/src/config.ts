@@ -41,10 +41,18 @@ export const SettingsSchema = v.object({
 });
 export type Settings = v.InferOutput<typeof SettingsSchema>;
 
+const timeOfDay = v.pipe(
+  v.string(),
+  v.regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM.'),
+);
+const day = v.pipe(v.string(), v.isoDate('Use YYYY-MM-DD.'));
+
 /** agents/<id>/agent.json */
 export const AgentFileSchema = v.object({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
   icon: v.optional(v.string(), 'star'),
+  /** A temporary agent's last day, such as 2027-01-15. Null lasts until removed. */
+  until: v.optional(v.nullable(day), null),
 });
 export type AgentFile = v.InferOutput<typeof AgentFileSchema>;
 
@@ -58,21 +66,59 @@ export const PermissionsSchema = v.record(
 );
 export type Permissions = v.InferOutput<typeof PermissionsSchema>;
 
-const timeOfDay = v.pipe(
-  v.string(),
-  v.regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM.'),
-);
-
 /** agents/<id>/schedule.json */
-export const ScheduleSchema = v.object({
-  runs: v.array(
-    v.object({
-      id: v.string(),
-      kind: v.literal('nightly'),
-      from: v.optional(timeOfDay, '22:00'),
-      before: timeOfDay,
-      task: v.string(),
-    }),
+const work = {
+  id: v.string(),
+  /** What to do, in a few words. */
+  task: v.pipe(v.string(), v.minLength(1)),
+  /** How to do it, when that takes more than the agent's instructions. */
+  steps: v.optional(v.string()),
+};
+const exactly = {
+  /** Exact times start even while the Mac is busy or on battery. */
+  exact: v.optional(v.boolean(), false),
+  /** Set by Nightwatch, so a time that passed before it was added is skipped. */
+  addedAt: v.optional(v.number(), 0),
+};
+const nightly = v.object({
+  ...work,
+  kind: v.literal('nightly'),
+  from: v.optional(timeOfDay, '22:00'),
+  before: timeOfDay,
+});
+const daily = v.object({
+  ...work,
+  ...exactly,
+  kind: v.literal('daily'),
+  time: timeOfDay,
+  /** 0 is Sunday. Left out, it means every day. */
+  days: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6))),
+      v.minLength(1),
+    ),
   ),
+});
+const once = v.object({
+  ...work,
+  ...exactly,
+  kind: v.literal('once'),
+  date: day,
+  time: timeOfDay,
+});
+export const TimeSchema = v.variant('kind', [nightly, daily, once]);
+export type Time = v.InferOutput<typeof TimeSchema>;
+/** A time before Nightwatch has given it an id. */
+export const NewTimeSchema = v.variant('kind', [
+  v.omit(nightly, ['id']),
+  v.omit(daily, ['id', 'addedAt']),
+  v.omit(once, ['id', 'addedAt']),
+]);
+export type NewTime = v.InferInput<typeof NewTimeSchema>;
+
+export const ScheduleSchema = v.object({
+  runs: v.array(TimeSchema),
+  /** What to do when the Mac is in use at a time that isn't exact. */
+  whenBusy: v.optional(v.picklist(['wait', 'run']), 'wait'),
 });
 export type Schedule = v.InferOutput<typeof ScheduleSchema>;

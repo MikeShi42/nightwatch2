@@ -8,7 +8,7 @@ import {
 import { plural, type AgentDetail, type AppState } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { ReviewItems } from './review-list.tsx';
-import { call } from './store.ts';
+import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
 
 /** The first conversation. It's written here, so it's the same every time. */
@@ -118,7 +118,7 @@ export function FirstRun({
         I made an agent called <strong>Inbox</strong>. Here’s what I told it to
         do.
       </p>
-      <InboxCard icon={inbox?.icon ?? 'inbox'} />
+      <NewAgentCard agentId="inbox" />
       {stage === 'agent' && !state.gmail && (
         <>
           <p>It needs your Gmail before it can run.</p>
@@ -222,19 +222,19 @@ export function FirstRun({
   );
 }
 
-function InboxCard({ icon }: { icon: string }) {
+export function NewAgentCard({ agentId }: { agentId: string }) {
+  const { state } = useView();
   const [agent, setAgent] = useState<AgentDetail | null>(null);
-  const load = () => {
-    void call('agent', { agentId: 'inbox' }).then(setAgent, () => undefined);
-  };
-  useEffect(load, []);
+  useEffect(() => {
+    void call('agent', { agentId }).then(setAgent, () => undefined);
+  }, [agentId, state]);
   return (
     agent && (
       <AgentCard
-        icon={icon}
+        icon={state?.agents.find(({ id }) => id === agentId)?.icon ?? ''}
         agent={agent}
         onSave={text => {
-          void call('setInstructions', { agentId: 'inbox', text }).then(load);
+          void call('setInstructions', { agentId, text });
         }}
       />
     )

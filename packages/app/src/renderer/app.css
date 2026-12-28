@@ -224,7 +224,9 @@ strong {
   font-size: 22px;
   line-height: 1.2;
 }
-.sidebar-body button {
+.sidebar-body > button,
+.agents > button,
+.sidebar-end button {
   width: 100%;
   display: flex;
   align-items: center;
@@ -253,26 +255,27 @@ strong {
 }
 .agents-title {
   min-height: 28px;
-  padding: 0 10px;
+  padding: 0 4px 0 10px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   font-size: 12px;
   color: #a4a4aa;
 }
-.agents p {
+.agents > p {
   padding: 6px 12px;
   font-size: 13px;
   line-height: 1.45;
   color: #a4a4aa;
 }
-.agents button {
+.agents > button {
   min-height: 36px;
   gap: 11px;
   padding: 0 12px;
   border-radius: 8px;
   font-size: 14px;
 }
-.agents button > :nth-child(2) {
+.agents > button > :nth-child(2) {
   flex: 1;
 }
 .running {
@@ -485,7 +488,7 @@ strong {
   font-size: 14px;
   padding: 0 13px;
 }
-.work .cause {
+.cause {
   text-align: center;
   font-size: 13px;
   color: var(--muted);
@@ -679,4 +682,100 @@ strong {
 }
 .switch[aria-checked='true'] {
   color: var(--primary);
+}
+
+.new-agent {
+  margin: 2px 0 6px;
+  padding: 10px;
+  border: 1px solid #333338;
+  border-radius: 10px;
+  background: #151517;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+}
+.new-agent label {
+  font-weight: 500;
+}
+.new-agent input {
+  height: 34px;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #333338;
+  border-radius: 7px;
+  background: #0b0b0c;
+  color: var(--text);
+  padding: 0 9px;
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+.tabs button {
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.tabs [aria-selected='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+.page-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.page-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.rows h2 {
+  padding-bottom: 6px;
+}
+.setting > small {
+  padding-right: 13px;
+}
+.setting input,
+.add-time input,
+.add-time select {
+  min-height: 34px;
+  box-sizing: border-box;
+  border: 1px solid #333338;
+  border-radius: 7px;
+  background: var(--well);
+  color: var(--text);
+  font-size: 14px;
+  padding: 0 9px;
+}
+.add {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  padding: 0;
+  min-height: 34px;
+  font-size: 14px;
+}
+.add-time {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.add-time > div:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.add-time small {
+  font-size: 13px;
+  color: var(--muted);
 }

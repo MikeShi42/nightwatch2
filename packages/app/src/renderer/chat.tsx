@@ -19,12 +19,14 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FirstRun } from './first-run.tsx';
+import { Instructions, Memory } from './agent-pages.tsx';
+import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { KeyHints, ReviewItems } from './review-list.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
 
 const none: ChatEntry[] = [];
+export type Tab = 'chat' | 'instructions' | 'memory';
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
 /** A list made overnight is for the morning. One made by day is just a list. */
@@ -54,9 +56,13 @@ function listItems(state: AppState): HeldAction[] {
 export function Chat({
   agentId,
   state,
+  tab,
+  onTab,
   onSettings,
 }: {
   agentId: string;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
   state: AppState;
   onSettings: () => void;
 }) {
@@ -106,47 +112,62 @@ export function Chat({
         }}
       >
         <div className="column">
-          {isMain && !settingUp && <Problems state={state} />}
-          {isMain && settingUp && (
-            <FirstRun
-              state={state}
-              onSomethingOff={() => {
-                input.current?.focus();
+          {tab === 'instructions' && (
+            <Instructions
+              agentId={agentId}
+              onRemoved={() => {
+                onTab('chat');
               }}
             />
           )}
-          {isMain && !settingUp ? (
-            <MainEntries entries={entries} state={state} />
-          ) : (
-            entries.map(entry => (
-              <Entry key={entry.id} entry={entry} active={busy} />
-            ))
-          )}
-          {!isMain && entries.length === 0 && !run && (
-            <EmptyAgent agentId={agentId} name={name} />
-          )}
-          {!isMain && run && (
-            <ProgressCard
-              icon={state.agents.find(({ id }) => id === agentId)?.icon ?? ''}
-              run={run}
-              onStop={() => void call('stop', { agentId })}
-            />
-          )}
-          {!isMain && own.length > 0 && !settingUp && (
-            <section className="needs">
-              <h2>Needs you</h2>
-              <ReviewItems items={own} state={state} />
-            </section>
-          )}
-          {busy && !run && (
-            <div className="thinking" role="status">
-              Thinking
-              {conversation && conversation.tokens > 0 && (
-                <span className="nw-number">
-                  , {formatTokens(conversation.tokens)} tokens in this chat
-                </span>
+          {tab === 'memory' && <Memory agentId={agentId} />}
+          {tab === 'chat' && (
+            <>
+              {isMain && !settingUp && <Problems state={state} />}
+              {isMain && settingUp && (
+                <FirstRun
+                  state={state}
+                  onSomethingOff={() => {
+                    input.current?.focus();
+                  }}
+                />
               )}
-            </div>
+              {isMain && !settingUp ? (
+                <MainEntries entries={entries} state={state} />
+              ) : (
+                entries.map(entry => (
+                  <Entry key={entry.id} entry={entry} active={busy} />
+                ))
+              )}
+              {!isMain && entries.length === 0 && !run && (
+                <EmptyAgent agentId={agentId} name={name} />
+              )}
+              {!isMain && run && (
+                <ProgressCard
+                  icon={
+                    state.agents.find(({ id }) => id === agentId)?.icon ?? ''
+                  }
+                  run={run}
+                  onStop={() => void call('stop', { agentId })}
+                />
+              )}
+              {!isMain && own.length > 0 && !settingUp && (
+                <section className="needs">
+                  <h2>Needs you</h2>
+                  <ReviewItems items={own} state={state} />
+                </section>
+              )}
+              {busy && !run && (
+                <div className="thinking" role="status">
+                  Thinking
+                  {conversation && conversation.tokens > 0 && (
+                    <span className="nw-number">
+                      , {formatTokens(conversation.tokens)} tokens in this chat
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -158,8 +179,15 @@ export function Chat({
         placeholder={
           isMain && settingUp && !early
             ? 'Tell me what to change'
-            : `Message ${name}`
+            : tab === 'instructions'
+              ? `Tell ${name} what to change`
+              : tab === 'memory'
+                ? `Tell ${name} what to fix, add or forget`
+                : `Message ${name}`
         }
+        onSent={() => {
+          onTab('chat');
+        }}
         model={state.model?.label ?? ''}
         onModel={settingUp ? undefined : onSettings}
       />
@@ -167,20 +195,25 @@ export function Chat({
   );
 }
 
+/** A new agent offers a test run, so the first real one holds no surprises. */
 function EmptyAgent({ agentId, name }: { agentId: string; name: string }) {
   const { busy, problem, act } = useAction();
   return (
-    <div className="welcome">
-      <h1>{name}</h1>
-      <p>Its work will show up here. You can also talk to it.</p>
+    <>
+      <p>
+        <strong>{name}</strong> is ready. Here’s what it will do.
+      </p>
+      <NewAgentCard agentId={agentId} />
+      <p>Run it once and see how it does, or tell it more first.</p>
       <Buttons>
         <Button
+          kind="main"
           disabled={busy}
           onClick={() => {
             act(() => call('runAgent', { agentId }));
           }}
         >
-          Run it now
+          Run it once
         </Button>
       </Buttons>
       {problem && (
@@ -188,7 +221,7 @@ function EmptyAgent({ agentId, name }: { agentId: string; name: string }) {
           {problem}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -316,7 +349,7 @@ function TodaysList({
         </h1>
         <p>
           {state.list?.summary ??
-            'Leave your Mac plugged in with the lid open. The screen can be off.'}
+            'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.'}
         </p>
       </div>
       {items.length > 0 && (
@@ -452,6 +485,8 @@ function Entry({ entry, active }: { entry: ChatEntry; active: boolean }) {
       );
     case 'work':
       return <WorkLog work={entry} active={active} />;
+    case 'note':
+      return <div className="cause">{entry.text}</div>;
     case 'error':
       return (
         <p className="nw-problem" role="alert">
@@ -526,15 +561,25 @@ function Composer(props: {
   placeholder: string;
   model: string;
   onModel: (() => void) | undefined;
+  onSent: () => void;
 }) {
-  const { inputRef, agentId, busy, disabled, placeholder, model, onModel } =
-    props;
+  const {
+    inputRef,
+    agentId,
+    busy,
+    disabled,
+    placeholder,
+    model,
+    onModel,
+    onSent,
+  } = props;
   const [text, setText] = useState('');
   const { problem, act } = useAction();
   const send = () => {
     if (!text.trim() || disabled) return;
     const typed = text;
     setText('');
+    onSent();
     act(() =>
       call('send', { agentId, text: typed }).catch((error: unknown) => {
         setText(typed);

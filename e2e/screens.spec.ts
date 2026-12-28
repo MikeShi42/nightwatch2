@@ -123,3 +123,41 @@ test('asleep', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Run now' }).waitFor();
   await page.screenshot({ path: `${folder}/13-asleep.png` });
 });
+
+test('agent pages', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.api.setMemory({
+    agentId: 'inbox',
+    text: '**People**\n\nPriya Raman: leads design, likes short answers.\n\n**Working notes**\n\nReceipts go to Money.',
+  });
+  const { agentId } = await night.api.createAgent({ job: 'Watch the bike' });
+  await night.api.addTime({
+    agentId,
+    time: { kind: 'nightly', before: '06:00', task: 'Check the price' },
+  });
+  await night.api.addTime({
+    agentId,
+    time: {
+      kind: 'once',
+      date: '2026-12-29',
+      time: '16:00',
+      task: 'Check the sale',
+    },
+  });
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('button', { name: 'Watch the bike' }).click();
+  await page.getByRole('button', { name: 'Run it once' }).waitFor();
+  await shot('20-new-agent');
+  await page.getByRole('tab', { name: 'Instructions' }).click();
+  await page.getByRole('button', { name: 'Add a time' }).click();
+  await page.getByRole('combobox', { name: 'How often' }).selectOption('Once');
+  await shot('21-instructions');
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page.getByRole('tab', { name: 'Memory' }).click();
+  await page.getByText('Priya Raman').waitFor();
+  await page.getByRole('button', { name: 'Create a new agent' }).click();
+  await shot('22-memory-and-new');
+});
