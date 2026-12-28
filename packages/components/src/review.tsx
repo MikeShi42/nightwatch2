@@ -1,5 +1,5 @@
-import type { HeldAction, HeldItem } from '@nightwatch/shared';
-import { useState } from 'react';
+import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
+import { useId, useState } from 'react';
 import { AgentIcon, Chevron } from './icons.tsx';
 import { Button, Buttons } from './ui.tsx';
 
@@ -15,6 +15,8 @@ export interface ReviewItemProps {
   onToggle: () => void;
   onApprove: (decision: Decision) => void;
   onDecline: () => void;
+  /** The answer to whether it needs asking next time. */
+  onNext: (choice: NextChoice | 'ask') => void;
   /** Why the last try didn't work. */
   problem?: string | undefined;
   busy?: boolean;
@@ -48,8 +50,8 @@ export function resultText(held: HeldAction): string {
  * buttons, so an agent can't fake them. The middle is one of the components.
  */
 export function ReviewItem(props: ReviewItemProps) {
-  const { held, icon, open, onToggle, onApprove, onDecline, problem, busy } =
-    props;
+  const { held, icon, open, onToggle, onApprove, onDecline, onNext } = props;
+  const { problem, busy } = props;
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
@@ -163,7 +165,71 @@ export function ReviewItem(props: ReviewItemProps) {
           )}
         </form>
       )}
+      {held.next && (
+        <NextTime
+          next={held.next}
+          busy={busy}
+          problem={problem}
+          onAnswer={onNext}
+        />
+      )}
     </div>
+  );
+}
+
+/** Whether to ask again. The app checks the choice from then on. */
+function NextTime(props: {
+  next: NonNullable<HeldAction['next']>;
+  busy: boolean | undefined;
+  problem: string | undefined;
+  onAnswer: (choice: NextChoice | 'ask') => void;
+}) {
+  const { next, busy, problem, onAnswer } = props;
+  const [picked, setPicked] = useState(next.options[0]?.choice ?? 'always');
+  const name = useId();
+  return (
+    <form
+      className="nw-item-body nw-next"
+      onSubmit={event => {
+        event.preventDefault();
+        onAnswer(picked);
+      }}
+    >
+      <fieldset>
+        <legend>{next.title}</legend>
+        {next.options.map(({ choice, label }) => (
+          <label key={choice}>
+            <input
+              type="radio"
+              name={name}
+              checked={picked === choice}
+              onChange={() => {
+                setPicked(choice);
+              }}
+            />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+      <Buttons>
+        <Button kind="main" type="submit" disabled={busy}>
+          Allow
+        </Button>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            onAnswer('ask');
+          }}
+        >
+          Keep asking me
+        </Button>
+      </Buttons>
+    </form>
   );
 }
 

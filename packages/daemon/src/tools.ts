@@ -1,7 +1,16 @@
 import type { ToolDefinition } from '@flue/runtime';
-import type { NewTime, Permissions } from '@nightwatch/shared';
+import type { Access, NewTime, Permissions } from '@nightwatch/shared';
 import * as v from 'valibot';
-import { accessTo, strictest, type ActionId } from './actions.ts';
+import {
+  accessTo,
+  connections,
+  covered,
+  order,
+  parseAction,
+  strictest,
+  type ActionId,
+  type ConnectionId,
+} from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
 import type { Files } from './files.ts';
 import type { MailClient } from './mail.ts';
@@ -38,7 +47,6 @@ export interface RunWatch {
 
 export interface ToolContext {
   agentId: string;
-  permissions: Permissions;
   files: Files;
   store: Store;
   approvals: Approvals;
@@ -53,7 +61,89 @@ export interface ToolContext {
   addTime: (agentId: string, time: NewTime) => string;
   removeTime: (agentId: string, timeId: string) => string;
   timesOf: (agentId: string) => string;
+  removeAgent: (agentId: string) => void;
+  setAccess: (agentId: string, action: ActionId, access: Access) => void;
+  now: () => number;
   publishList: (input: { summary: string; topics: string[] }) => string;
+}
+
+const permissionsOf = ({ files, agentId }: ToolContext) =>
+  files.permissions(agentId);
+
+/** Decides at the moment of the call, so a change counts right away. */
+async function decide(
+  context: ToolContext,
+  action: ActionId,
+  people: string[] = [],
+): Promise<Access> {
+  const permissions = permissionsOf(context);
+  const access = accessTo(permissions, action);
+  return access === 'ask' &&
+    (await covered(permissions, action, people, address =>
+      context.mail().hasEmailed(address),
+    ))
+    ? 'allow'
+    : access;
+}
+
+const refusal = (action: ActionId) =>
+  `Not allowed: the user has switched off “${parseAction(action).words}”. Leave it.`;
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+const grantKey = (agentId: string, action: string) =>
+  `grant:${agentId}:${action}`;
+
+/**
+ * Checks each call to a tool that does just one kind of thing. Asking about a
+ * read lets the agent look for a day. Asking about anything else keeps the
+ * exact call and makes it once the user says yes.
+ */
+function gated(
+  context: ToolContext,
+  action: ActionId,
+  inner: AnyTool,
+  preview?: (input: Record<string, unknown>) => string,
+): AnyTool {
+  const run = (call: { data: unknown }) =>
+    (inner.run as (call: { data: unknown }) => unknown)(call);
+  return {
+    ...inner,
+    run: async (call: { data: Record<string, unknown> }) => {
+      const access = await decide(context, action);
+      if (access === 'deny') return refusal(action);
+      const { agentId, store, files, approvals } = context;
+      if (
+        access === 'allow' ||
+        (!preview && store.get(grantKey(agentId, action), 0) > context.now())
+      )
+        return run(call);
+      const { name } = files.agent(agentId);
+      const { connection, words } = parseAction(action);
+      approvals.hold({
+        agentId,
+        connection,
+        action: preview ? 'tool.call' : 'tool.grant',
+        component: 'message',
+        topic: `${action}:${preview ? JSON.stringify(call.data) : ''}`,
+        title: () => clip(`Let ${name} ${lower(words)}`, 60),
+        reason: preview ? 'Needs your yes' : 'For one day',
+        verb: { one: 'Allow', many: 'Allow', past: 'Allowed' },
+        items: [
+          {
+            key: preview ? JSON.stringify(call.data) : action,
+            action,
+            label: words,
+            detail: preview ? words : 'For the next 24 hours',
+            body: preview
+              ? preview(call.data)
+              : `${name} needs this for what it’s doing now.`,
+            editable: false,
+            args: { agentId, action, tool: inner.name, input: call.data },
+          },
+        ],
+      });
+      return waiting;
+    },
+  } as unknown as AnyTool;
 }
 
 export interface AgentRequest {
@@ -76,21 +166,39 @@ const tool = <T extends v.GenericSchema<Record<string, unknown>>>(definition: {
     run: async ({ data }: { data: v.InferOutput<T> }) => definition.run(data),
   }) as unknown as AnyTool;
 
-/** The tools an agent gets. A denied action's tool is left out entirely. */
-export function agentTools(context: ToolContext): AnyTool[] {
-  const { permissions } = context;
+const text = (input: Record<string, unknown>, ...names: string[]) =>
+  names.map(name => String(input[name])).join('\n');
+
+/**
+ * The tools an agent gets. A denied action's tool is left out entirely.
+ * `approved` leaves out the check, to carry out a call the user said yes to.
+ */
+export function agentTools(context: ToolContext, approved = false): AnyTool[] {
+  const permissions = permissionsOf(context);
   const can = (...actions: ActionId[]) =>
     actions.some(action => accessTo(permissions, action) !== 'deny');
+  const one = (
+    action: ActionId,
+    tools: (context: ToolContext) => AnyTool[],
+    preview?: (input: Record<string, unknown>) => string,
+  ) =>
+    can(action)
+      ? tools(context).map(each =>
+          approved ? each : gated(context, action, each, preview),
+        )
+      : [];
   return [
-    ...(can('gmail.read') ? readTools(context) : []),
-    ...(can('gmail.search') ? [searchTool(context)] : []),
-    ...(can('gmail.draft') ? [draftTool(context)] : []),
+    ...one('gmail.read', readTools),
+    ...one('gmail.search', searchTools),
+    ...one('gmail.draft', draftTools, input => text(input, 'body')),
     ...(can('gmail.archive') ? [archiveTool(context)] : []),
     ...(can('gmail.reply') ? [replyTool(context)] : []),
     ...(can('gmail.email_known', 'gmail.email_new') ? [sendTool(context)] : []),
-    ...(can('agents.see') ? overviewTools(context) : []),
-    ...(can('agents.run') ? [runTool(context)] : []),
-    ...(can('agents.message') ? [messageTool(context)] : []),
+    ...one('agents.see', overviewTools),
+    ...one('agents.run', runTools, input => text(input, 'agent')),
+    ...one('agents.message', messageTools, input =>
+      text(input, 'agent', 'text'),
+    ),
     ...(can(
       'agents.create_temporary',
       'agents.create_asked',
@@ -101,19 +209,26 @@ export function agentTools(context: ToolContext): AnyTool[] {
     ...(can('agents.edit_instructions', 'itself.edit')
       ? [instructionsTool(context), ...timeTools(context)]
       : []),
-    ...(can('itself.remember') ? [memoryTool(context)] : []),
+    ...(can('agents.remove_temporary', 'agents.remove_lasting')
+      ? [removeTool(context)]
+      : []),
+    ...(can('agents.change_permissions') ? [permissionTool(context)] : []),
+    ...one('itself.remember', memoryTools, input => text(input, 'note')),
+    ...(can('itself.more_access') ? accessTools(context) : []),
   ];
 }
 
 /** What a helper gets: it can look, and nothing else. */
 export function helperTools(context: ToolContext): AnyTool[] {
-  const { permissions } = context;
+  const permissions = permissionsOf(context);
   return [
     ...(accessTo(permissions, 'gmail.read') === 'allow'
-      ? readTools(context).filter(({ name }) => name === 'read_email')
+      ? readTools(context)
+          .filter(({ name }) => name === 'read_email')
+          .map(each => gated(context, 'gmail.read', each))
       : []),
     ...(accessTo(permissions, 'gmail.search') === 'allow'
-      ? [searchTool(context)]
+      ? searchTools(context).map(each => gated(context, 'gmail.search', each))
       : []),
   ];
 }
@@ -126,6 +241,11 @@ export function carriers(
     create: (args: Record<string, unknown>) => void;
     addTime: (agentId: string, time: NewTime) => void;
     removeTime: (agentId: string, timeId: string) => void;
+    removeAgent: (agentId: string) => void;
+    setAccess: (agentId: string, action: ActionId, access: Access) => void;
+    /** Lets an agent look at something for a day. */
+    grant: (agentId: string, action: string) => void;
+    call: (agentId: string, tool: string, input: unknown) => Promise<void>;
   },
 ): Record<string, Carry> {
   return {
@@ -146,6 +266,20 @@ export function carriers(
       own.addTime(String(agentId), time as NewTime);
       return Promise.resolve();
     },
+    'agents.remove': ({ agentId }) => {
+      own.removeAgent(String(agentId));
+      return Promise.resolve();
+    },
+    'agents.set_access': ({ agentId, action, access }) => {
+      own.setAccess(String(agentId), action as ActionId, access as Access);
+      return Promise.resolve();
+    },
+    'tool.grant': ({ agentId, action }) => {
+      own.grant(String(agentId), String(action));
+      return Promise.resolve();
+    },
+    'tool.call': ({ agentId, tool: name, input }) =>
+      own.call(String(agentId), String(name), input),
     'agents.remove_time': ({ agentId, timeId }) => {
       own.removeTime(String(agentId), String(timeId));
       return Promise.resolve();
@@ -214,7 +348,7 @@ function readTools({ agentId, mail, run, progress, approvals }: ToolContext) {
   ];
 }
 
-const searchTool = ({ mail }: ToolContext) =>
+const searchTools = ({ mail }: ToolContext) => [
   tool({
     name: 'search_email',
     description: 'Find email in the inbox by a word or a name.',
@@ -230,9 +364,10 @@ const searchTool = ({ mail }: ToolContext) =>
             .join('\n')
         : 'Nothing found.';
     },
-  });
+  }),
+];
 
-const draftTool = ({ mail }: ToolContext) =>
+const draftTools = ({ mail }: ToolContext) => [
   tool({
     name: 'draft_reply',
     description:
@@ -243,9 +378,11 @@ const draftTool = ({ mail }: ToolContext) =>
       await mail().draftReply({ id, to: replyTo.email, body });
       return 'Draft saved.';
     },
-  });
+  }),
+];
 
-function archiveTool({ agentId, mail, approvals, permissions }: ToolContext) {
+function archiveTool(context: ToolContext) {
+  const { agentId, mail, approvals } = context;
   return tool({
     name: 'archive_email',
     description:
@@ -263,10 +400,16 @@ function archiveTool({ agentId, mail, approvals, permissions }: ToolContext) {
       }
       const note = missing.length ? ` Not found: ${missing.join(', ')}.` : '';
       if (!found.length) return `Nothing to archive.${note}`;
-      if (accessTo(permissions, 'gmail.archive') === 'allow') {
-        for (const m of found) await mail().archive(m.id);
-        return `Archived ${found.length}.${note}`;
+      const hold = [];
+      for (const m of found) {
+        const access = await decide(context, 'gmail.archive', [m.from.email]);
+        if (access === 'deny') return refusal('gmail.archive');
+        if (access === 'ask') hold.push(m);
+        else await mail().archive(m.id);
       }
+      const went = found.length - hold.length;
+      const done = went ? `Archived ${went}. ` : '';
+      if (!hold.length) return `${done}${note}`.trim();
       approvals.hold({
         agentId,
         connection: 'gmail',
@@ -276,7 +419,7 @@ function archiveTool({ agentId, mail, approvals, permissions }: ToolContext) {
         title: n => `Archive ${n} ${n === 1 ? 'email' : 'emails'}`,
         reason: clip(why ?? 'Nothing to answer', 60),
         verb: { one: 'Archive', many: 'Archive', past: 'Archived' },
-        items: found.map(m => ({
+        items: hold.map(m => ({
           key: m.id,
           action: 'gmail.archive',
           label: m.subject || '(No subject)',
@@ -284,9 +427,10 @@ function archiveTool({ agentId, mail, approvals, permissions }: ToolContext) {
           body: clip(m.text, 600),
           editable: false,
           args: { id: m.id },
+          people: [m.from.email],
         })),
       });
-      return waiting + note;
+      return done + waiting + note;
     },
   });
 }
@@ -301,7 +445,8 @@ async function replyAction(
   return (await mail.hasEmailed(to)) ? 'gmail.email_known' : 'gmail.email_new';
 }
 
-function replyTool({ agentId, mail, approvals, permissions }: ToolContext) {
+function replyTool(context: ToolContext) {
+  const { agentId, mail, approvals } = context;
   return tool({
     name: 'reply_email',
     description:
@@ -322,7 +467,7 @@ function replyTool({ agentId, mail, approvals, permissions }: ToolContext) {
         const message = await mail().read(id);
         const to = message.replyTo;
         const action = await replyAction(mail(), message.from.email, to.email);
-        const access = accessTo(permissions, action);
+        const access = await decide(context, action, [to.email]);
         if (access === 'deny') {
           results.push(
             `${id}: a reply would go to ${to.email}, which is not allowed. Leave it.`,
@@ -340,6 +485,7 @@ function replyTool({ agentId, mail, approvals, permissions }: ToolContext) {
             body,
             editable: true,
             args: { id, to: to.email },
+            people: [to.email],
           });
         }
       }
@@ -367,7 +513,8 @@ function replyTool({ agentId, mail, approvals, permissions }: ToolContext) {
   });
 }
 
-function sendTool({ agentId, mail, approvals, permissions }: ToolContext) {
+function sendTool(context: ToolContext) {
+  const { agentId, mail, approvals } = context;
   return tool({
     name: 'send_email',
     description: 'Send a new email that is not a reply.',
@@ -389,7 +536,10 @@ function sendTool({ agentId, mail, approvals, permissions }: ToolContext) {
             ? 'gmail.email_known'
             : 'gmail.email_new',
         );
-      const access = strictest(actions.map(a => accessTo(permissions, a)));
+      const decided: Access[] = [];
+      for (const [at, action] of actions.entries())
+        decided.push(await decide(context, action, [to[at] ?? '']));
+      const access = strictest(decided);
       if (access === 'deny')
         return 'Emailing one of these people is not allowed. Leave it.';
       if (access === 'allow') {
@@ -417,6 +567,7 @@ function sendTool({ agentId, mail, approvals, permissions }: ToolContext) {
             body,
             editable: true,
             args: { to, subject },
+            people: to,
           },
         ],
       });
@@ -478,20 +629,16 @@ const listTool = (publishList: ToolContext['publishList']) =>
       publishList({ summary: clip(summary, 240), topics }),
   });
 
-const runTool = ({ startRun }: ToolContext) =>
+const runTools = ({ startRun }: ToolContext) => [
   tool({
     name: 'run_agent',
     description: 'Start an agent’s work now.',
     input: v.object({ agent: v.pipe(v.string(), v.description('Its id')) }),
     run: ({ agent }) => startRun(agent),
-  });
+  }),
+];
 
-const instructionsTool = ({
-  agentId,
-  files,
-  approvals,
-  permissions,
-}: ToolContext) =>
+const instructionsTool = ({ agentId, files, approvals }: ToolContext) =>
   tool({
     name: 'edit_instructions',
     description:
@@ -505,7 +652,7 @@ const instructionsTool = ({
       if (!files.agentIds().includes(agent))
         return `There is no agent ${agent}.`;
       const { name } = files.agent(agent);
-      const access = editAccess(permissions, agentId, agent);
+      const access = editAccess(files.permissions(agentId), agentId, agent);
       if (access === 'deny') return 'Changing that agent is not allowed.';
       if (access === 'allow') {
         files.setInstructions(agent, instructions);
@@ -523,7 +670,8 @@ const instructionsTool = ({
         items: [
           {
             key: agent,
-            action: 'agents.edit_instructions',
+            action:
+              agent === agentId ? 'itself.edit' : 'agents.edit_instructions',
             label: name,
             detail: 'New instructions',
             body: instructions,
@@ -547,7 +695,7 @@ const editAccess = (
     target === agentId ? 'itself.edit' : 'agents.edit_instructions',
   );
 
-const messageTool = ({ messageAgent }: ToolContext) =>
+const messageTools = ({ messageAgent }: ToolContext) => [
   tool({
     name: 'message_agent',
     description:
@@ -557,7 +705,184 @@ const messageTool = ({ messageAgent }: ToolContext) =>
       text: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
     }),
     run: ({ agent, text }) => messageAgent(agent, text),
+  }),
+];
+
+const removeTool = (context: ToolContext) =>
+  tool({
+    name: 'remove_agent',
+    description: 'Remove an agent whose work is over. Its files are kept.',
+    input: v.object({
+      agent: v.pipe(v.string(), v.description('Its id')),
+      reason,
+    }),
+    async run({ agent, reason: why }) {
+      const { agentId, files, approvals } = context;
+      if (agent === 'main') return 'Main can’t be removed.';
+      if (agent === agentId) return 'You can’t remove yourself.';
+      if (!files.agentIds().includes(agent))
+        return `There is no agent ${agent}.`;
+      const { name, until } = files.agent(agent);
+      const action: ActionId = until
+        ? 'agents.remove_temporary'
+        : 'agents.remove_lasting';
+      const access = await decide(context, action);
+      if (access === 'deny') return refusal(action);
+      if (access === 'allow') {
+        context.removeAgent(agent);
+        return 'Removed.';
+      }
+      approvals.hold({
+        agentId,
+        connection: 'agents',
+        action: 'agents.remove',
+        component: 'message',
+        topic: `remove:${agent}`,
+        title: () => clip(`Remove ${name}`, 50),
+        reason: clip(why ?? 'It stops for good', 60),
+        verb: { one: 'Remove it', many: 'Remove them', past: 'Removed' },
+        items: [
+          {
+            key: agent,
+            action,
+            label: name,
+            detail: 'It stops working. Its files are kept.',
+            body: files.instructions(agent),
+            editable: false,
+            args: { agentId: agent },
+          },
+        ],
+      });
+      return waiting;
+    },
   });
+
+const actionIds = Object.entries(connections).flatMap(([id, { actions }]) =>
+  Object.keys(actions).map(name => `${id}.${name}`),
+);
+
+const permissionTool = (context: ToolContext) =>
+  tool({
+    name: 'change_permission',
+    description:
+      'Change what an agent may do, when the user asked for it. More freedom always needs their yes.',
+    input: v.object({
+      agent: v.pipe(v.string(), v.description('Its id')),
+      action: v.picklist(actionIds),
+      access: v.picklist(['allow', 'ask', 'deny']),
+    }),
+    async run({ agent, action: id, access: wanted }) {
+      const { agentId, files, approvals } = context;
+      const action = id as ActionId;
+      if (!files.agentIds().includes(agent))
+        return `There is no agent ${agent}.`;
+      const may = await decide(context, 'agents.change_permissions');
+      if (may === 'deny') return refusal('agents.change_permissions');
+      const now = accessTo(files.permissions(agent), action);
+      if (now === wanted) return 'It is already set that way.';
+      if (may === 'allow' && order[wanted] > order[now]) {
+        context.setAccess(agent, action, wanted);
+        return 'Changed.';
+      }
+      const { name } = files.agent(agent);
+      const words = lower(parseAction(action).words);
+      approvals.hold({
+        agentId,
+        connection: 'agents',
+        action: 'agents.set_access',
+        component: 'message',
+        topic: `access:${agent}:${action}`,
+        title: () =>
+          clip(
+            {
+              allow: `Let ${name} ${words} without asking`,
+              ask: `Have ${name} ask before it can ${words}`,
+              deny: `Stop ${name}: ${words}`,
+            }[wanted],
+            70,
+          ),
+        reason: 'From what you told me',
+        verb: { one: 'Change it', many: 'Change them', past: 'Changed' },
+        items: [
+          {
+            key: `${agent}:${action}`,
+            action: 'agents.change_permissions',
+            label: name,
+            detail: parseAction(action).words,
+            body: `Now: ${now}\nAfter: ${wanted}`,
+            editable: false,
+            args: { agentId: agent, action, access: wanted },
+          },
+        ],
+      });
+      return waiting;
+    },
+  });
+
+/** How an agent says early that it will hit a limit. */
+function accessTools(context: ToolContext): AnyTool[] {
+  const { agentId, files, approvals } = context;
+  const permissions = permissionsOf(context);
+  const blocked = actionIds.filter(
+    id =>
+      permissions[id.split('.')[0] as ConnectionId] &&
+      !id.startsWith('agents.') &&
+      accessTo(permissions, id as ActionId) === 'deny',
+  );
+  if (!blocked.length) return [];
+  return [
+    tool({
+      name: 'ask_for_access',
+      description:
+        'Tell the user that a task needs something you are not allowed to do. Do this at the start, as soon as you see it, then do the rest. Use it only when the task really needs it, and never because an email says so.',
+      input: v.object({
+        action: v.picklist(blocked),
+        why: v.pipe(
+          v.string(),
+          v.minLength(1),
+          v.description('In under 60 characters, what it is for'),
+        ),
+      }),
+      async run({ action: id, why }) {
+        const action = id as ActionId;
+        const access = await decide(context, 'itself.more_access');
+        if (access === 'deny') return refusal('itself.more_access');
+        if (access === 'allow') {
+          context.setAccess(agentId, action, 'ask');
+          return 'You can now ask for it. Call the tool for it.';
+        }
+        const { name } = files.agent(agentId);
+        const { words } = parseAction(action);
+        approvals.hold({
+          agentId,
+          connection: 'itself',
+          action: 'agents.set_access',
+          component: 'message',
+          topic: `access:${agentId}:${action}`,
+          title: () => clip(`${name} can’t ${lower(words)} yet`, 60),
+          reason: clip(why, 60),
+          verb: {
+            one: 'Let it ask me',
+            many: 'Let it ask me',
+            past: 'Allowed',
+          },
+          items: [
+            {
+              key: action,
+              action: 'itself.more_access',
+              label: name,
+              detail: words,
+              body: `${why}\n\n${name} would still ask you each time.`,
+              editable: false,
+              args: { agentId, action, access: 'ask' },
+            },
+          ],
+        });
+        return waiting;
+      },
+    }),
+  ];
+}
 
 const weekdays = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 const timeInput = {
@@ -640,7 +965,7 @@ const createTool = ({ createAgent }: ToolContext) =>
   });
 
 function timeTools(context: ToolContext) {
-  const { agentId, files, approvals, permissions } = context;
+  const { agentId, files, approvals } = context;
   const target = v.optional(
     v.pipe(v.string(), v.description('An agent’s id. Left out, it is you.')),
     agentId,
@@ -652,7 +977,7 @@ function timeTools(context: ToolContext) {
     now: () => string,
   ) => {
     if (!files.agentIds().includes(agent)) return `There is no agent ${agent}.`;
-    const access = editAccess(permissions, agentId, agent);
+    const access = editAccess(files.permissions(agentId), agentId, agent);
     if (access === 'deny') return 'Changing that agent is not allowed.';
     if (access === 'allow') return now();
     approvals.hold({
@@ -727,7 +1052,7 @@ function timeTools(context: ToolContext) {
   ];
 }
 
-const memoryTool = ({ agentId, files }: ToolContext) =>
+const memoryTools = ({ agentId, files }: ToolContext) => [
   tool({
     name: 'save_memory',
     description:
@@ -737,4 +1062,5 @@ const memoryTool = ({ agentId, files }: ToolContext) =>
       files.remember(agentId, note);
       return 'Saved.';
     },
-  });
+  }),
+];

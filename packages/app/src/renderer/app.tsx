@@ -171,19 +171,21 @@ function Main({ state }: { state: AppState }) {
           </span>
           {agentId && state.setup.stage === 'done' && (
             <div className="tabs" role="tablist">
-              {(['chat', 'instructions', 'memory'] as const).map(name => (
-                <button
-                  type="button"
-                  role="tab"
-                  key={name}
-                  aria-selected={tab === name}
-                  onClick={() => {
-                    setTab(name);
-                  }}
-                >
-                  {name.charAt(0).toUpperCase() + name.slice(1)}
-                </button>
-              ))}
+              {(['chat', 'instructions', 'permissions', 'memory'] as const).map(
+                name => (
+                  <button
+                    type="button"
+                    role="tab"
+                    key={name}
+                    aria-selected={tab === name}
+                    onClick={() => {
+                      setTab(name);
+                    }}
+                  >
+                    {name.charAt(0).toUpperCase() + name.slice(1)}
+                  </button>
+                ),
+              )}
             </div>
           )}
         </header>

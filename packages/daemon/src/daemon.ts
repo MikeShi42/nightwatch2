@@ -1,5 +1,6 @@
 import type { AgentReply } from '@flue/sdk';
 import type {
+  Access,
   AgentDetail,
   ApiInput,
   ApiMethod,
@@ -18,7 +19,13 @@ import { TimeSchema } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import * as v from 'valibot';
-import { accessTo, describeAccess, exceeds, type ActionId } from './actions.ts';
+import {
+  accessTo,
+  describeAccess,
+  exceeds,
+  parseAction,
+  type ActionId,
+} from './actions.ts';
 import { Agents, type AgentSetup } from './agents.ts';
 import { Approvals } from './approvals.ts';
 import type { Clock } from './clock.ts';
@@ -43,9 +50,11 @@ import {
   main,
   newAgentPermissions,
   runBrief,
+  startingAccess,
 } from './starters.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
 import type { System } from './system.ts';
+import { permissionPage, withoutRule } from './permission-page.ts';
 import {
   agentTools,
   carriers,
@@ -198,6 +207,23 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       addTime: (agentId, time) => void addTime(agentId, time),
       removeTime: (agentId, timeId) => void removeTime(agentId, timeId),
+      removeAgent(agentId) {
+        inBackground(removeAgent(agentId));
+      },
+      setAccess,
+      grant(agentId, action) {
+        store.set(`grant:${agentId}:${action}`, clock.now() + 24 * 60 * MINUTE);
+      },
+      async call(agentId, name, input) {
+        const tool = agentTools(toolContext(agentId), true).find(
+          each => each.name === name,
+        );
+        if (!tool)
+          throw new Error('This agent is no longer allowed to do that.');
+        await (tool.run as (call: { data: unknown }) => unknown)({
+          data: input,
+        });
+      },
     }),
     changed,
     tell(agentId, body) {
@@ -213,6 +239,55 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     },
   });
 
+  /** One action, for one agent. "Don't ask again" for it starts over. */
+  function setAccess(agentId: string, action: ActionId, access: Access) {
+    const { connection, name } = parseAction(action);
+    const permissions = files.permissions(agentId);
+    const current = permissions[connection] ?? { on: true, actions: {} };
+    // Switching one action on in a connection that is off leaves the rest off.
+    const actions = current.on
+      ? current.actions
+      : Object.fromEntries(
+          Object.keys(current.actions).map(key => [key, 'deny' as const]),
+        );
+    permissions[connection] = {
+      on: current.on || access !== 'deny',
+      actions: { ...actions, [name]: access },
+      rules: (current.rules ?? []).filter(rule => rule.action !== name),
+    };
+    files.setPermissions(agentId, permissions);
+    approvals.recheck(agentId);
+    changed();
+  }
+
+  const toolContext = (agentId: string): ToolContext => ({
+    agentId,
+    files,
+    store,
+    approvals,
+    mail,
+    run: () => active.get(agentId)?.watch,
+    progress: changed,
+    startRun(target) {
+      if (target === 'main' || !files.agentIds().includes(target))
+        return `There is no agent ${target} to run.`;
+      if (active.has(target)) return 'It is already running.';
+      inBackground(run(target, 'user', null));
+      return 'Started. The user can see its progress.';
+    },
+    messageAgent: (to, text) => messageAgent(agentId, to, text),
+    createAgent: request => requestAgent(agentId, request),
+    addTime,
+    removeTime,
+    timesOf,
+    publishList,
+    removeAgent(target) {
+      inBackground(removeAgent(target));
+    },
+    setAccess,
+    now: () => clock.now(),
+  });
+
   function agentSetup(agentId: string): AgentSetup {
     const { name } = files.agent(agentId);
     const permissions = files.permissions(agentId);
@@ -223,29 +298,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const today = new Date(clock.now()).toLocaleDateString('en-US', {
       dateStyle: 'full',
     });
-    const context: ToolContext = {
-      agentId,
-      permissions,
-      files,
-      store,
-      approvals,
-      mail,
-      run: () => active.get(agentId)?.watch,
-      progress: changed,
-      startRun(target) {
-        if (target === 'main' || !files.agentIds().includes(target))
-          return `There is no agent ${target} to run.`;
-        if (active.has(target)) return 'It is already running.';
-        inBackground(run(target, 'user', null));
-        return 'Started. The user can see its progress.';
-      },
-      messageAgent: (to, text) => messageAgent(agentId, to, text),
-      createAgent: request => requestAgent(agentId, request),
-      addTime,
-      removeTime,
-      timesOf,
-      publishList,
-    };
+    const context = toolContext(agentId);
     const helpers = helperTools(context);
     return {
       model: files.settings().model?.id ?? '',
@@ -266,7 +319,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           access.ask.length &&
             `The user is asked first: ${words(access.ask)}. Call the tool anyway. It waits for their yes while you carry on.`,
           access.deny.length &&
-            `You can’t: ${words(access.deny)}. Plan around it and don’t offer it.`,
+            `You can’t: ${words(access.deny)}. Before you start, check whether the task needs one of these. If it does, call ask_for_access first if you have it, then do the rest. Otherwise plan around it.`,
         ]
           .filter(Boolean)
           .join('\n'),
@@ -369,7 +422,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   function requestAgent(by: string, request: AgentRequest): string {
     const parent = files.permissions(by);
     const permissions = newAgentPermissions(
-      request.gmail && files.settings().connections.gmail !== null,
+      request.gmail && files.settings().connections.gmail ? ['gmail'] : [],
     );
     const action: ActionId = request.temporaryUntil
       ? 'agents.create_temporary'
@@ -1057,7 +1110,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       return {
         agentId: addAgent(
           { name, instructions: text, gmail },
-          newAgentPermissions(gmail),
+          newAgentPermissions(gmail ? ['gmail'] : []),
         ),
       };
     }),
@@ -1082,6 +1135,51 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         files.updateAgent(agentId, { until });
       }
       if (whenBusy) files.setSchedule(agentId, { whenBusy });
+    }),
+    permissions: later(({ agentId }) => {
+      needAgent(agentId);
+      const { gmail } = files.settings().connections;
+      return permissionPage({
+        agentId,
+        name: files.agent(agentId).name,
+        permissions: files.permissions(agentId),
+        accounts: gmail ? { gmail: gmail.address } : {},
+        whoHas(connection) {
+          const other = files
+            .agentIds()
+            .find(
+              id => id !== agentId && files.permissions(id)[connection]?.on,
+            );
+          return other && files.agent(other).name;
+        },
+      });
+    }),
+    setAccess: later(({ agentId, connection, actions, access }) => {
+      needAgent(agentId);
+      const wanted = actions.map(name => `${connection}.${name}` as ActionId);
+      for (const action of wanted) parseAction(action);
+      for (const action of wanted) setAccess(agentId, action, access);
+    }),
+    switchConnection: later(({ agentId, connection, on }) => {
+      needAgent(agentId);
+      const start = startingAccess[connection];
+      if (!start) throw new Error('That can’t be switched.');
+      const permissions = files.permissions(agentId);
+      files.setPermissions(agentId, {
+        ...permissions,
+        [connection]: { ...(permissions[connection] ?? start), on },
+      });
+      approvals.recheck(agentId);
+    }),
+    forgetRule: later(({ agentId, index }) => {
+      needAgent(agentId);
+      files.setPermissions(
+        agentId,
+        withoutRule(files.permissions(agentId), index),
+      );
+    }),
+    answerNext: later(({ heldId, choice }) => {
+      approvals.answerNext(heldId, choice);
     }),
     approve: later(({ heldId, include, edits }) =>
       approvals.approve(heldId, include, edits),

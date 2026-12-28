@@ -105,6 +105,9 @@ export function ReviewItems({
           onDecline={() => {
             decline(held);
           }}
+          onNext={choice => {
+            answer(held, () => call('answerNext', { heldId: held.id, choice }));
+          }}
         />
       ))}
     </div>

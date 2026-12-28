@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { NewTimeSchema } from './config.ts';
+import { AccessSchema, NewTimeSchema } from './config.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
@@ -42,6 +42,26 @@ export const AppMethods = {
     agentId: id,
     whenBusy: v.optional(v.picklist(['wait', 'run'])),
     until: v.optional(v.nullable(v.pipe(v.string(), v.isoDate()))),
+  }),
+  permissions: agent,
+  setAccess: v.object({
+    agentId: id,
+    connection: id,
+    actions: v.pipe(v.array(id), v.minLength(1)),
+    access: AccessSchema,
+  }),
+  switchConnection: v.object({
+    agentId: id,
+    connection: id,
+    on: v.boolean(),
+  }),
+  forgetRule: v.object({
+    agentId: id,
+    index: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  }),
+  answerNext: v.object({
+    heldId: id,
+    choice: v.picklist(['people', 'known', 'always', 'ask']),
   }),
   approve: v.object({
     heldId: id,

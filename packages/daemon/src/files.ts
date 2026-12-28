@@ -183,6 +183,10 @@ export class Files {
     this.setSchedule(id, { runs: runs.filter(run => run.id !== timeId) });
   }
 
+  setPermissions(id: string, permissions: Permissions) {
+    this.#writeJson(`agents/${id}/permissions.json`, permissions);
+  }
+
   setMemory(id: string, text: string) {
     this.#write(
       `agents/${id}/memory.md`,

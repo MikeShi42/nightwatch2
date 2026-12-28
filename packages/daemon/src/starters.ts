@@ -5,28 +5,31 @@ export const agentIcons = ['house', 'briefing', 'money', 'deals'];
 
 const itself: Permissions[string] = {
   on: true,
-  actions: { edit: 'allow', remember: 'allow' },
+  actions: { edit: 'allow', remember: 'allow', more_access: 'ask' },
+};
+
+/** What an account starts with once it is switched on for an agent. */
+export const startingAccess: Record<string, Permissions[string]> = {
+  gmail: {
+    on: true,
+    actions: {
+      read: 'allow',
+      search: 'allow',
+      draft: 'allow',
+      archive: 'ask',
+      reply: 'ask',
+      email_known: 'ask',
+      email_new: 'deny',
+      delete: 'deny',
+    },
+  },
 };
 
 /** Where every new agent starts: it can look, and asks before it acts. */
-export const newAgentPermissions = (gmail: boolean): Permissions => ({
-  ...(gmail
-    ? {
-        gmail: {
-          on: true,
-          actions: {
-            read: 'allow',
-            search: 'allow',
-            draft: 'allow',
-            archive: 'ask',
-            reply: 'ask',
-            email_known: 'ask',
-            email_new: 'deny',
-            delete: 'deny',
-          },
-        },
-      }
-    : {}),
+export const newAgentPermissions = (accounts: string[]): Permissions => ({
+  ...Object.fromEntries(
+    Object.entries(startingAccess).filter(([id]) => accounts.includes(id)),
+  ),
   agents: {
     on: true,
     actions: {
@@ -37,6 +40,9 @@ export const newAgentPermissions = (gmail: boolean): Permissions => ({
       create_asked: 'ask',
       create_unasked: 'ask',
       edit_instructions: 'deny',
+      change_permissions: 'deny',
+      remove_temporary: 'deny',
+      remove_lasting: 'deny',
     },
   },
   itself,
@@ -62,6 +68,9 @@ Write like a person. One pick, one reason, no reports in chat.`,
         create_asked: 'allow',
         create_unasked: 'ask',
         edit_instructions: 'ask',
+        change_permissions: 'ask',
+        remove_temporary: 'allow',
+        remove_lasting: 'ask',
       },
     },
     itself,
@@ -83,7 +92,7 @@ export const inbox: NewAgent = {
   file: { name: 'Inbox', icon: 'inbox' },
   instructions: `Keep the inbox down to what needs me. Draft replies, line up the noise to archive, and put deadlines first.`,
   permissions: {
-    ...newAgentPermissions(true),
+    ...newAgentPermissions(['gmail']),
   },
   schedule: {
     runs: [

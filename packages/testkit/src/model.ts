@@ -15,7 +15,7 @@ export interface Turn {
   seen: string;
   tools: string[];
 }
-export type Script = (turn: Turn) => Reply;
+export type Script = (turn: Turn) => Reply | Promise<Reply>;
 
 /**
  * A model that follows a script per agent. An agent with nothing scripted
@@ -75,7 +75,8 @@ export class ScriptedModel implements ModelSource {
           ),
         );
         const next = agent ? this.#scripts.get(agent)?.shift() : undefined;
-        const reply = typeof next === 'function' ? next(turn) : (next ?? 'OK.');
+        const reply =
+          typeof next === 'function' ? await next(turn) : (next ?? 'OK.');
         return typeof reply === 'string'
           ? fauxAssistantMessage(reply)
           : fauxAssistantMessage(

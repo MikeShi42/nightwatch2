@@ -779,3 +779,121 @@ strong {
   font-size: 13px;
   color: var(--muted);
 }
+
+.access-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+}
+.access-title strong {
+  font-weight: 600;
+}
+.access-title small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.access-group {
+  border-top: 1px solid var(--line);
+}
+.access-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 36px;
+}
+.access-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.access-open strong {
+  flex: none;
+  font-weight: 500;
+}
+.access-open > span:last-child {
+  font-size: 14px;
+  color: var(--muted);
+}
+.access-open .nw-chevron {
+  transform: rotate(-90deg);
+}
+.access-open .nw-chevron[data-open='true'] {
+  transform: none;
+}
+.access-actions {
+  padding: 0 0 8px 22px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.access-choice {
+  flex: none;
+  display: flex;
+  background: var(--well);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 2px;
+}
+.access-choice button {
+  --own: var(--primary);
+  --on-own: var(--on-primary);
+  min-height: 28px;
+  width: 54px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.access-choice [data-access='ask'] {
+  --own: var(--ask);
+  --on-own: #1a140a;
+}
+.access-choice [data-access='deny'] {
+  --own: #4a4a50;
+  --on-own: #fff;
+}
+.access-choice [aria-pressed='true'] {
+  background: var(--own);
+  color: var(--on-own);
+}
+.access-choice [aria-pressed='mixed'] {
+  box-shadow: inset 0 0 0 1px var(--own);
+  color: var(--own);
+}
+.access-choice [data-access='deny'][aria-pressed='mixed'] {
+  box-shadow: inset 0 0 0 1px #7c7c82;
+  color: var(--text);
+}
+
+.knob {
+  flex: none;
+  width: 38px;
+  height: 22px;
+  border: 0;
+  border-radius: 11px;
+  padding: 2px;
+  display: flex;
+  background: #3a3a3f;
+}
+.knob::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+}
+.knob[aria-checked='true'] {
+  justify-content: flex-end;
+  background: #5ba3a6;
+}

@@ -42,6 +42,15 @@ export const connections = {
         name: 'Edit instructions and times',
         group: 'Reversible',
       },
+      change_permissions: { name: 'Change permissions', group: 'Reversible' },
+      remove_temporary: {
+        name: 'Remove temporary agents',
+        group: 'Non-reversible',
+      },
+      remove_lasting: {
+        name: 'Remove lasting agents',
+        group: 'Non-reversible',
+      },
     },
   },
   itself: {
@@ -49,6 +58,7 @@ export const connections = {
     actions: {
       edit: { name: 'Edit its instructions and times', group: 'Reversible' },
       remember: { name: 'Save memories', group: 'Reversible' },
+      more_access: { name: 'Ask for more access', group: 'Reversible' },
     },
   },
 } as const satisfies Record<
@@ -73,7 +83,43 @@ export function accessTo(permissions: Permissions, action: ActionId): Access {
   return rules?.on ? (rules.actions[name] ?? 'deny') : 'deny';
 }
 
-const order: Record<Access, number> = { allow: 0, ask: 1, deny: 2 };
+/** Splits an id, and refuses one that doesn't exist. */
+export function parseAction(id: string) {
+  const [connection = '', name = ''] = id.split('.');
+  const known = (
+    connections as Record<
+      string,
+      { actions: Record<string, { name: string; group: ActionGroup }> }
+    >
+  )[connection]?.actions[name];
+  if (!known) throw new Error(`There is no action ${id}.`);
+  return { connection, name, words: known.name };
+}
+
+/** Whether "don't ask again" covers all of these people. */
+export async function covered(
+  permissions: Permissions,
+  action: ActionId,
+  people: string[],
+  hasEmailed: (address: string) => Promise<boolean>,
+): Promise<boolean> {
+  const { connection, name } = parseAction(action);
+  const rules = (permissions[connection]?.rules ?? []).filter(
+    rule => rule.action === name,
+  );
+  if (!rules.length || !people.length) return false;
+  const named = new Set(
+    rules.flatMap(({ who }) => (who === 'known' ? [] : who)),
+  );
+  const known = rules.some(({ who }) => who === 'known');
+  for (const person of people) {
+    if (named.has(person.toLowerCase())) continue;
+    if (!known || !(await hasEmailed(person))) return false;
+  }
+  return true;
+}
+
+export const order: Record<Access, number> = { allow: 0, ask: 1, deny: 2 };
 export const strictest = (access: Access[]): Access =>
   access.reduce((a, b) => (order[b] > order[a] ? b : a), 'allow');
 

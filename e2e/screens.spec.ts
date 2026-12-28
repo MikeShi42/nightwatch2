@@ -161,3 +161,42 @@ test('agent pages', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Create a new agent' }).click();
   await shot('22-memory-and-new');
 });
+
+test('permissions', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  night.model.script(
+    'Inbox',
+    [
+      {
+        call: 'reply_email',
+        args: { replies: [{ id: '1', body: 'Thursday works.' }] },
+      },
+      {
+        call: 'ask_for_access',
+        args: { action: 'gmail.email_new', why: 'The venue is new to you' },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await page.getByRole('radio').first().waitFor();
+  await shot('30-next-time');
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await page.getByRole('button', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await page
+    .getByRole('button', { name: /^Non-reversible/ })
+    .first()
+    .click();
+  await shot('31-permissions');
+  await page.getByRole('button', { name: 'Main' }).click();
+  await page.getByRole('tab', { name: 'Permissions' }).click();
+  await page.getByText('What Main can do').waitFor();
+  await shot('32-main-permissions');
+});

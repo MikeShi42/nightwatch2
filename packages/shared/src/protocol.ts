@@ -1,4 +1,4 @@
-import type { NewTime } from './config.ts';
+import type { Access, NewTime } from './config.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
@@ -70,6 +70,27 @@ export interface HeldAction {
   createdAt: number;
   expiresAt: number;
   decidedAt: number | null;
+  /** Asked once after a yes: whether it needs asking next time. */
+  next?: { title: string; options: { choice: NextChoice; label: string }[] };
+}
+
+/** Who a "don't ask again" covers. The app checks it, not the agent. */
+export type NextChoice = 'people' | 'known' | 'always';
+
+export interface PermissionPage {
+  connections: {
+    id: string;
+    name: string;
+    note: string;
+    on: boolean;
+    /** Off hides the whole connection from the agent. */
+    canSwitch: boolean;
+    groups: {
+      name: string;
+      actions: { id: string; name: string; access: Access }[];
+    }[];
+  }[];
+  rules: { text: string }[];
 }
 
 export interface ReviewList {
@@ -208,6 +229,20 @@ export interface Api {
     whenBusy?: 'wait' | 'run' | undefined;
     until?: string | null | undefined;
   }): void;
+  permissions(input: { agentId: string }): PermissionPage;
+  setAccess(input: {
+    agentId: string;
+    connection: string;
+    actions: string[];
+    access: Access;
+  }): void;
+  switchConnection(input: {
+    agentId: string;
+    connection: string;
+    on: boolean;
+  }): void;
+  forgetRule(input: { agentId: string; index: number }): void;
+  answerNext(input: { heldId: string; choice: NextChoice | 'ask' }): void;
   approve(input: {
     heldId: string;
     include: string[];

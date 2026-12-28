@@ -20,13 +20,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Instructions, Memory } from './agent-pages.tsx';
+import { Permissions } from './permissions.tsx';
 import { FirstRun, NewAgentCard } from './first-run.tsx';
 import { KeyHints, ReviewItems } from './review-list.tsx';
 import { call, useConversation } from './store.ts';
 import { useAction } from './use-action.ts';
 
 const none: ChatEntry[] = [];
-export type Tab = 'chat' | 'instructions' | 'memory';
+export type Tab = 'chat' | 'instructions' | 'permissions' | 'memory';
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
 /** A list made overnight is for the morning. One made by day is just a list. */
@@ -120,6 +121,9 @@ export function Chat({
               }}
             />
           )}
+          {tab === 'permissions' && (
+            <Permissions agentId={agentId} name={name} />
+          )}
           {tab === 'memory' && <Memory agentId={agentId} />}
           {tab === 'chat' && (
             <>
@@ -181,9 +185,11 @@ export function Chat({
             ? 'Tell me what to change'
             : tab === 'instructions'
               ? `Tell ${name} what to change`
-              : tab === 'memory'
-                ? `Tell ${name} what to fix, add or forget`
-                : `Message ${name}`
+              : tab === 'permissions'
+                ? `Tell ${name} what it can do`
+                : tab === 'memory'
+                  ? `Tell ${name} what to fix, add or forget`
+                  : `Message ${name}`
         }
         onSent={() => {
           onTab('chat');

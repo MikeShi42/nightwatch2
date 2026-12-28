@@ -62,6 +62,16 @@ export const PermissionsSchema = v.record(
   v.object({
     on: v.boolean(),
     actions: v.record(v.string(), AccessSchema),
+    /** What needs no question, although the action is set to ask. */
+    rules: v.optional(
+      v.array(
+        v.object({
+          action: v.string(),
+          /** These addresses, or anyone the user has emailed before. */
+          who: v.union([v.array(v.string()), v.literal('known')]),
+        }),
+      ),
+    ),
   }),
 );
 export type Permissions = v.InferOutput<typeof PermissionsSchema>;

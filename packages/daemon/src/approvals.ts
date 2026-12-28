@@ -1,6 +1,6 @@
-import type { HeldItem } from '@nightwatch/shared';
+import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
-import { accessTo, type ActionId } from './actions.ts';
+import { accessTo, parseAction, type ActionId } from './actions.ts';
 import type { Clock } from './clock.ts';
 import type { Files } from './files.ts';
 import type { HeldRecord, Store } from './store.ts';
@@ -18,6 +18,8 @@ export interface HoldItem {
   subject?: string;
   editable: boolean;
   args: Record<string, unknown>;
+  /** Whose addresses it involves, for "don't ask again". */
+  people?: string[];
 }
 
 export interface HoldRequest {
@@ -93,9 +95,9 @@ export class Approvals {
         this.#store.saveHeld({ ...old, items: kept });
       }
     }
-    for (const { args: exact, action, ...item } of request.items) {
+    for (const { args: exact, action, people, ...item } of request.items) {
       items.set(item.key, { ...item, status: 'pending' });
-      args[item.key] = { ...exact, $action: action };
+      args[item.key] = { ...exact, $action: action, $people: people ?? [] };
     }
     const held: HeldRecord = {
       id: randomUUID(),
@@ -177,8 +179,86 @@ export class Approvals {
     held.status = chosen.some(item => item.status === 'failed')
       ? 'failed'
       : 'done';
+    if (held.status === 'done' && !Object.keys(edits).length)
+      this.#askAboutNext(held, chosen);
     this.#save(held);
     this.#tellSoon();
+  }
+
+  /** Once per agent and action, so the question can't become a habit. */
+  #askAboutNext(held: HeldRecord, done: HeldItem[]) {
+    const exact = done.map(({ key }) => held.args[key]);
+    const actions = new Set(exact.map(args => args?.$action as ActionId));
+    const [action] = actions;
+    if (!action || actions.size > 1) return;
+    const asked = `asked-next:${held.agentId}:${action}`;
+    const people = exact.flatMap(args => (args?.$people ?? []) as string[]);
+    const next = nextTime(
+      this.#files.agent(held.agentId).name,
+      action,
+      new Set(people).size,
+      done[0]?.label ?? '',
+    );
+    if (!next || this.#store.get<boolean>(asked, false)) return;
+    this.#store.set(asked, true);
+    held.next = next;
+  }
+
+  answerNext(id: string, choice: NextChoice | 'ask') {
+    const held = this.#store.held(id);
+    if (!held?.next) throw new Error('That was already answered.');
+    const { next, ...rest } = held;
+    if (choice !== 'ask') {
+      if (!next.options.some(option => option.choice === choice))
+        throw new Error('That isn’t one of the choices.');
+      const exact = held.items
+        .filter(({ status }) => status === 'done')
+        .map(({ key }) => held.args[key]);
+      const { connection, name } = parseAction(String(exact[0]?.$action));
+      const permissions = this.#files.permissions(held.agentId);
+      const current = permissions[connection];
+      // The user may have denied it since. That stands.
+      if (current?.actions[name] === 'ask') {
+        const people = exact.flatMap(args =>
+          (args?.$people as string[]).map(person => person.toLowerCase()),
+        );
+        permissions[connection] =
+          choice === 'always'
+            ? { ...current, actions: { ...current.actions, [name]: 'allow' } }
+            : {
+                ...current,
+                rules: [
+                  ...(current.rules ?? []),
+                  {
+                    action: name,
+                    who: choice === 'known' ? 'known' : [...new Set(people)],
+                  },
+                ],
+              };
+        this.#files.setPermissions(held.agentId, permissions);
+      }
+    }
+    this.#save(rest);
+  }
+
+  /** Takes back what the agent may no longer do. */
+  recheck(agentId: string) {
+    const permissions = this.#files.permissions(agentId);
+    for (const held of this.#store.heldWithStatus('pending')) {
+      if (held.agentId !== agentId) continue;
+      const kept = held.items.filter(
+        ({ key }) =>
+          accessTo(permissions, held.args[key]?.$action as ActionId) !== 'deny',
+      );
+      if (!kept.length)
+        this.#save({
+          ...held,
+          status: 'replaced',
+          decidedAt: this.#clock.now(),
+        });
+      else if (kept.length < held.items.length)
+        this.#save({ ...held, items: kept });
+    }
   }
 
   decline(id: string) {
@@ -216,6 +296,68 @@ export class Approvals {
   close() {
     this.#cancelTell?.();
   }
+}
+
+/** Actions a yes can cover from now on, and how to say it. */
+const repeatable: Partial<
+  Record<ActionId, { do: string; to?: 'To' | 'From' }>
+> = {
+  'gmail.reply': { do: 'reply', to: 'To' },
+  'gmail.email_known': { do: 'send', to: 'To' },
+  'gmail.email_new': { do: 'send', to: 'To' },
+  'gmail.archive': { do: 'archive', to: 'From' },
+  'gmail.draft': { do: 'write drafts' },
+  'agents.edit_instructions': { do: 'change instructions' },
+  'agents.create_asked': { do: 'create agents you ask for' },
+  'itself.edit': { do: 'change its own instructions' },
+};
+
+function nextTime(
+  agent: string,
+  action: ActionId,
+  people: number,
+  only: string,
+): HeldAction['next'] {
+  const words = repeatable[action];
+  if (!words) return undefined;
+  const { to } = words;
+  return {
+    title: `Next time, can ${agent} ${words.do} without asking?`,
+    options: to
+      ? [
+          ...(people
+            ? [
+                {
+                  choice: 'people' as const,
+                  label:
+                    people === 1 && to === 'To'
+                      ? `To ${only}`
+                      : people === 1
+                        ? 'From this sender'
+                        : `${to} these ${people} ${to === 'To' ? 'people' : 'senders'}`,
+                },
+              ]
+            : []),
+          ...(action === 'gmail.reply'
+            ? [
+                {
+                  choice: 'known' as const,
+                  label: 'To anyone I’ve emailed before',
+                },
+              ]
+            : []),
+          {
+            choice: 'always',
+            label:
+              to === 'From'
+                ? 'Any email'
+                : action === 'gmail.email_known'
+                  ? 'To anyone I’ve emailed before'
+                  : 'To anyone',
+          },
+        ]
+      : [{ choice: 'always', label: 'Every time' }],
+  };
 }
 
 function outcome(held: HeldRecord): string {
