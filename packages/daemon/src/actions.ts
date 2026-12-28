@@ -1,0 +1,73 @@
+import type { Access, Permissions } from '@nightwatch/shared';
+
+export type ActionGroup = 'Read-only' | 'Reversible' | 'Non-reversible';
+
+/** Every action an agent can be allowed, asked about or denied. */
+export const connections = {
+  gmail: {
+    name: 'Gmail',
+    actions: {
+      read: { name: 'Read messages', group: 'Read-only' },
+      search: { name: 'Search', group: 'Read-only' },
+      draft: { name: 'Write drafts', group: 'Reversible' },
+      archive: { name: 'Archive', group: 'Reversible' },
+      reply: { name: 'Reply in a thread you’re in', group: 'Non-reversible' },
+      email_known: {
+        name: 'Email people you’ve emailed before',
+        group: 'Non-reversible',
+      },
+      email_new: { name: 'Email anyone else', group: 'Non-reversible' },
+      delete: { name: 'Delete for good', group: 'Non-reversible' },
+    },
+  },
+  agents: {
+    name: 'Your agents',
+    actions: {
+      see: { name: 'See what every agent did', group: 'Read-only' },
+      run: { name: 'Start or pause a run', group: 'Reversible' },
+      edit_instructions: { name: 'Edit instructions', group: 'Reversible' },
+    },
+  },
+  itself: {
+    name: 'Itself',
+    actions: { remember: { name: 'Save memories', group: 'Reversible' } },
+  },
+} as const satisfies Record<
+  string,
+  {
+    name: string;
+    actions: Record<string, { name: string; group: ActionGroup }>;
+  }
+>;
+
+export type ConnectionId = keyof typeof connections;
+export type ActionId = {
+  [
+    C in ConnectionId
+  ]: `${C}.${keyof (typeof connections)[C]['actions'] & string}`;
+}[ConnectionId];
+
+/** The one place that decides. Anything not written down is denied. */
+export function accessTo(permissions: Permissions, action: ActionId): Access {
+  const [connection, name] = action.split('.') as [string, string];
+  const rules = permissions[connection];
+  return rules?.on ? (rules.actions[name] ?? 'deny') : 'deny';
+}
+
+const order: Record<Access, number> = { allow: 0, ask: 1, deny: 2 };
+export const strictest = (access: Access[]): Access =>
+  access.reduce((a, b) => (order[b] > order[a] ? b : a), 'allow');
+
+/** What an agent can do, in words, for its card and its own prompt. */
+export function describeAccess(permissions: Permissions) {
+  const words: Record<Access, string[]> = { allow: [], ask: [], deny: [] };
+  for (const [id, connection] of Object.entries(connections) as [
+    string,
+    { actions: Record<string, { name: string }> },
+  ][]) {
+    if (!(id in permissions)) continue;
+    for (const [action, { name }] of Object.entries(connection.actions))
+      words[accessTo(permissions, `${id}.${action}` as ActionId)].push(name);
+  }
+  return words;
+}

@@ -1,0 +1,125 @@
+import type { Harness } from '@nightwatch/testkit';
+import { test } from './app.ts';
+
+// Pictures for people to compare with the design. Not a check.
+const folder = process.env.SCREENS;
+test.skip(!folder, 'Set SCREENS to a folder to take pictures.');
+
+const work: Parameters<Harness['model']['script']>[1][] = [
+  [{ call: 'list_new_email' }],
+  [{ call: 'read_email', args: { ids: ['1'] } }],
+  [
+    {
+      call: 'reply_email',
+      args: {
+        replies: [
+          {
+            id: '1',
+            body: 'Hi Priya, Thursday at 2:00 works for me. I’ll bring the updated onboarding flow.',
+          },
+        ],
+        title: 'Reply to Priya about Thursday',
+        reason: 'You’re free at 2:00',
+      },
+    },
+    {
+      call: 'archive_email',
+      args: { ids: ['2', '3'], reason: 'None from a person' },
+    },
+  ],
+  'Went through 3 emails. Nothing else needs you.',
+];
+
+test('first run', async ({ night, open }) => {
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('button', { name: 'Use Test model' }).waitFor();
+  await shot('1-model');
+  await page.getByRole('button', { name: 'Use Test model' }).click();
+  await page.getByRole('button', { name: 'Clear my inbox' }).waitFor();
+  await shot('2-job');
+  await page.getByRole('button', { name: 'Clear my inbox' }).click();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await shot('3-connect');
+  await page
+    .getByRole('textbox', { name: 'Your Gmail address' })
+    .fill('maya@fernhill.example');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'See the agent' }).click();
+  await page.getByRole('button', { name: 'Run it once' }).waitFor();
+  await shot('4-agent');
+  night.model.script('Inbox', ...work);
+  const paused = night.model.pause();
+  await page.getByRole('button', { name: 'Run it once' }).click();
+  await paused.reached;
+  await page.getByText('tokens so far').waitFor();
+  await shot('5-running');
+  paused.open();
+  await page.getByRole('button', { name: 'Run it every night' }).waitFor();
+  await shot('6-check');
+  await page.getByRole('button', { name: 'Run it every night' }).click();
+  await page.getByRole('heading', { level: 1 }).waitFor();
+  await shot('7-after');
+});
+
+test('morning', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'nightly' });
+  night.system.idle = 3600;
+  night.model.script('Inbox', ...work);
+  night.model.script('Main', [
+    {
+      call: 'publish_list',
+      args: {
+        summary:
+          'Inbox went through 3 emails overnight. Priya is the only one waiting on you.',
+        topics: ['reply:1', 'archive-email'],
+      },
+    },
+  ]);
+  night.clock.advanceTo('2026-12-28T22:01:00-08:00');
+  await night.daemon.idle();
+  const page = await open();
+  const shot = (name: string) =>
+    page.screenshot({ path: `${folder}/${name}.png` });
+  await page.getByRole('button', { name: 'Send reply' }).waitFor();
+  await shot('8-morning');
+  await page.keyboard.press('j');
+  await shot('9-archive');
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page.getByRole('button', { name: /^Worked/ }).click();
+  await shot('10-inbox');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByText('In use', { exact: true }).waitFor();
+  await shot('11-settings');
+  night.model.script(
+    'Main',
+    'You have a design review on **Thursday at 2:00**.\n\n| Day | What |\n|---|---|\n| Thu | Design review |',
+  );
+  await page.getByRole('button', { name: 'Main' }).click();
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('What’s on Thursday?');
+  await page.keyboard.press('Enter');
+  await page.getByRole('table').waitFor();
+  await shot('12-chat');
+});
+
+test('asleep', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.daemon.idle();
+  night.system.sleeps = [
+    {
+      start: Date.parse('2026-12-28T23:04:00-08:00'),
+      end: Date.parse('2026-12-29T07:42:00-08:00'),
+      lidClosed: true,
+    },
+  ];
+  night.clock.sleepUntil('2026-12-29T07:42:00-08:00');
+  night.clock.advance(60_000);
+  const page = await open();
+  await page.getByRole('button', { name: 'Run now' }).waitFor();
+  await page.screenshot({ path: `${folder}/13-asleep.png` });
+});

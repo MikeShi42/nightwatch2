@@ -1,0 +1,14 @@
+{
+  "name": "@nightwatch/testkit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@nightwatch/daemon": "workspace:*",
+    "@nightwatch/shared": "workspace:*",
+    "@earendil-works/pi-ai": "1.8.0"
+  }
+}

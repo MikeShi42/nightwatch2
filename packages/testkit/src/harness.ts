@@ -1,0 +1,112 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createDaemon,
+  serve,
+  type Daemon,
+  type DaemonOptions,
+} from '@nightwatch/daemon';
+import type { AppState, HeldAction } from '@nightwatch/shared';
+import { FakeClock } from './clock.ts';
+import { FakeMailbox, type FakeMessage } from './mail.ts';
+import { ScriptedModel } from './model.ts';
+import { FakeSystem } from './system.ts';
+
+export const inbox: FakeMessage[] = [
+  {
+    id: '1',
+    from: { name: 'Priya Raman', email: 'priya@fernhill.example' },
+    subject: 'Design review',
+    text: 'Does Thursday at 2:00 work for you?',
+    date: '2026-12-28T16:00:00Z',
+  },
+  {
+    id: '2',
+    from: { name: 'Figma', email: 'digest@figma.example' },
+    subject: 'Your weekly digest',
+    text: '4 files were updated in your team this week.',
+    date: '2026-12-28T15:00:00Z',
+  },
+  {
+    id: '3',
+    from: { name: 'ParcelLine', email: 'no-reply@parcel.example' },
+    subject: 'Delivered: your package',
+    text: 'Left at the front door at 2:14 pm.',
+    date: '2026-12-28T14:00:00Z',
+  },
+];
+
+/** A whole daemon in a private folder, with nothing real behind it. */
+export async function startHarness({
+  start = '2026-12-28T10:00:00-08:00',
+  serve: serving = false,
+}: { start?: string; serve?: boolean } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'nw-'));
+  const clock = new FakeClock(start);
+  const model = new ScriptedModel();
+  const system = new FakeSystem();
+  const mail = new FakeMailbox(inbox, ['priya@fernhill.example']);
+  const options: DaemonOptions = {
+    home: join(root, 'home'),
+    data: join(root, 'data'),
+    clock,
+    system,
+    models: model,
+    gmail: {
+      signIn: ({ address }) =>
+        Promise.resolve({ address, account: 'gmail', configPath: 'none' }),
+      client: () => mail,
+    },
+  };
+  let stop = () => daemon.close();
+  const open = async () => {
+    if (!serving) return createDaemon(options);
+    const served = await serve(options);
+    if (!served) throw new Error('Another daemon is running.');
+    stop = served.stop;
+    return served.daemon;
+  };
+  let daemon: Daemon = await open();
+  const harness = {
+    root,
+    data: options.data,
+    options,
+    clock,
+    model,
+    system,
+    mail,
+    get daemon() {
+      return daemon;
+    },
+    get api() {
+      return daemon.api;
+    },
+    async restart() {
+      await stop();
+      daemon = await open();
+    },
+    /** Resolves once the state matches, and never by waiting a set time. */
+    until(matches: (state: AppState) => boolean) {
+      return daemon.until(matches);
+    },
+    async pending(): Promise<HeldAction[]> {
+      await daemon.idle();
+      return daemon.api.state().held.filter(h => h.status === 'pending');
+    },
+    /** Setup, up to the point where Inbox exists. */
+    async setUpInbox() {
+      await daemon.api.chooseModel({ id: 'test-model' });
+      await daemon.api.chooseJob({ job: 'inbox' });
+      await daemon.api.connectGmail({ address: 'maya@fernhill.example' });
+      await harness.until(state => state.gmail !== null);
+      await daemon.api.createFirstAgent();
+    },
+    async [Symbol.asyncDispose]() {
+      await stop();
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+  return harness;
+}
+export type Harness = Awaited<ReturnType<typeof startHarness>>;

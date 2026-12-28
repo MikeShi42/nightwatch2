@@ -1,0 +1,242 @@
+import {
+  AgentCard,
+  Button,
+  Buttons,
+  ConnectCard,
+  ProgressCard,
+} from '@nightwatch/components';
+import { plural, type AgentDetail, type AppState } from '@nightwatch/shared';
+import { useEffect, useState } from 'react';
+import { ReviewItems } from './review-list.tsx';
+import { call } from './store.ts';
+import { useAction } from './use-action.ts';
+
+/** The first conversation. It's written here, so it's the same every time. */
+export function FirstRun({
+  state,
+  onSomethingOff,
+}: {
+  state: AppState;
+  onSomethingOff: () => void;
+}) {
+  const { stage, firstRun } = state.setup;
+  const { busy, problem, act } = useAction();
+  const inbox = state.agents.find(({ id }) => id === 'inbox');
+  const connect = (
+    <ConnectCard
+      address={state.gmail?.address ?? null}
+      connecting={state.gmailConnecting}
+      problem={state.problems.find(({ id }) => id === 'gmail')?.detail ?? null}
+      onConnect={address => {
+        act(() => call('connectGmail', { address }));
+      }}
+    />
+  );
+  const alert = problem && (
+    <p className="nw-problem" role="alert">
+      {problem}
+    </p>
+  );
+  if (stage === 'job')
+    return (
+      <>
+        <div className="welcome">
+          <h1>Hi, I’m Main.</h1>
+          <p>
+            I set up agents that work while you’re away, then bring you a short
+            list of what needs you. They ask before doing anything you can’t
+            undo.
+          </p>
+          <p>
+            <strong>What should we start with?</strong>
+          </p>
+        </div>
+        <div className="jobs">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              act(() => call('chooseJob', { job: 'inbox' }));
+            }}
+          >
+            <span>Clear my inbox</span>
+            <small>Drafts replies, clears the noise</small>
+          </button>
+        </div>
+        {alert}
+      </>
+    );
+  if (stage === 'connect')
+    return (
+      <>
+        <div className="mine">Clear my inbox</div>
+        <p>Good place to start. I need to see your Gmail for that.</p>
+        {connect}
+        {state.gmail ? (
+          <>
+            <p>
+              Gmail is connected. I’ll set up an agent, then you can run it once
+              and see how it does.
+            </p>
+            <Buttons>
+              <Button
+                kind="main"
+                disabled={busy}
+                onClick={() => {
+                  act(() => call('createFirstAgent'));
+                }}
+              >
+                See the agent
+              </Button>
+            </Buttons>
+          </>
+        ) : (
+          <Buttons>
+            <Button
+              kind="quiet"
+              disabled={busy || state.gmailConnecting}
+              onClick={() => {
+                act(() => call('createFirstAgent'));
+              }}
+            >
+              Skip, set it up without email
+            </Button>
+          </Buttons>
+        )}
+        {alert}
+      </>
+    );
+
+  const run = state.runs.find(({ agentId }) => agentId === 'inbox');
+  const finish = (outcome: 'nightly' | 'wait') => {
+    act(() => call('finishSetup', { outcome }));
+  };
+  const held = state.held.filter(({ agentId }) => agentId === 'inbox');
+  return (
+    <>
+      <p>
+        I made an agent called <strong>Inbox</strong>. Here’s what I told it to
+        do.
+      </p>
+      <InboxCard icon={inbox?.icon ?? 'inbox'} />
+      {stage === 'agent' && !state.gmail && (
+        <>
+          <p>It needs your Gmail before it can run.</p>
+          {connect}
+          <Buttons>
+            <Button
+              kind="quiet"
+              onClick={() => {
+                finish('wait');
+              }}
+            >
+              Later
+            </Button>
+          </Buttons>
+        </>
+      )}
+      {stage === 'agent' && state.gmail && (
+        <>
+          <p>
+            Run it once and see how it does. It will go through the email that
+            came in since yesterday, and ask you before it archives or sends
+            anything.
+          </p>
+          <Buttons>
+            <Button
+              kind="main"
+              disabled={busy}
+              onClick={() => {
+                act(() => call('runAgent', { agentId: 'inbox' }));
+              }}
+            >
+              Run it once
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                finish('wait');
+              }}
+            >
+              Wait for tonight
+            </Button>
+          </Buttons>
+        </>
+      )}
+      {stage === 'running' && run && (
+        <>
+          <p>
+            Inbox is running. You can leave this, and I’ll tell you when it’s
+            done.
+          </p>
+          <ProgressCard
+            icon={inbox?.icon ?? 'inbox'}
+            run={run}
+            onStop={() => {
+              act(() => call('stop', { agentId: 'inbox' }));
+            }}
+          />
+        </>
+      )}
+      {stage === 'check' && firstRun && (
+        <>
+          <p>
+            {firstRun.error
+              ? `Inbox stopped before it finished. ${firstRun.error}`
+              : `Inbox went through ${plural(firstRun.emails, 'email')}. ${
+                  held.length
+                    ? 'It needs a yes on these.'
+                    : 'Nothing in there needs you.'
+                }`}
+          </p>
+          {held.length > 0 && <ReviewItems items={held} state={state} />}
+          <Buttons>
+            {firstRun.error ? (
+              <Button
+                kind="main"
+                disabled={busy}
+                onClick={() => {
+                  act(() => call('runAgent', { agentId: 'inbox' }));
+                }}
+              >
+                Try again
+              </Button>
+            ) : null}
+            <Button
+              kind={firstRun.error ? 'plain' : 'main'}
+              disabled={busy}
+              onClick={() => {
+                finish('nightly');
+              }}
+            >
+              Run it every night
+            </Button>
+            <Button kind="quiet" onClick={onSomethingOff}>
+              Something’s off
+            </Button>
+          </Buttons>
+        </>
+      )}
+      {alert}
+    </>
+  );
+}
+
+function InboxCard({ icon }: { icon: string }) {
+  const [agent, setAgent] = useState<AgentDetail | null>(null);
+  const load = () => {
+    void call('agent', { agentId: 'inbox' }).then(setAgent, () => undefined);
+  };
+  useEffect(load, []);
+  return (
+    agent && (
+      <AgentCard
+        icon={icon}
+        agent={agent}
+        onSave={text => {
+          void call('setInstructions', { agentId: 'inbox', text }).then(load);
+        }}
+      />
+    )
+  );
+}

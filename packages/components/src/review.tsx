@@ -1,0 +1,285 @@
+import type { HeldAction, HeldItem } from '@nightwatch/shared';
+import { useState } from 'react';
+import { AgentIcon, Chevron } from './icons.tsx';
+import { Button, Buttons } from './ui.tsx';
+
+export interface Decision {
+  include: string[];
+  edits: Record<string, string>;
+}
+
+export interface ReviewItemProps {
+  held: HeldAction;
+  icon: string;
+  open: boolean;
+  onToggle: () => void;
+  onApprove: (decision: Decision) => void;
+  onDecline: () => void;
+  /** Why the last try didn't work. */
+  problem?: string | undefined;
+  busy?: boolean;
+}
+
+/** What the row says on the right, once it has been answered. */
+export function resultText(held: HeldAction): string {
+  const done = held.items.filter(item => item.status === 'done').length;
+  const failed = held.items.filter(item => item.status === 'failed').length;
+  switch (held.status) {
+    case 'pending':
+      return held.reason;
+    case 'executing':
+      return 'Working on it';
+    case 'declined':
+      return 'Not now';
+    case 'uncertain':
+      return 'Interrupted, check Sent';
+    case 'failed':
+      return done ? `${done} done, ${failed} didn’t work` : 'Didn’t work';
+    case 'expired':
+      return 'No longer matters';
+    default:
+      if (held.items.length === 1) return held.verb.past;
+      return `${done} ${held.verb.past.toLowerCase()}`;
+  }
+}
+
+/**
+ * One thing that needs the user. The app draws the title, the reason and the
+ * buttons, so an agent can't fake them. The middle is one of the components.
+ */
+export function ReviewItem(props: ReviewItemProps) {
+  const { held, icon, open, onToggle, onApprove, onDecline, problem, busy } =
+    props;
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<string | null>(null);
+  const waiting = held.status === 'pending';
+  const shown = open && (waiting || held.status === 'failed');
+  const chosen = held.items.filter(item => !left.has(item.key));
+  const [only] = held.items;
+  const single = held.items.length === 1 && only?.editable;
+  const count = chosen.length;
+  const verb =
+    held.items.length === 1
+      ? held.verb.one
+      : count === 0
+        ? 'Pick at least one'
+        : held.component === 'batch'
+          ? `${held.verb.many} ${count}`
+          : count === 1
+            ? held.verb.one
+            : `Send ${count} replies`;
+  const edit = (key: string, text: string) => {
+    setEdits(before => ({ ...before, [key]: text }));
+  };
+  const toggle = (key: string) => {
+    const next = new Set(left);
+    if (!next.delete(key)) next.add(key);
+    setLeft(next);
+  };
+  return (
+    <div className="nw-item" data-open={shown} data-status={held.status}>
+      <button
+        type="button"
+        className="nw-item-row"
+        aria-expanded={shown}
+        onClick={onToggle}
+      >
+        <AgentIcon icon={icon} />
+        <span className="nw-item-title">{held.title}</span>
+        <span className="nw-item-result">{resultText(held)}</span>
+      </button>
+      {shown && (
+        <form
+          className="nw-item-body"
+          onSubmit={event => {
+            event.preventDefault();
+            if (count)
+              onApprove({ include: chosen.map(item => item.key), edits });
+          }}
+        >
+          {single ? (
+            <Message
+              item={only}
+              text={edits[only.key] ?? only.body}
+              editing={editing === only.key}
+              onChange={text => {
+                edit(only.key, text);
+              }}
+            />
+          ) : (
+            <Batch
+              held={held}
+              left={left}
+              edits={edits}
+              editing={editing}
+              onTick={toggle}
+              onChange={edit}
+              onEdit={setEditing}
+            />
+          )}
+          {(problem ?? held.items.find(item => item.error)?.error) && (
+            <p className="nw-problem" role="alert">
+              {problem ?? held.items.find(item => item.error)?.error}
+            </p>
+          )}
+          {waiting && (
+            <Buttons>
+              <Button
+                kind="main"
+                type="submit"
+                disabled={!count || busy}
+                data-approve
+              >
+                {verb}
+              </Button>
+              {single && (
+                <Button
+                  onClick={() => {
+                    setEditing(editing ? null : only.key);
+                  }}
+                >
+                  {editing ? 'Done' : 'Edit'}
+                </Button>
+              )}
+              {held.items.length > 1 && (
+                <Button
+                  onClick={() => {
+                    setLeft(
+                      left.size
+                        ? new Set()
+                        : new Set(held.items.map(item => item.key)),
+                    );
+                  }}
+                >
+                  {left.size ? 'Select all' : 'Select none'}
+                </Button>
+              )}
+              <Button kind="quiet" onClick={onDecline} disabled={busy}>
+                Not now
+              </Button>
+            </Buttons>
+          )}
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Editor(props: {
+  item: HeldItem;
+  text: string;
+  onChange: (text: string) => void;
+}) {
+  return (
+    <textarea
+      className="nw-editor"
+      aria-label={`Message to ${props.item.label}`}
+      value={props.text}
+      rows={5}
+      autoFocus
+      onChange={event => {
+        props.onChange(event.target.value);
+      }}
+    />
+  );
+}
+
+/** One message, exactly as it will go out. */
+export function Message(props: {
+  item: HeldItem;
+  text: string;
+  editing: boolean;
+  onChange: (text: string) => void;
+}) {
+  const { item, text, editing } = props;
+  return (
+    <div className="nw-well nw-message">
+      <div className="nw-muted">To {item.label}</div>
+      {editing ? <Editor {...props} /> : <div className="nw-text">{text}</div>}
+    </div>
+  );
+}
+
+/** Many of the same thing. Each can be opened, left out, and edited. */
+export function Batch(props: {
+  held: HeldAction;
+  left: ReadonlySet<string>;
+  edits: Record<string, string>;
+  editing: string | null;
+  onTick: (key: string) => void;
+  onChange: (key: string, text: string) => void;
+  onEdit: (key: string | null) => void;
+}) {
+  const { held, left, edits, editing, onTick, onChange, onEdit } = props;
+  const [viewing, setViewing] = useState<string | null>(null);
+  return (
+    <div
+      className="nw-well nw-batch"
+      role="group"
+      aria-label={held.component === 'batch' ? 'Emails' : 'Replies'}
+    >
+      {held.items.map(item => {
+        const open = viewing === item.key;
+        const text = edits[item.key] ?? item.body;
+        return (
+          <div key={item.key} className="nw-batch-item">
+            <div className="nw-batch-row">
+              <input
+                type="checkbox"
+                aria-label={`Include ${item.label}`}
+                checked={!left.has(item.key)}
+                disabled={held.status !== 'pending'}
+                onChange={() => {
+                  onTick(item.key);
+                }}
+              />
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => {
+                  setViewing(open ? null : item.key);
+                }}
+              >
+                <span className="nw-grow">
+                  <span className="nw-line">{item.label}</span>
+                  <span className="nw-line nw-muted">
+                    {item.detail}
+                    {text === item.body ? '' : ', edited'}
+                  </span>
+                </span>
+                <Chevron open={open} />
+              </button>
+            </div>
+            {open && (
+              <div className="nw-batch-text">
+                {editing === item.key ? (
+                  <Editor
+                    item={item}
+                    text={text}
+                    onChange={next => {
+                      onChange(item.key, next);
+                    }}
+                  />
+                ) : (
+                  <div className="nw-text">{text}</div>
+                )}
+                {item.editable && held.status === 'pending' && (
+                  <button
+                    type="button"
+                    className="nw-link"
+                    onClick={() => {
+                      onEdit(editing === item.key ? null : item.key);
+                    }}
+                  >
+                    {editing === item.key ? 'Done' : 'Edit'}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

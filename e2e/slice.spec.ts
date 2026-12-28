@@ -1,0 +1,203 @@
+import type { Harness } from '@nightwatch/testkit';
+import { expect, openApp, test } from './app.ts';
+
+const reply = {
+  call: 'reply_email',
+  args: {
+    replies: [{ id: '1', body: 'Thursday at 2:00 works for me.' }],
+    title: 'Reply to Priya about Thursday',
+    reason: 'You’re free at 2:00',
+  },
+};
+const archive = {
+  call: 'archive_email',
+  args: { ids: ['2', '3'], reason: 'None from a person' },
+};
+const work = [
+  [{ call: 'list_new_email' }],
+  [{ call: 'read_email', args: { ids: ['1'] } }],
+  [reply, archive],
+  'Went through 3 emails.',
+];
+
+const publish = [
+  {
+    call: 'publish_list',
+    args: {
+      summary: 'Inbox went through 3 emails overnight.',
+      topics: ['reply:1', 'archive-email'],
+    },
+  },
+];
+
+async function throughNight(night: Harness) {
+  night.system.idle = 3600;
+  night.model.script('Inbox', ...work);
+  night.model.script('Main', publish, 'Done.');
+  night.clock.advanceTo('2026-12-28T22:01:00-08:00');
+  await night.daemon.idle();
+}
+
+test('from first open to a first approved action', async ({ night, open }) => {
+  const page = await open();
+  await expect(page.getByRole('heading')).toHaveText(
+    'Where should your agents think?',
+  );
+  await page.getByRole('button', { name: 'Use Test model' }).click();
+  await page.getByRole('button', { name: 'Clear my inbox' }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Your Gmail address' })
+    .fill('maya@fernhill.example');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'See the agent' }).click();
+  await expect(page.getByRole('region', { name: 'Inbox' })).toContainText(
+    'Overnight, before 6 am',
+  );
+
+  night.model.script('Inbox', ...work);
+  const listed = night.model.pause();
+  await page.getByRole('button', { name: 'Run it once' }).click();
+  await listed.reached;
+  await expect(page.getByText('Inbox is running.')).toBeVisible();
+  await expect(page.getByText('tokens so far')).toBeVisible();
+  listed.open();
+
+  await expect(page.getByText('Inbox went through 3 emails.')).toBeVisible();
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(
+    page.getByRole('button', { name: /^Reply to Priya/ }),
+  ).toContainText('Sent');
+  expect(night.mail.sent.map(({ body }) => body)).toEqual([
+    'Thursday at 2:00 works for me.',
+  ]);
+
+  await page.getByRole('button', { name: 'Run it every night' }).click();
+  await expect(page.getByText('Archive 2 emails')).toBeVisible();
+});
+
+test('look, edit and approve, with the keyboard', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'nightly' });
+  await throughNight(night);
+  const page = await open();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Two things need you',
+  );
+  await expect(
+    page.getByText('Inbox went through 3 emails overnight.'),
+  ).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page
+    .getByRole('textbox', { name: 'Message to Priya Raman' })
+    .fill('See you then.');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.keyboard.press('e');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'One thing needs you',
+  );
+  expect(night.mail.sent.map(({ body }) => body)).toEqual(['See you then.']);
+
+  await page
+    .getByRole('checkbox', { name: 'Include Your weekly digest' })
+    .uncheck();
+  await page.keyboard.press('e');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing else needs you',
+  );
+  expect(night.mail.archived.map(({ id }) => id)).toEqual(['3']);
+});
+
+test('work goes on with the app closed, and approvals survive a restart', async ({
+  night,
+}) => {
+  await night.setUpInbox();
+  const first = await openApp(night.options);
+  await first.page.getByRole('button', { name: 'Wait for tonight' }).click();
+  await expect(first.page.getByRole('heading', { level: 1 })).toHaveText(
+    'All set for tonight',
+  );
+  await first.close();
+
+  await throughNight(night);
+  await night.restart();
+
+  const morning = await openApp(night.options);
+  await expect(morning.page.getByRole('heading', { level: 1 })).toHaveText(
+    'Two things need you',
+  );
+  await morning.page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(morning.page.getByRole('heading', { level: 1 })).toHaveText(
+    'One thing needs you',
+  );
+  expect(night.mail.sent).toHaveLength(1);
+  await morning.close();
+});
+
+test('a night asleep is explained, and can be made up', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  await night.daemon.idle();
+  night.system.sleeps = [
+    {
+      start: Date.parse('2026-12-28T23:04:00-08:00'),
+      end: Date.parse('2026-12-29T07:42:00-08:00'),
+      lidClosed: true,
+    },
+  ];
+  night.clock.sleepUntil('2026-12-29T07:42:00-08:00');
+  night.clock.advance(60_000);
+  const page = await open();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Nothing ran last night',
+  );
+  await expect(
+    page.getByText('asleep from 11:04 pm to 7:42 am, with the lid closed'),
+  ).toBeVisible();
+  night.model.script('Inbox', ...work);
+  night.model.script('Main', publish, 'Done.');
+  await page.getByRole('button', { name: 'Run now' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Two things need you',
+  );
+});
+
+test('chat streams, renders Markdown, and shows the work behind it', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  night.model.script(
+    'Inbox',
+    [{ call: 'search_email', args: { words: 'Priya' } }],
+    'Priya asked about **Thursday**.',
+  );
+  const page = await open();
+  await page.getByRole('button', { name: 'Inbox' }).click();
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('What did Priya want?');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('strong', { hasText: 'Thursday' })).toBeVisible();
+  await page.getByRole('button', { name: /^Worked/ }).click();
+  await page.getByRole('button', { name: /^Searched for/ }).click();
+  await expect(page.getByText('Design review')).toBeVisible();
+});
+
+test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Reset setup' }).click();
+  await page.getByRole('button', { name: 'Clear it all' }).click();
+  await page.getByRole('button', { name: 'Use Test model' }).click();
+  await page.getByRole('button', { name: 'Clear my inbox' }).click();
+  await expect(page.getByText('Connected', { exact: true })).toBeVisible();
+});

@@ -1,0 +1,22 @@
+{
+  "name": "@nightwatch/daemon",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts",
+    "./paths": "./src/paths.ts"
+  },
+  "dependencies": {
+    "@nightwatch/shared": "workspace:*",
+    "@flue/runtime": "3.0.0-beta.4",
+    "@flue/sdk": "3.0.0-beta.4",
+    "@earendil-works/pi-ai": "1.8.0",
+    "@earendil-works/pi-durable": "1.8.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "cheerio": "^1.2.0",
+    "valibot": "^1.6.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,26 @@
+const small = [
+  'No',
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+];
+
+/** The list's headline. The app writes it, so it always matches what is left. */
+export function needsYouTitle(left: number): string {
+  if (left === 0) return 'Nothing else needs you';
+  const count = small[left] ?? String(left);
+  return left === 1 ? 'One thing needs you' : `${count} things need you`;
+}
+
+export const plural = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+export const formatTokens = (tokens: number) =>
+  Math.round(tokens).toLocaleString('en-US');

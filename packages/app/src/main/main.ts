@@ -1,0 +1,128 @@
+import { connectToDaemon, type DaemonClient } from '@nightwatch/daemon/client';
+import { folders, sockets } from '@nightwatch/daemon/paths';
+import type { ApiMethod, DaemonEvent } from '@nightwatch/shared';
+import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { spawn } from 'node:child_process';
+import { mkdirSync, openSync } from 'node:fs';
+import { join } from 'node:path';
+
+const { data } = folders();
+// Each data folder is its own Nightwatch, with its own window.
+app.setPath('userData', join(data, 'window'));
+let window: BrowserWindow | undefined;
+let client: Promise<DaemonClient> | undefined;
+
+/** Starts the background program. It outlives the app on purpose. */
+function startDaemon() {
+  mkdirSync(data, { recursive: true, mode: 0o700 });
+  const log = openSync(join(data, 'daemon.log'), 'a', 0o600);
+  spawn(process.execPath, [join(__dirname, 'daemon.mjs')], {
+    detached: true,
+    stdio: ['ignore', log, log],
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  }).unref();
+}
+
+const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function reachDaemon(): Promise<DaemonClient> {
+  const attempt = () =>
+    connectToDaemon(sockets(data).app, {
+      event(event: DaemonEvent) {
+        window?.webContents.send('event', event);
+      },
+      closed() {
+        client = undefined;
+        window?.webContents.send('lost');
+      },
+    });
+  try {
+    return await attempt();
+  } catch {
+    startDaemon();
+  }
+  for (let tries = 0; tries < 150; tries += 1) {
+    await pause(100);
+    try {
+      return await attempt();
+    } catch {
+      // Still starting.
+    }
+  }
+  throw new Error('Nightwatch couldn’t start its background program.');
+}
+
+const daemon = () =>
+  (client ??= reachDaemon().catch((error: unknown) => {
+    client = undefined;
+    throw error;
+  }));
+
+ipcMain.handle(
+  'call',
+  async (_event, method: ApiMethod, input: unknown): Promise<unknown> => {
+    // Electron rewrites thrown errors, so the message travels as data.
+    try {
+      const call = (await daemon()).call as (
+        method: ApiMethod,
+        input?: unknown,
+      ) => Promise<unknown>;
+      return { result: await call(method, input) };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  },
+);
+
+function openWindow() {
+  window = new BrowserWindow({
+    width: 1340,
+    height: 860,
+    minWidth: 760,
+    minHeight: 480,
+    show: false,
+    backgroundColor: '#141415',
+    titleBarStyle: 'hiddenInset',
+    trafficLightPosition: { x: 18, y: 17 },
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  window.once('ready-to-show', () => window?.show());
+  window.on('closed', () => {
+    window = undefined;
+  });
+  const { webContents } = window;
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  webContents.on('will-navigate', event => {
+    event.preventDefault();
+  });
+  webContents.session.setPermissionRequestHandler(
+    (_contents, _name, answer) => {
+      answer(false);
+    },
+  );
+  void window.loadFile(join(__dirname, 'renderer/index.html'));
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    window?.focus();
+  });
+  app.on('activate', () => {
+    if (!window) openWindow();
+  });
+  // The daemon does the work, so nothing needs the app to stay open.
+  app.on('window-all-closed', () => {
+    app.quit();
+  });
+  void app.whenReady().then(openWindow);
+} else {
+  app.quit();
+}
