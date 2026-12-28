@@ -338,3 +338,34 @@ test('a problem is shown until it goes away', async ({ night, open }) => {
   await expect(page.getByText('OK.', { exact: true })).toBeVisible();
   await expect(problem).toBeHidden();
 });
+
+test('Main and the agent show the same items in the same order', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  const page = await open();
+  const tell = {
+    call: 'tell_user',
+    args: {
+      title: 'Your parcel is at the door',
+      reason: 'It came this afternoon',
+      topic: 'parcel',
+      emails: ['2'],
+    },
+  };
+  // What only informs is filed first, and still comes last.
+  night.model.script('Mailroom', [tell, archive, reply], 'Done.');
+  await page.getByRole('button', { name: 'Run it once' }).click();
+  const list = page.locator('.sections');
+  const order = ['Needs you', 'Archive', 'Reply to Priya', 'Good to know'];
+  const inOrder = new RegExp([...order, 'Your parcel'].join('[^]*'));
+  await expect(list).toHaveText(inOrder);
+  if (shots) await page.screenshot({ path: `${shots}/85-same-main.png` });
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Mailroom' })
+    .click();
+  await expect(list).toHaveText(inOrder);
+  if (shots) await page.screenshot({ path: `${shots}/86-same-agent.png` });
+});

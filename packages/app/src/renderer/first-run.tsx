@@ -24,7 +24,7 @@ import { AgentText } from './agent-text.tsx';
 import { Accounts } from './accounts.tsx';
 import { MoreConnections } from './connections.tsx';
 import { OpenAgent } from './open-agent.ts';
-import { ReviewItems } from './review-list.tsx';
+import { inSections, ReviewItems } from './review-list.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -232,7 +232,7 @@ export function Setup({
               )}
               {items.length > 0 && (
                 <ReviewItems
-                  sections={[{ title: null, items }]}
+                  sections={inSections(items, state)}
                   state={state}
                 />
               )}
