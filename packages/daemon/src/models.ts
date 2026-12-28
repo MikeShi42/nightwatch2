@@ -62,6 +62,13 @@ export function ollama(url = 'http://127.0.0.1:11434'): ModelSource {
       redirect: 'error',
       signal: AbortSignal.timeout(5000),
       ...init,
+    }).catch((error: unknown) => {
+      // It loads one model at a time when memory is short.
+      throw new Error(
+        error instanceof Error && error.name === 'TimeoutError'
+          ? 'Ollama is busy, perhaps with another program. Nightwatch will try again.'
+          : 'Ollama isn’t running. Open it, then try again.',
+      );
     });
     if (!response.ok)
       throw new Error(`Ollama answered with an error (${response.status}).`);

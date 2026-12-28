@@ -11,11 +11,16 @@ const typing = (target: EventTarget | null) =>
 export function ReviewItems({
   items,
   state,
+  closed = false,
 }: {
   items: HeldAction[];
   state: AppState;
+  /** Starts with every row shut. */
+  closed?: boolean;
 }) {
-  const [picked, setPicked] = useState<string | null | undefined>();
+  const [picked, setPicked] = useState<string | null | undefined>(
+    closed ? null : undefined,
+  );
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -118,7 +123,7 @@ export const KeyHints = () => (
       <b>X</b> not now
     </span>
     <span>
-      <b>/</b> message
+      <b>/</b> message Main
     </span>
   </div>
 );

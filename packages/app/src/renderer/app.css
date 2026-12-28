@@ -218,7 +218,8 @@ strong {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 2px 10px 12px;
+  padding: 0 10px 12px;
+  margin-top: -4px;
   font-family: var(--serif);
   font-size: 22px;
   line-height: 1.2;
@@ -612,6 +613,7 @@ strong {
   background: transparent;
   color: var(--text);
   padding: 8px;
+  border-radius: 8px;
   outline-offset: -2px;
 }
 .composer-end {
@@ -620,6 +622,9 @@ strong {
   align-items: center;
 }
 .composer-end > :first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   min-height: 30px;
   border: 0;
   border-radius: 7px;

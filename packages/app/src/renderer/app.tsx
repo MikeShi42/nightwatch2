@@ -43,7 +43,8 @@ export function App() {
 function Main({ state }: { state: AppState }) {
   const [page, setPage] = useState<Page>({ agent: 'main' });
   const [sidebar, setSidebar] = useState(true);
-  const settingUp = state.setup.stage !== 'done';
+  // Nothing to see there until there's an agent.
+  const early = ['job', 'connect'].includes(state.setup.stage);
   const agentId = typeof page === 'object' ? page.agent : null;
   const agent = state.agents.find(({ id }) => id === agentId);
   const others = state.agents.filter(({ id }) => id !== 'main');
@@ -74,9 +75,7 @@ function Main({ state }: { state: AppState }) {
         <nav aria-label="Agents" className="sidebar">
           <div className="titlebar">{toggle}</div>
           <div className="sidebar-body">
-            <div className="wordmark">
-              Nightwatch <Moon size={16} />
-            </div>
+            <div className="wordmark">Nightwatch</div>
             <button
               type="button"
               className="main-link"
@@ -97,15 +96,11 @@ function Main({ state }: { state: AppState }) {
               ))}
             </div>
             <div className="sidebar-end">
-              <button
-                type="button"
-                disabled={settingUp}
-                {...link('connections')}
-              >
+              <button type="button" disabled={early} {...link('connections')}>
                 <LinkIcon />
                 Connections
               </button>
-              <button type="button" disabled={settingUp} {...link('settings')}>
+              <button type="button" disabled={early} {...link('settings')}>
                 <SlidersIcon />
                 Settings
               </button>

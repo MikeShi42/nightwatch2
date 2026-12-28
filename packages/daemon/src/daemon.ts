@@ -405,6 +405,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     nightRuns(agentId, night).some(r => r.endedAt && !r.error);
 
   let nightInHand: Promise<void> | undefined;
+  const nightRunning = () => nightInHand !== undefined;
   let releaseWait: (() => void) | undefined;
 
   /** Runs once a minute. Decides whether tonight's work can start. */
@@ -449,7 +450,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       store.set('blocker', { night: night.id, blocker });
       return;
     }
-    if (closed) return;
+    if (!(await modelReady())) {
+      store.set('blocker', { night: night.id, blocker: 'model' });
+      return;
+    }
+    // Loading can take longer than the minute until the next look.
+    if (isClosed() || nightRunning()) return;
     nightInHand = runNight(due).finally(() => (nightInHand = undefined));
     inBackground(nightInHand);
   }
@@ -587,9 +593,39 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     };
   }
 
+  let modelInUse: string | null = null;
+  let loading: Promise<boolean> | undefined;
+
   async function openModel(id: string) {
     agents.useProvider(await models.open(id));
+    modelInUse = id;
+    files.clearProblem('model');
   }
+
+  /** Loads the chosen model if it isn't, so one bad moment isn't for good. */
+  function modelReady(): Promise<boolean> {
+    const { model } = files.settings();
+    if (!model || modelInUse === model.id) return Promise.resolve(true);
+    return (loading ??= openModel(model.id)
+      .then(() => true)
+      .catch((error: unknown) => {
+        files.reportProblem({
+          id: 'model',
+          title: 'The model isn’t available',
+          detail: message(error),
+        });
+        return false;
+      })
+      .finally(() => {
+        loading = undefined;
+        changed();
+      }));
+  }
+  const needModel = async () => {
+    if (await modelReady()) return;
+    const problem = files.problems().find(({ id }) => id === 'model');
+    throw new Error(problem?.detail ?? 'The model isn’t available.');
+  };
 
   const needAgent = (agentId: string) => {
     if (!files.agentIds().includes(agentId))
@@ -680,16 +716,18 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       return conversation(agentId);
     }),
-    send: later(({ agentId, text }) => {
+    send: later(async ({ agentId, text }) => {
       needAgent(agentId);
       if (!text.trim()) throw new Error('The message is empty.');
+      await needModel();
       inBackground(agents.deliver(agentId, text.trim()));
     }),
     stop: later(async ({ agentId }) => {
       needAgent(agentId);
       await agents.stopWork(agentId);
     }),
-    runAgent: later(({ agentId }) => {
+    runAgent: later(async ({ agentId }) => {
+      await needModel();
       needAgent(agentId);
       if (agentId === 'main') throw new Error('Main has no work of its own.');
       if (active.has(agentId)) throw new Error('It’s already running.');
@@ -725,7 +763,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     decline: later(({ heldId }) => {
       approvals.decline(heldId);
     }),
-    answerMissedNight: later(({ answer }) => {
+    answerMissedNight: later(async ({ answer }) => {
+      if (answer === 'run') await needModel();
       const missed = store.get<MissedNight | null>('missed', null);
       if (!missed) throw new Error('There’s nothing left to run.');
       if (nightInHand) throw new Error('It’s already running.');
@@ -762,22 +801,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     await agents.stopWork(record.agentId);
   }
   if (stage() === 'running') setStage('agent');
-  const { model } = files.settings();
-  if (model) {
-    const opening = openModel(model.id)
-      .then(() => {
-        files.clearProblem('model');
-      })
-      .catch((error: unknown) => {
-        files.reportProblem({
-          id: 'model',
-          title: 'The model isn’t available',
-          detail: message(error),
-        });
-        changed();
-      });
-    inBackground(opening);
-  }
+  inBackground(modelReady());
   for (const id of files.agentIds()) await agents.open(id);
   if (stage() === 'done') applyLogin();
   tickEveryMinute();

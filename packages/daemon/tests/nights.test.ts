@@ -148,3 +148,34 @@ test('a night when Gmail didn’t answer is not counted as done', async () => {
     'It started, then stopped: Gmail didn’t answer.',
   );
 });
+
+test('a model that was busy at first is tried again', async () => {
+  await using h = await evening();
+  h.system.idle = 3600;
+  h.model.unavailable = 'Ollama is busy.';
+  await h.restart();
+  await h.daemon.idle();
+  expect(h.api.state().problems).toMatchObject([
+    { id: 'model', detail: 'Ollama is busy.' },
+  ]);
+  await expect(h.api.send({ agentId: 'main', text: 'Hi' })).rejects.toThrow(
+    'Ollama is busy.',
+  );
+  await pass(h, '2026-12-28T23:00:00-08:00');
+  expect(h.model.turns).toEqual([]);
+
+  h.model.unavailable = null;
+  h.model.script('Inbox', ...nightWork);
+  await pass(h, '2026-12-28T23:02:00-08:00');
+  expect(await h.pending()).toHaveLength(1);
+  expect(h.api.state().problems).toEqual([]);
+});
+
+test('a night without a model says so', async () => {
+  await using h = await evening();
+  h.system.idle = 3600;
+  h.model.unavailable = 'Ollama isn’t running.';
+  await h.restart();
+  await pass(h, '2026-12-29T06:30:00-08:00');
+  expect(h.api.state().missed?.reason).toBe('The model couldn’t be loaded.');
+});

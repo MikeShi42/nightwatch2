@@ -27,6 +27,12 @@ import { useAction } from './use-action.ts';
 const none: ChatEntry[] = [];
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
+/** A list made overnight is for the morning. One made by day is just a list. */
+function listName(createdAt: number): string {
+  const hour = new Date(createdAt).getHours();
+  return hour >= 20 || hour < 12 ? 'This morning’s list' : 'Your list';
+}
+
 /** What needs the user, in Main's order, with what they already answered. */
 function listItems(state: AppState): HeldAction[] {
   const topics = state.list?.topics ?? [];
@@ -58,7 +64,6 @@ export function Chat({
   const isMain = agentId === 'main';
   const settingUp = state.setup.stage !== 'done';
   const input = useRef<HTMLTextAreaElement>(null);
-  const [placeholder, setPlaceholder] = useState<string | null>(null);
   const entries = conversation?.entries ?? none;
   const name = state.agents.find(({ id }) => id === agentId)?.name ?? 'Main';
   const run = state.runs.find(current => current.agentId === agentId);
@@ -101,11 +106,11 @@ export function Chat({
         }}
       >
         <div className="column">
+          {isMain && !settingUp && <Problems state={state} />}
           {isMain && settingUp && (
             <FirstRun
               state={state}
               onSomethingOff={() => {
-                setPlaceholder('Tell me what to change');
                 input.current?.focus();
               }}
             />
@@ -150,7 +155,11 @@ export function Chat({
         agentId={agentId}
         busy={busy}
         disabled={isMain && early}
-        placeholder={placeholder ?? `Message ${name}`}
+        placeholder={
+          isMain && settingUp && !early
+            ? 'Tell me what to change'
+            : `Message ${name}`
+        }
         model={state.model?.label ?? ''}
         onModel={settingUp ? undefined : onSettings}
       />
@@ -225,6 +234,13 @@ function MainEntries({
   );
 }
 
+/** Something is broken, and work can't go on until it's sorted out. */
+function Problems({ state }: { state: AppState }) {
+  return state.problems.map(({ id, title, detail }) => (
+    <Card key={id} icon="star" title={title} note={detail} />
+  ));
+}
+
 function Earlier({
   count,
   children,
@@ -258,7 +274,7 @@ function TodaysList({
   state: AppState;
   folded: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const left = items.filter(({ status }) => status === 'pending').length;
   if (folded)
     return (
@@ -270,13 +286,19 @@ function TodaysList({
             setOpen(!open);
           }}
         >
-          <strong>Your list</strong>
+          <strong>{listName(state.list?.createdAt ?? 0)}</strong>
           <span>
             {items.length - left} done, {left} left
           </span>
           <Chevron open={open} />
         </button>
-        {open && <ReviewItems items={items} state={state} />}
+        {open && left > 0 && (
+          <ReviewItems
+            items={items.filter(({ status }) => status === 'pending')}
+            state={state}
+            closed
+          />
+        )}
       </div>
     );
   const running = state.runs[0];
@@ -558,7 +580,7 @@ function Composer(props: {
         />
         <div className="composer-end">
           <button type="button" disabled={!onModel} onClick={onModel}>
-            {model}, on this Mac
+            {model}, on this Mac {onModel && <Chevron open={false} />}
           </button>
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>

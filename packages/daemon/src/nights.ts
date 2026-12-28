@@ -47,7 +47,7 @@ const clockTime = (time: number) =>
     .replaceAll(' ', ' ')
     .toLowerCase();
 
-export type Blocker = 'battery' | 'in use';
+export type Blocker = 'battery' | 'in use' | 'model';
 
 /** Why nothing ran, using what macOS recorded. */
 export function whyNothingRan(
@@ -66,6 +66,7 @@ export function whyNothingRan(
     return `Your Mac was asleep from ${clockTime(longest.start)} to ${clockTime(longest.end)}${longest.lidClosed ? ', with the lid closed' : ''}.`;
   if (blocker === 'battery') return 'Your Mac was running on battery.';
   if (blocker === 'in use') return 'Your Mac was in use all night.';
+  if (blocker === 'model') return 'The model couldn’t be loaded.';
   if (longest) return 'Your Mac was asleep for part of the night.';
   return 'Nightwatch wasn’t running.';
 }

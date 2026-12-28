@@ -201,3 +201,20 @@ test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
   await page.getByRole('button', { name: 'Clear my inbox' }).click();
   await expect(page.getByText('Connected', { exact: true })).toBeVisible();
 });
+
+test('a problem is shown until it goes away', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup({ outcome: 'wait' });
+  night.model.unavailable = 'Ollama isn’t running. Open it, then try again.';
+  await night.restart();
+  const page = await open();
+  const problem = page.getByRole('region', {
+    name: 'The model isn’t available',
+  });
+  await expect(problem).toContainText('Open it, then try again.');
+  night.model.unavailable = null;
+  await page.getByRole('textbox', { name: 'Message' }).fill('Are you there?');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('OK.', { exact: true })).toBeVisible();
+  await expect(problem).toBeHidden();
+});

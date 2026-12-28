@@ -90,7 +90,11 @@ export class ScriptedModel implements ModelSource {
     ]);
   }
 
+  /** Set to the reason the model can't be loaded right now. */
+  unavailable: string | null = null;
+
   open() {
+    if (this.unavailable) return Promise.reject(new Error(this.unavailable));
     return Promise.resolve(this.#faux.provider);
   }
 }
