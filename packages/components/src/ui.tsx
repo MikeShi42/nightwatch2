@@ -6,7 +6,7 @@ export function Button({
   kind = 'plain',
   ...rest
 }: {
-  kind?: 'main' | 'plain' | 'quiet';
+  kind?: 'main' | 'plain' | 'quiet' | 'allow';
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...rest} className={`nw-button nw-${kind}`} />;
 }

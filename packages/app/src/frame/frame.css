@@ -3,12 +3,12 @@
 @import '@fontsource/figtree/600.css';
 
 :root {
-  --primary: #85ced1;
-  --text: #ededee;
-  --soft: #c6c6cb;
-  --muted: #a2a2a8;
+  --chart: #c9cad0;
+  --text: #efeff1;
+  --soft: #c9cad0;
+  --muted: #a6a6ad;
   --ask: #e3b86b;
-  --line: #2b2b2e;
+  --line: #26262a;
   color-scheme: dark;
 }
 body {
@@ -110,12 +110,13 @@ small,
 .track {
   position: relative;
   height: 12px;
+  background: var(--line);
 }
 .fill {
   display: block;
   height: 100%;
   border-radius: 0 3px 3px 0;
-  background: #5f9a9d;
+  background: var(--chart);
 }
 .fill.over {
   background: var(--ask);
@@ -161,12 +162,12 @@ td {
 }
 .line polyline {
   fill: none;
-  stroke: var(--primary);
+  stroke: var(--chart);
   stroke-width: 2;
   stroke-linejoin: round;
 }
 .line circle {
-  fill: var(--primary);
+  fill: var(--chart);
 }
 
 .timeline {
@@ -192,4 +193,13 @@ td {
     grid-template-columns: 80px minmax(0, 1fr) 90px;
     gap: 10px;
   }
+}
+
+:focus-visible {
+  outline: 2px solid #efeff1;
+  outline-offset: 2px;
+}
+a {
+  color: #fff;
+  text-decoration: underline;
 }

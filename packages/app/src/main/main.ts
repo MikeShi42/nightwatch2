@@ -112,7 +112,7 @@ function openWindow() {
     minWidth: 760,
     minHeight: 480,
     show: false,
-    backgroundColor: '#141415',
+    backgroundColor: '#000000',
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 18, y: 17 },
     webPreferences: {

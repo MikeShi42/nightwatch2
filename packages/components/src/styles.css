@@ -1,16 +1,18 @@
 :root {
-  --primary: #85ced1;
-  --on-primary: #0e1516;
-  --text: #ededee;
-  --soft: #c6c6cb;
-  --muted: #a2a2a8;
+  --primary: #2de2f5;
+  --on-primary: #001417;
+  --text: #efeff1;
+  --soft: #c9cad0;
+  --muted: #a6a6ad;
+  --control: #efeff1;
+  --on-control: #0d0d0f;
   --ask: #e3b86b;
-  --window: #141415;
-  --well: #0e0e0f;
-  --card: #1d1d1f;
-  --raised: #2a2a2d;
-  --line: #2b2b2e;
-  --hairline: #222225;
+  --window: #000000;
+  --well: #0d0d0f;
+  --card: #131417;
+  --raised: #2a2b30;
+  --line: #2b2c31;
+  --hairline: #26262a;
   --serif: 'Sorts Mill Goudy', Georgia, serif;
 }
 .nw-agent-icon {
@@ -32,7 +34,7 @@
   color: var(--muted);
 }
 .nw-good {
-  color: var(--primary);
+  color: var(--soft);
   font-size: 14px;
 }
 .nw-number {
@@ -79,6 +81,10 @@
   color: var(--on-primary);
   font-weight: 600;
 }
+.nw-allow {
+  background: var(--control);
+  color: var(--on-control);
+}
 .nw-plain {
   background: var(--raised);
   color: var(--text);
@@ -88,11 +94,12 @@
   color: var(--muted);
 }
 .nw-link {
+  text-decoration: underline;
   min-height: 28px;
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--primary);
+  color: #fff;
   font-size: 13px;
   font-weight: 500;
 }
@@ -149,7 +156,7 @@
 }
 .nw-progress > div {
   height: 2px;
-  background: var(--primary);
+  background: var(--soft);
 }
 .nw-connection {
   display: flex;
@@ -220,7 +227,7 @@
   color: var(--muted);
 }
 .nw-item[data-status='done'] .nw-item-result {
-  color: var(--primary);
+  color: var(--soft);
 }
 .nw-item[data-status='failed'] .nw-item-result,
 .nw-item[data-status='uncertain'] .nw-item-result {
@@ -262,7 +269,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--primary);
+  accent-color: var(--control);
 }
 .nw-batch-row button {
   flex: 1;
@@ -313,7 +320,7 @@
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--primary);
+  accent-color: var(--control);
 }
 
 a.nw-button {
@@ -357,7 +364,7 @@ a.nw-button {
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--primary);
+  accent-color: var(--control);
 }
 .nw-option .nw-muted {
   font-size: 13px;
@@ -387,12 +394,12 @@ a.nw-button {
   color: var(--text);
 }
 .nw-event [data-kind='to'] {
-  background: var(--primary);
-  color: var(--on-primary);
+  background: var(--control);
+  color: var(--on-control);
   font-weight: 600;
 }
 .nw-event [data-kind='from'] {
-  border: 1px dashed #5b6b6d;
+  border: 1px dashed #6c6c73;
   padding: 6px 10px;
   background: transparent;
   color: var(--muted);
@@ -434,6 +441,7 @@ a.nw-button {
   font-size: 14px;
 }
 .nw-outcome .nw-link {
+  text-decoration: underline;
   align-self: flex-start;
 }
 .nw-item-result {

@@ -1,5 +1,5 @@
 import type { Harness } from '@nightwatch/testkit';
-import { agentSettings, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
 
 // Pictures for people to compare with the design. Not a check.
 const folder = process.env.SCREENS;
@@ -397,4 +397,43 @@ test('the full list, and coming back', async ({ night, open }) => {
   await night.daemon.idle();
   await page.getByText('Mailroom kept sorting your email.').waitFor();
   await shot('57-back');
+});
+
+test('nav modes', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  for (const job of [
+    'Read the news',
+    'Plan the trip',
+    'Track the price',
+    'Find recipes',
+    'Check the calendar',
+    'Plan dinner',
+    'Find piano lessons',
+    'Watch the market',
+    'Collect trail maps',
+    'Find concert tickets',
+    'Track book releases',
+    'Check the train',
+    'Find a house sitter',
+    'Compare insurance',
+    'Find a new bike',
+    'Plan the garden',
+    'Track packages',
+    'Read the school bulletin',
+    'Plan movie night',
+    'Find a summer camp',
+  ]) {
+    await night.api.createAgent({ job });
+  }
+  const page = await open();
+  const nav = page.getByRole('navigation', { name: 'Agents' });
+  await expect(nav).toHaveAttribute('data-mode', 'list');
+  await page.screenshot({ path: `${folder}/nav-list.png` });
+  await nav.getByRole('button', { name: 'Show constellations' }).click();
+  await page.mouse.move(300, 200);
+  await expect(nav).toHaveAttribute('data-mode', 'constellations');
+  await expect(nav).toHaveAttribute('data-moving', 'false');
+  await expect(nav.locator('canvas')).toHaveCSS('opacity', '1');
+  await page.screenshot({ path: `${folder}/nav-constellations.png` });
 });

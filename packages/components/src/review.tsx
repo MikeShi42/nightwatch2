@@ -317,7 +317,7 @@ function NextTime(props: {
         </p>
       )}
       <Buttons>
-        <Button kind="main" type="submit" disabled={busy}>
+        <Button kind="allow" type="submit" disabled={busy}>
           Allow
         </Button>
         <Button
