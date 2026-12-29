@@ -195,3 +195,60 @@ test('unsubscribing is asked for, sender by sender', async ({
   await expect(page.getByText('Agents with a last day.')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });
 });
+
+test('a run asked for in Main’s chat shows its progress there, and when it was', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  // The model and Flue stamp messages with the real time, so the pause before
+  // the second message is made by moving that.
+  const real = Date.now.bind(Date);
+  // Flue holds on to the function, so what it returns changes instead.
+  let back = 3 * 3_600_000;
+  Date.now = () => real() - back;
+  try {
+    night.model.script('Main', 'Hello.');
+    const page = await open();
+    const ask = async (text: string) => {
+      await page.getByRole('textbox', { name: 'Message' }).fill(text);
+      await page.keyboard.press('Enter');
+    };
+    await ask('Hi');
+    await expect(page.getByText('Hello.')).toBeVisible();
+    back = 0;
+
+    night.model.script(
+      'Main',
+      [{ call: 'run_agent', args: { agent: 'inbox' } }],
+      'Mailroom is off.',
+    );
+    let finish = () => {};
+    const waiting = new Promise<void>(done => (finish = done));
+    night.model.script('Mailroom', async () => {
+      await waiting;
+      return 'All clear.';
+    });
+    await ask('Run Mailroom again');
+    const reply = page.getByText('Mailroom is off.');
+    await expect(reply).toBeVisible();
+    const stop = page.getByRole('button', { name: 'Stop' }).first();
+    await expect(stop).toBeInViewport();
+    // Below what was just said, not up with the list.
+    const top = async (at: typeof stop) => (await at.boundingBox())?.y ?? 0;
+    expect(await top(stop)).toBeGreaterThan(await top(reply));
+    // One time above each part, and one for the last message.
+    const time = /\d:\d\d [AP]M$/;
+    const times = page.locator('.cause', { hasText: time });
+    await expect(times).toHaveCount(2);
+    const asked = page.getByText('Run Mailroom again');
+    expect(await top(times.last())).toBeLessThan(await top(asked));
+    if (process.env.SCREENS)
+      await page.screenshot({ path: `${process.env.SCREENS}/95-progress.png` });
+    finish();
+    await expect(stop).toBeHidden();
+    await expect(page.getByTitle(time)).toHaveCount(4);
+  } finally {
+    Date.now = real;
+  }
+});

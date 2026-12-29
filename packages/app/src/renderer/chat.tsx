@@ -37,6 +37,7 @@ import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { Receipt } from './receipt.tsx';
 import { modelInWords } from './models.tsx';
 import { call, useConversation } from './store.ts';
+import { dayAndTime, ShownTimes, timesIn } from './times.ts';
 import { useAction } from './use-action.ts';
 
 const none: ChatEntry[] = [];
@@ -119,6 +120,8 @@ export function Chat({
     };
   }, [news, agentId]);
 
+  const openAgent = useContext(OpenAgent);
+  const times = timesIn(entries, conversation?.digests ?? []);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const talked = entries.some(({ kind }) => kind === 'user');
@@ -200,7 +203,7 @@ export function Chat({
           {tab === 'permissions' && <Permissions agentId={agentId} />}
           {tab === 'memory' && <Memory agentId={agentId} />}
           {tab === 'chat' && (
-            <>
+            <ShownTimes value={busy ? { ...times, last: null } : times}>
               {isMain && !settingUp && <Problems state={state} />}
               {isMain ? (
                 <MainEntries entries={entries} state={state} />
@@ -237,6 +240,24 @@ export function Chat({
                   onStop={() => void call('stop', { agentId })}
                 />
               )}
+              {/* Down here, where the user is after asking for it. */}
+              {isMain &&
+                state.setup.stage === 'done' &&
+                !state.missed &&
+                state.runs.map(each => (
+                  <ProgressCard
+                    key={each.agentId}
+                    icon={
+                      state.agents.find(({ id }) => id === each.agentId)
+                        ?.icon ?? ''
+                    }
+                    run={each}
+                    onOpen={() => {
+                      openAgent(each.agentId);
+                    }}
+                    onStop={() => void call('stop', { agentId: each.agentId })}
+                  />
+                ))}
               {!isMain && own.length > 0 && (
                 <ReviewItems
                   sections={inSections(own, state)}
@@ -253,7 +274,7 @@ export function Chat({
                   Thinking
                 </div>
               )}
-            </>
+            </ShownTimes>
           )}
         </div>
       </div>
@@ -614,7 +635,6 @@ function TodaysList({
         )}
       </div>
     );
-  const running = state.runs[0];
   const { back } = state;
   const sections = inSections(items, state);
   const needed = (
@@ -654,18 +674,6 @@ function TodaysList({
       )}
       {back && state.list?.summary && <p>{state.list.summary}</p>}
       {left > 0 && <KeyHints />}
-      {running && !state.missed && (
-        <ProgressCard
-          icon={
-            state.agents.find(({ id }) => id === running.agentId)?.icon ?? ''
-          }
-          run={running}
-          onOpen={() => {
-            openAgent(running.agentId);
-          }}
-          onStop={() => void call('stop', { agentId: running.agentId })}
-        />
-      )}
     </>
   );
 }
@@ -770,12 +778,32 @@ function Missed({ state }: { state: AppState }) {
   );
 }
 
-function Entry({ entry, active }: { entry: ChatEntry; active: boolean }) {
+/** An entry, with the time where that helps. The rest show it on hover. */
+function Entry(props: { entry: ChatEntry; active: boolean }) {
+  const { above, last } = useContext(ShownTimes);
+  const { id } = props.entry;
+  return (
+    <>
+      {above[id] && <div className="cause">{above[id]}</div>}
+      <EntryBody {...props} />
+      {last?.id === id && <div className="sent">{last.text}</div>}
+    </>
+  );
+}
+
+function EntryBody({ entry, active }: { entry: ChatEntry; active: boolean }) {
   switch (entry.kind) {
     case 'user':
-      return <div className="mine">{entry.text}</div>;
+      return (
+        <div
+          className="mine"
+          title={entry.at ? dayAndTime(entry.at) : undefined}
+        >
+          {entry.text}
+        </div>
+      );
     case 'agent':
-      return <AgentText text={entry.text} />;
+      return <AgentText text={entry.text} title={dayAndTime(entry.at)} />;
     case 'work':
       return <WorkLog work={entry} active={active} />;
     case 'page':

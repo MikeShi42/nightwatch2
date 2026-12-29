@@ -2,8 +2,14 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 /** What an agent wrote, as Markdown. */
-export const AgentText = ({ text }: { text: string }) => (
-  <div className="markdown">
+export const AgentText = ({
+  text,
+  title,
+}: {
+  text: string;
+  title?: string;
+}) => (
+  <div className="markdown" title={title}>
     <Markdown
       remarkPlugins={[remarkGfm]}
       components={{

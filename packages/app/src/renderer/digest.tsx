@@ -1,8 +1,9 @@
 import { Button, Buttons, Chevron } from '@nightwatch/components';
 import { plural, type ChatEntry, type Digest } from '@nightwatch/shared';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { AgentText } from './agent-text.tsx';
 import { call } from './store.ts';
+import { ShownTimes } from './times.ts';
 import { useAction } from './use-action.ts';
 
 const dayOf = (at: number) =>
@@ -59,6 +60,7 @@ export function DigestCard({
 }) {
   const [listed, setListed] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const { last } = useContext(ShownTimes);
   const { busy, problem, act } = useAction();
   const { id, updates, summary, summarizing } = digest;
   const from = dayOf(updates[0]?.at ?? 0);
@@ -137,6 +139,7 @@ export function DigestCard({
         </div>
       )}
       {entries.filter(isPage).map(draw)}
+      {last?.id === id && <div className="sent">{last.text}</div>}
     </section>
   );
 }

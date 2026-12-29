@@ -329,7 +329,7 @@ export type ChatEntry = (
       endedAt: number | null;
     }
   /** Why the agent spoke, when the user hadn't. */
-  | { kind: 'note'; id: string; text: string }
+  | { kind: 'note'; id: string; text: string; at: number }
   | { kind: 'list'; id: string; listId: string; at: number }
   | { kind: 'page'; id: string; pageId: string; at: number }
   /** What the agent changed about Nightwatch. */

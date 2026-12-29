@@ -196,6 +196,10 @@ export function toConversation(
     if (work) work.endedAt ??= at;
     work = undefined;
   };
+  // Flue leaves the time out of what the user said, but has it on record.
+  const sentAt = new Map<number, number>(
+    view.entries.map(({ id, model }) => [id, model?.[0]?.timestamp ?? 0]),
+  );
   for (const message of conversationMessages(view)) {
     const before = entries.length;
     if (message.type === 'user') {
@@ -212,7 +216,7 @@ export function toConversation(
           kind: 'user',
           id: message.id,
           text: delivered.body,
-          at: 0,
+          at: sentAt.get(message.entryId) ?? 0,
         });
     } else if (message.type === 'assistant') {
       const at = message.message.timestamp;
@@ -270,7 +274,12 @@ export function toConversation(
         .trim();
       if (text && !listShown) {
         if (cause && !work)
-          entries.push({ kind: 'note', id: `why-${message.id}`, text: cause });
+          entries.push({
+            kind: 'note',
+            id: `why-${message.id}`,
+            text: cause,
+            at,
+          });
         cause = null;
         entries.push({
           kind: 'agent',
