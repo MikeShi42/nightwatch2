@@ -1,4 +1,6 @@
+import { UnstyledButton } from '@mantine/core';
 import {
+  TextArea,
   AgentIcon,
   ArrowUp,
   Button,
@@ -208,7 +210,7 @@ export function Chat({
               aria-label={`Settings for ${name}`}
             >
               {pages.map(page => (
-                <button
+                <UnstyledButton
                   type="button"
                   role="tab"
                   key={page}
@@ -218,7 +220,7 @@ export function Chat({
                   }}
                 >
                   {page.charAt(0).toUpperCase() + page.slice(1)}
-                </button>
+                </UnstyledButton>
               ))}
             </div>
           )}
@@ -369,7 +371,7 @@ function NextSteps({ agentId, ideas }: { agentId: string; ideas: string[] }) {
     <>
       <div className="chips" role="group" aria-label="Next steps">
         {ideas.map(text => (
-          <button
+          <UnstyledButton
             type="button"
             key={text}
             className="nw-chip"
@@ -379,7 +381,7 @@ function NextSteps({ agentId, ideas }: { agentId: string; ideas: string[] }) {
             }}
           >
             {text}
-          </button>
+          </UnstyledButton>
         ))}
       </div>
       {problem && (
@@ -433,7 +435,7 @@ function LetGo({ state }: { state: AppState }) {
       )}
       <div className="chips">
         {paused.map(({ id, name }) => (
-          <button
+          <UnstyledButton
             type="button"
             key={id}
             className="nw-chip"
@@ -443,10 +445,10 @@ function LetGo({ state }: { state: AppState }) {
             }}
           >
             Resume {name}
-          </button>
+          </UnstyledButton>
         ))}
         {state.letGo.length > 0 && (
-          <button
+          <UnstyledButton
             type="button"
             className="nw-chip"
             aria-expanded={open}
@@ -455,7 +457,7 @@ function LetGo({ state }: { state: AppState }) {
             }}
           >
             See what I let go
-          </button>
+          </UnstyledButton>
         )}
       </div>
       {open && (
@@ -596,7 +598,7 @@ function Earlier({
   const [open, setOpen] = useState(false);
   return (
     <div className="earlier">
-      <button
+      <UnstyledButton
         type="button"
         aria-expanded={open}
         onClick={() => {
@@ -604,7 +606,7 @@ function Earlier({
         }}
       >
         {title} <Chevron open={open} />
-      </button>
+      </UnstyledButton>
       {open && children}
     </div>
   );
@@ -641,7 +643,7 @@ function TodaysList({
   if (folded)
     return (
       <div className="folded">
-        <button
+        <UnstyledButton
           type="button"
           aria-expanded={open}
           onClick={() => {
@@ -653,7 +655,7 @@ function TodaysList({
             {items.length - left} done, {left} left
           </span>
           <Chevron open={open} />
-        </button>
+        </UnstyledButton>
         {open && left > 0 && (
           <div role="group" aria-label="Still open">
             {inSections(
@@ -664,7 +666,7 @@ function TodaysList({
               .map(({ id, agentId, title }) => {
                 const agent = state.agents.find(each => each.id === agentId);
                 return (
-                  <button
+                  <UnstyledButton
                     type="button"
                     key={id}
                     className="moved"
@@ -675,7 +677,7 @@ function TodaysList({
                     <AgentIcon icon={agent?.icon ?? ''} size={18} />
                     <span className="nw-grow">{title}</span>
                     <span className="nw-muted">Now in {agent?.name}</span>
-                  </button>
+                  </UnstyledButton>
                 );
               })}
           </div>
@@ -749,7 +751,7 @@ function Missed({ state }: { state: AppState }) {
       ) : missed.answer === 'wait' ? (
         <>
           <p>OK. It’s all set for tonight.</p>
-          <button
+          <UnstyledButton
             type="button"
             className="chip"
             disabled={busy}
@@ -758,7 +760,7 @@ function Missed({ state }: { state: AppState }) {
             }}
           >
             Run it now after all
-          </button>
+          </UnstyledButton>
         </>
       ) : (
         <Card
@@ -904,7 +906,7 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
   return (
     <div className="work">
       {work.cause && <div className="cause">{work.cause}</div>}
-      <button
+      <UnstyledButton
         type="button"
         className="work-head"
         aria-expanded={open}
@@ -914,12 +916,12 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
       >
         {facts.join(', ')}
         <Chevron open={open} />
-      </button>
+      </UnstyledButton>
       {open && (
         <div className="steps">
           {work.steps.map(({ id, title, note, detail, failed }) => (
             <div key={id}>
-              <button
+              <UnstyledButton
                 type="button"
                 aria-expanded={step === id}
                 onClick={() => {
@@ -931,7 +933,7 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
                   {note}
                 </span>
                 <Chevron open={step === id} />
-              </button>
+              </UnstyledButton>
               {step === id && <pre>{detail}</pre>}
             </div>
           ))}
@@ -1003,7 +1005,7 @@ function Composer(props: {
             {issue}
           </p>
         )}
-        <textarea
+        <TextArea
           ref={inputRef}
           aria-label="Message"
           placeholder={placeholder}
@@ -1027,9 +1029,9 @@ function Composer(props: {
         />
         <div className="composer-end">
           <div className="composer-models">
-            <button type="button" disabled={!onModel} onClick={onModel}>
+            <UnstyledButton type="button" disabled={!onModel} onClick={onModel}>
               {modelInWords(model)} {onModel && <Chevron open={false} />}
-            </button>
+            </UnstyledButton>
             {model && levels?.length ? (
               <EffortPicker
                 key={`${model.provider}/${model.id}`}
@@ -1052,14 +1054,14 @@ function Composer(props: {
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>
           ) : (
-            <button
+            <UnstyledButton
               type="submit"
               className="send"
               aria-label="Send"
               disabled={disabled || effortChange.busy}
             >
               <ArrowUp />
-            </button>
+            </UnstyledButton>
           )}
         </div>
       </form>

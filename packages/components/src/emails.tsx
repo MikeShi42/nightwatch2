@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { useState, type ReactNode } from 'react';
 import { Chevron } from './icons.tsx';
 
@@ -17,7 +18,7 @@ export function EmailRows({
         return (
           <div key={id} className="nw-batch-item">
             <div className="nw-batch-row">
-              <button
+              <UnstyledButton
                 type="button"
                 aria-expanded={open}
                 onClick={() => {
@@ -29,7 +30,7 @@ export function EmailRows({
                   <span className="nw-line nw-muted">{from}</span>
                 </span>
                 <Chevron open={open} />
-              </button>
+              </UnstyledButton>
             </div>
             {open && <div className="nw-email-text">{drawEmail?.(id, '')}</div>}
           </div>

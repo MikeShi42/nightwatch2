@@ -1,4 +1,5 @@
-import { Button } from '@nightwatch/components';
+import { UnstyledButton } from '@mantine/core';
+import { Field, Button } from '@nightwatch/components';
 import type { AppState, ModelGroup, ModelRef } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
 import { EffortPicker } from './effort-picker.tsx';
@@ -50,7 +51,7 @@ export function ModelPicker({ state }: { state: AppState }) {
     const key = `${group.provider}/${model.id}`;
     const coming = group.provider === 'nightwatch' && download?.id === model.id;
     return (
-      <button
+      <UnstyledButton
         type="button"
         key={key}
         role="radio"
@@ -77,13 +78,18 @@ export function ModelPicker({ state }: { state: AppState }) {
             sizeNote(model)
           )}
         </span>
-      </button>
+      </UnstyledButton>
     );
   };
   const quiet = (label: string, go: () => void) => (
-    <button type="button" className="picker-more" disabled={busy} onClick={go}>
+    <UnstyledButton
+      type="button"
+      className="picker-more"
+      disabled={busy}
+      onClick={go}
+    >
       {label}
-    </button>
+    </UnstyledButton>
   );
 
   const inside = (group: ModelGroup & { found: ModelGroup['models'] }) => {
@@ -281,7 +287,7 @@ export function ModelPicker({ state }: { state: AppState }) {
         <h2>Model</h2>
         <span>Used for everything</span>
       </div>
-      <input
+      <Field
         type="search"
         aria-label="Search models"
         placeholder="Search models"
@@ -313,10 +319,10 @@ const Option = ({
   action: string;
   onPick: () => void;
 }) => (
-  <button type="button" className="picker-model" onClick={onPick}>
+  <UnstyledButton type="button" className="picker-model" onClick={onPick}>
     <span className="nw-grow">{title}</span>
     <span className="picker-note">{action}</span>
-  </button>
+  </UnstyledButton>
 );
 
 const Group = ({
@@ -333,7 +339,7 @@ const Group = ({
   children: ReactNode;
 }) => (
   <div>
-    <button
+    <UnstyledButton
       type="button"
       className="picker-group"
       aria-expanded={open}
@@ -350,7 +356,7 @@ const Group = ({
       </svg>
       <span className="nw-grow">{name}</span>
       <span className="picker-note">{note}</span>
-    </button>
+    </UnstyledButton>
     {open && children}
   </div>
 );

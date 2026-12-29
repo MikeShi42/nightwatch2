@@ -1,3 +1,4 @@
+import { SelectField } from '@nightwatch/components';
 import {
   formatTokens,
   type TokenCount,
@@ -56,7 +57,7 @@ export function Tokens() {
     <section>
       <div className="tokens-head">
         <h2>Tokens used</h2>
-        <select
+        <SelectField
           aria-label="Tokens used in"
           value={String(days)}
           onChange={({ target }) => {
@@ -68,7 +69,7 @@ export function Tokens() {
               {name}
             </option>
           ))}
-        </select>
+        </SelectField>
       </div>
       {use && !use.providers.length && <p>Nothing yet.</p>}
       {use && use.providers.length > 0 && (

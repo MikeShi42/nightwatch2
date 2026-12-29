@@ -1,8 +1,9 @@
+import { UnstyledButton } from '@mantine/core';
+import { Field, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows } from './emails.tsx';
-import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 interface FiledProps {
   held: HeldAction;
@@ -140,7 +141,7 @@ function Question({ held, busy, onAnswer }: FiledProps) {
   return (
     <div className="nw-buttons" role="group" aria-label="Answers">
       {held.options?.map(({ name }) => (
-        <button
+        <UnstyledButton
           type="button"
           key={name}
           className="nw-chip"
@@ -150,7 +151,7 @@ function Question({ held, busy, onAnswer }: FiledProps) {
           }}
         >
           {name}
-        </button>
+        </UnstyledButton>
       ))}
     </div>
   );
@@ -165,7 +166,7 @@ function Choice({ held, busy, onAnswer, onDecline }: FiledProps) {
       <div className="nw-options" role="radiogroup" aria-label={held.title}>
         {options.map(option => (
           <label key={option.name} className="nw-option">
-            <input
+            <Field
               type="radio"
               name={name}
               checked={picked === option.name}

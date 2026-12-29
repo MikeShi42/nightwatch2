@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { Button, Moon } from '@nightwatch/components';
 import type { AppState, ModelRef } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
@@ -208,7 +209,7 @@ export function ChooseModel({ state }: { state: AppState }) {
             const models = open ? rows[each.way] : undefined;
             return (
               <div className="choice" data-open={open} key={each.way}>
-                <button
+                <UnstyledButton
                   type="button"
                   className="choice-head"
                   aria-pressed={open}
@@ -221,7 +222,7 @@ export function ChooseModel({ state }: { state: AppState }) {
                     <span>{each.side}</span>
                   </span>
                   <span>{each.note}</span>
-                </button>
+                </UnstyledButton>
                 {models && (
                   <div
                     className="choice-models"
@@ -230,7 +231,7 @@ export function ChooseModel({ state }: { state: AppState }) {
                   >
                     {list && <p>{each.intro}</p>}
                     {models.map(row => (
-                      <button
+                      <UnstyledButton
                         type="button"
                         key={keyOf(row)}
                         role="radio"
@@ -246,7 +247,7 @@ export function ChooseModel({ state }: { state: AppState }) {
                           {row.note && <small>{row.note}</small>}
                         </span>
                         <span className="size">{row.size}</span>
-                      </button>
+                      </UnstyledButton>
                     ))}
                   </div>
                 )}

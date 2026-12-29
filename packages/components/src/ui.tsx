@@ -1,5 +1,10 @@
+import { Button as MantineButton, Input, Paper } from '@mantine/core';
 import type { AgentIconValue } from '@nightwatch/shared';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  ComponentPropsWithRef,
+  ReactNode,
+} from 'react';
 import { AgentIcon } from './icons.tsx';
 
 export function Button({
@@ -8,7 +13,14 @@ export function Button({
 }: {
   kind?: 'main' | 'plain' | 'quiet' | 'allow';
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...rest} className={`nw-button nw-${kind}`} />;
+  return (
+    <MantineButton
+      type="button"
+      {...rest}
+      className={`nw-button nw-${kind}`}
+      classNames={{ inner: 'nw-button-content', label: 'nw-button-content' }}
+    />
+  );
 }
 
 export const Buttons = ({ children }: { children: ReactNode }) => (
@@ -30,7 +42,7 @@ export function Card({
   children?: ReactNode;
 }) {
   return (
-    <section className="nw-card" aria-label={title}>
+    <Paper component="section" className="nw-card" aria-label={title}>
       <div className="nw-card-head">
         <AgentIcon icon={icon} size={22} />
         <div className="nw-grow">
@@ -40,7 +52,7 @@ export function Card({
         {aside}
       </div>
       {children}
-    </section>
+    </Paper>
   );
 }
 
@@ -51,13 +63,13 @@ export const Well = ({
   children: ReactNode;
   label?: string;
 }) => (
-  <div
+  <Paper
     className="nw-well"
     role={label ? 'group' : undefined}
     aria-label={label}
   >
     {children}
-  </div>
+  </Paper>
 );
 
 export const Fact = ({ name, value }: { name: string; value: ReactNode }) => (
@@ -66,3 +78,25 @@ export const Fact = ({ name, value }: { name: string; value: ReactNode }) => (
     <span className="nw-muted">{value}</span>
   </div>
 );
+
+const fieldWrapper = { className: 'nw-field-wrapper' };
+
+export function Field({ size, ...props }: ComponentPropsWithRef<'input'>) {
+  return (
+    <Input
+      {...props}
+      inputSize={size === undefined ? undefined : String(size)}
+      wrapperProps={fieldWrapper}
+    />
+  );
+}
+
+export function TextArea(props: ComponentPropsWithRef<'textarea'>) {
+  return <Input component="textarea" {...props} wrapperProps={fieldWrapper} />;
+}
+
+export function SelectField(
+  props: Omit<ComponentPropsWithRef<'select'>, 'size'>,
+) {
+  return <Input component="select" {...props} wrapperProps={fieldWrapper} />;
+}

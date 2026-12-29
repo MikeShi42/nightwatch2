@@ -3,10 +3,15 @@
  * that has nothing in common with the app: no network, no storage, no way to
  * go anywhere, and no way to the app except the three messages below.
  */
-import * as ready from '@nightwatch/components/library';
+import { HeadlessMantineProvider } from '@mantine/core';
+import * as library from '@nightwatch/components/library';
 import * as React from 'react';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Table } from './table.tsx';
+
+// The portable source remains available to the daemon and to agents.
+const ready = { ...library, Table };
 
 interface Page {
   blocks: { component: string; params: Record<string, unknown> }[];
@@ -96,11 +101,13 @@ if (root) {
     if (event.source !== window.parent) return;
     const { blocks, code } = event.data as Page;
     page.render(
-      blocks.map(({ component, params }, index) => (
-        <Guard key={`${index}-${code[component] ?? ''}`} name={component}>
-          <Part name={component} code={code[component]} params={params} />
-        </Guard>
-      )),
+      <HeadlessMantineProvider>
+        {blocks.map(({ component, params }, index) => (
+          <Guard key={`${index}-${code[component] ?? ''}`} name={component}>
+            <Part name={component} code={code[component]} params={params} />
+          </Guard>
+        ))}
+      </HeadlessMantineProvider>,
     );
   });
   tell({ ready: true });
