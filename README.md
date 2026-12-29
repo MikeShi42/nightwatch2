@@ -76,9 +76,3 @@ waiting, and `nightwatch_conversation` shows every step an agent took.
 - `pnpm eval:job deals "A tent under $250" gemma4:e4b` runs one job on a real
   model, with made-up email and calendar and the real web. It reports what
   happened and never decides whether tests pass.
-
-A new end-to-end test has to pass 20 times in a row before it is committed:
-
-```bash
-pnpm exec playwright test <name> --repeat-each=20
-```
