@@ -136,7 +136,7 @@ export class Files {
   agent = (id: string): AgentFile =>
     this.#json(`agents/${id}/agent.json`, AgentFileSchema, {
       name: id,
-      icon: 'star',
+      icon: id === 'main' ? 'star' : 'inbox',
       until: null,
     });
 
@@ -304,7 +304,7 @@ export class Files {
         const { success, output } = v.safeParse(AgentFileSchema, file);
         const { name, icon, archivedAt } = success
           ? output
-          : { name: id, icon: 'star', archivedAt: undefined };
+          : { name: id, icon: 'inbox', archivedAt: undefined };
         return [{ id, name, icon, archivedAt: archivedAt ?? 0 }];
       })
       .sort((a, b) => b.archivedAt - a.archivedAt);

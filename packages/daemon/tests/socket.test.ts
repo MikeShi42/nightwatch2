@@ -41,15 +41,19 @@ test('another program can configure Nightwatch, and it shows', async () => {
     const { content } = await client.callTool({ name, arguments: input });
     return (content as { text: string }[])[0]?.text ?? '';
   };
-  await call('nightwatch_update_settings', { idleMinutes: 30 });
+  await call('nightwatch_update_settings', {
+    idleMinutes: 30,
+    nav: 'constellations',
+  });
   await call('nightwatch_set_instructions', {
     agentId: 'inbox',
     text: 'Be brief.',
   });
   expect(h.api.state()).toMatchObject({
-    settings: { idleMinutes: 30 },
+    settings: { idleMinutes: 30, nav: 'constellations' },
     changes: [
       { by: 'outside', title: 'Mailroom’s instructions' },
+      { by: 'outside', was: 'List', now: 'Constellations' },
       { by: 'outside', was: '10 minutes', now: '30 minutes' },
     ],
   });

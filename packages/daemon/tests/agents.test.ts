@@ -377,3 +377,54 @@ test('only an archived agent can be deleted, and nothing of it is left', async (
   const next = await h.api.createAgent({ job: 'inbox' });
   expect(next.agentId).toBe('inbox-2');
 });
+
+const constellation = {
+  stars: [
+    [0, 1],
+    [3, 0],
+    [10, 4],
+    [7, 8],
+    [2, 7],
+  ],
+  lines: [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 4],
+  ],
+};
+
+test('a model can draw a constellation that survives renaming and restarting', async () => {
+  await using h = await ready();
+  h.model.script('Main', create({ constellation }), 'Done.');
+  await h.api.send({ agentId: 'main', text: 'Make an agent for the house' });
+  await h.daemon.idle();
+  const icon = () =>
+    h.api.state().agents.find(({ id }) => id === 'house')?.icon;
+  expect(icon()).toEqual(constellation);
+  await h.api.updateAgent({ agentId: 'house', name: 'Fence' });
+  await h.restart();
+  expect(icon()).toEqual(constellation);
+  expect(h.model.turns).toHaveLength(2);
+});
+
+test.each([
+  null,
+  'some stars',
+  { ...constellation, lines: [[0, 5]] },
+  { ...constellation, lines: [[0, 1, 2]] },
+  { ...constellation, stars: [...constellation.stars.slice(0, 4), [7, 8]] },
+  { ...constellation, stars: [...constellation.stars.slice(0, 4), [11, 4]] },
+  { ...constellation, stars: [...constellation.stars.slice(0, 4), [3, 0.5]] },
+])(
+  'an unusable constellation %j leaves shape selection to Nightwatch',
+  async constellation => {
+    await using h = await ready();
+    h.model.script('Main', create({ constellation }), 'Done.');
+    await h.api.send({ agentId: 'main', text: 'Make an agent for the house' });
+    await h.daemon.idle();
+    expect(h.api.state().agents.find(({ id }) => id === 'house')?.icon).toBe(
+      'house',
+    );
+  },
+);

@@ -35,11 +35,21 @@ signed with a certificate, so other Macs will warn about it.
 | --------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `~/.nightwatch/settings.json`                 | Settings                                                                                |
 | `~/.nightwatch/agents/<agent>/`               | Its instructions, memory, permissions, schedule, and the tools and components it built  |
+| `~/.nightwatch/agents/<agent>/agent.json`     | Its name, constellation, and optional last day                                          |
 | `~/Library/Application Support/Nightwatch 2/` | The list, held actions, history, conversations, agents' own databases, and `daemon.log` |
 | macOS Keychain                                | Sign-ins and keys                                                                       |
 
 You can edit the files in `~/.nightwatch`. Changes apply when you save. If a
 file has a mistake, the last good version stays in use and Main tells you.
+
+Set `appearance.nav` in `settings.json` to `"list"` (the default) or
+`"constellations"`. You can also switch with the button in the sidebar, ask Main
+to change it, or pass `nav` to `nightwatch_update_settings`.
+
+An agent’s `icon` in `agent.json` can be a named shape or an object with `stars`
+and `lines`. Give it 5 to 7 distinct integer `[x, y]` cells from `[0, 0]` to
+`[10, 8]`. Each line is a pair of zero-based indexes into `stars`. Main can
+include a drawing when it creates an agent.
 
 Set `NIGHTWATCH_HOME` and `NIGHTWATCH_DATA` to use other folders, such as for a
 trial run.

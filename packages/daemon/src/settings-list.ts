@@ -1,4 +1,10 @@
-import { plural, type Settings } from '@nightwatch/shared';
+import * as v from 'valibot';
+import {
+  NavModeSchema,
+  plural,
+  type NavMode,
+  type Settings,
+} from '@nightwatch/shared';
 
 const onOff = (value: boolean) => (value ? 'On' : 'Off');
 const toSwitch = (text: string) => {
@@ -49,8 +55,23 @@ const list = <K extends keyof Settings['list']>(
     }),
   });
 
-/** Every setting on the Settings page, for changing them by chat. */
+/** Settings available to Main, for changing them by chat. */
 export const settingsList: Record<string, Setting<unknown>> = {
+  nav: setting<NavMode>({
+    title: 'Agent navigation',
+    about: 'list or constellations',
+    read: ({ appearance }) => appearance.nav,
+    write: (settings, nav) => ({
+      ...settings,
+      appearance: { ...settings.appearance, nav },
+    }),
+    parse(text) {
+      const nav = v.safeParse(NavModeSchema, text.trim().toLowerCase());
+      if (!nav.success) throw new Error('Say list or constellations.');
+      return nav.output;
+    },
+    words: value => (value === 'list' ? 'List' : 'Constellations'),
+  }),
   idleMinutes: schedule('idleMinutes', {
     title: 'Start after your Mac is idle for',
     about: 'minutes, 0 to 240',

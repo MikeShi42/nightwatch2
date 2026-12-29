@@ -1,3 +1,4 @@
+import type { AgentIconValue } from '@nightwatch/shared';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { AgentIcon } from './icons.tsx';
 
@@ -22,7 +23,7 @@ export function Card({
   aside,
   children,
 }: {
-  icon: string;
+  icon: AgentIconValue;
   title: string;
   note?: ReactNode;
   aside?: ReactNode;

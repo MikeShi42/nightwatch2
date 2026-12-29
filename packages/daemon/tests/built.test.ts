@@ -361,3 +361,28 @@ test('undo won’t write over a later change', async () => {
     'changed again since',
   );
 });
+
+test('Main can read and change the nav mode', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Main',
+    [{ call: 'see_settings' }],
+    ({ seen }) => {
+      expect(seen).toContain('nav: Agent navigation: List');
+      return [
+        {
+          call: 'change_setting',
+          args: { setting: 'nav', value: 'constellations' },
+        },
+      ];
+    },
+    'Done.',
+  );
+  await h.api.send({ agentId: 'main', text: 'Switch to constellations.' });
+  await h.daemon.idle();
+  expect(h.api.state().settings.nav).toBe('constellations');
+  expect(h.api.state().changes[0]).toMatchObject({
+    by: 'main',
+    now: 'Constellations',
+  });
+});

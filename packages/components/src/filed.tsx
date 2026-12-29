@@ -1,3 +1,4 @@
+import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows } from './emails.tsx';
@@ -233,7 +234,7 @@ function Problem({ held, busy, onAnswer, onDecline }: FiledProps) {
 
 /** An idea from Main. It stands apart, because nothing depends on it. */
 export function SuggestionCard(
-  props: FiledProps & { icon: string; problem: string | null },
+  props: FiledProps & { icon: AgentIconValue; problem: string | null },
 ) {
   const { held, icon, busy, problem, onAnswer, onDecline } = props;
   return (
