@@ -11,6 +11,10 @@ const policy =
 const page = (html: string) =>
   `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>body{margin:12px;font:14px/1.5 system-ui;color:#1a1a1a;background:#fff;overflow-wrap:anywhere}img{max-width:100%}</style>${html}`;
 
+const showWhole = (frame: HTMLIFrameElement | null) => {
+  frame?.scrollIntoView({ block: 'nearest' });
+};
+
 /** An email as its sender made it, or its plain text when that's all there is. */
 export function EmailView({ id, text }: { id: string; text: string }) {
   const [email, setEmail] = useState<Email | null>(null);
@@ -46,6 +50,8 @@ export function EmailView({ id, text }: { id: string; text: string }) {
         sandbox=""
         referrerPolicy="no-referrer"
         srcDoc={page(email.html)}
+        // Opened near the bottom, most of it would be out of sight.
+        ref={showWhole}
       />
       {/<img[^>]+src\s*=\s*["']?\s*(https?:)?\/\//i.test(email.html) && (
         <small className="nw-muted">

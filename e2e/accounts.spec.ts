@@ -40,6 +40,14 @@ test('an email is shown as sent, but can’t run, load or go anywhere', async ({
       'rgb(200, 0, 0)',
     );
     await expect(page.getByText('Pictures are blocked')).toBeVisible();
+    // There is room to read it, all of it in view, with nothing cut off.
+    const frame = page.locator('iframe');
+    await expect(frame).toBeInViewport({ ratio: 0.99 });
+    expect((await frame.boundingBox())?.height).toBeGreaterThan(450);
+    const cut = page.locator('.nw-batch');
+    expect(await cut.evaluate(e => e.scrollHeight - e.clientHeight)).toBe(0);
+    if (process.env.SCREENS)
+      await page.screenshot({ path: `${process.env.SCREENS}/94-email.png` });
     await email.getByRole('link').click();
     // A later round trip through the app, so a request had time to leave.
     await page.getByRole('button', { name: /^Delivered/ }).click();

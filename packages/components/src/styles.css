@@ -245,6 +245,10 @@
   overflow-y: auto;
   padding: 0 14px;
 }
+/* Something is open in it, so it takes the room it needs. */
+.nw-batch:has([aria-expanded='true']) {
+  max-height: none;
+}
 .nw-batch-item + .nw-batch-item {
   border-top: 1px solid var(--hairline);
 }
