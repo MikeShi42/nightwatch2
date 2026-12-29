@@ -183,11 +183,12 @@ const failures: Record<string, string> = {
 export function toConversation(
   agentId: string,
   view: ConversationView | undefined,
-): Conversation {
+): Omit<Conversation, 'digests'> {
   if (!view) return { agentId, entries: [], busy: false, ideas: [], tokens: 0 };
   const entries: ChatEntry[] = [];
   let work: Extract<ChatEntry, { kind: 'work' }> | undefined;
   let cause: string | null = null;
+  let run: string | undefined;
   let ideas: string[] = [];
   /** Once Main has shown the list, anything more it says is noise. */
   let listShown = false;
@@ -196,8 +197,10 @@ export function toConversation(
     work = undefined;
   };
   for (const message of conversationMessages(view)) {
+    const before = entries.length;
     if (message.type === 'user') {
       const delivered = message.message;
+      run = delivered.kind === 'signal' ? delivered.attributes?.run : undefined;
       close(0);
       ideas = [];
       listShown = false;
@@ -317,6 +320,7 @@ export function toConversation(
         endedAt: message.message.timestamp,
       });
     }
+    if (run) for (const entry of entries.slice(before)) entry.run = run;
   }
   const live = view.docs['pi.live'] as LiveState | undefined;
   const failure = live?.runFailure;

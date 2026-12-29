@@ -309,7 +309,7 @@ export interface WorkStep {
   failed: boolean;
 }
 
-export type ChatEntry =
+export type ChatEntry = (
   | { kind: 'user'; id: string; text: string; at: number }
   | {
       kind: 'agent';
@@ -334,11 +334,27 @@ export type ChatEntry =
   | { kind: 'page'; id: string; pageId: string; at: number }
   /** What the agent changed about Nightwatch. */
   | { kind: 'receipt'; id: string; changes: number[]; at: number }
-  | { kind: 'error'; id: string; text: string; at: number };
+  | { kind: 'error'; id: string; text: string; at: number }
+) & {
+  /** The run it belongs to, if nobody asked for it in the chat. */
+  run?: string;
+};
+
+/** Updates that came while the user was away, shown as one. */
+export interface Digest {
+  id: string;
+  read: boolean;
+  updates: { run: string; title: string; at: number }[];
+  /** Null when there is none, or when an update came after it. */
+  summary: string | null;
+  summarizing: boolean;
+}
 
 export interface Conversation {
   agentId: string;
   entries: ChatEntry[];
+  /** Oldest first. */
+  digests: Digest[];
   busy: boolean;
   /** What the agent expects to be asked next. */
   ideas: string[];
@@ -393,6 +409,8 @@ export interface TokenUse {
 
 /** Every call the app can make. */
 export interface Api {
+  /** Writes a summary of updates that came while the user was away. */
+  summarize(input: { agentId: string; digestId: string }): void;
   state(): AppState;
   /** Tokens used over the last days, today included, or ever since. */
   usage(input: { days: number | null }): TokenUse;

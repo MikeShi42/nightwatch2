@@ -285,6 +285,39 @@ export class ModelDesk {
     throw new Error(problem?.detail ?? 'The model isn’t available.');
   }
 
+  /** One short text from the model, without tools or a conversation. */
+  async write(
+    instructions: string,
+    text: string,
+    signal: AbortSignal,
+  ): Promise<string> {
+    await this.need();
+    const model = this.#inUse?.model;
+    if (!model) throw new Error('The model isn’t available.');
+    const reply = await this.#loaded
+      .streamSimple(
+        model,
+        {
+          messages: [
+            {
+              role: 'system',
+              content: '',
+              sections: { instructions },
+              timestamp: this.#clock.now(),
+            },
+            { role: 'user', content: text, timestamp: this.#clock.now() },
+          ],
+        },
+        { signal },
+      )
+      .result();
+    if (reply.stopReason !== 'stop')
+      throw new Error(reply.errorMessage ?? 'The model stopped too early.');
+    return reply.content
+      .flatMap(part => (part.type === 'text' ? [part.text] : []))
+      .join('');
+  }
+
   /** Starts it, or carries on after a restart or a lost connection. */
   resumeDownload() {
     const wanted = this.#wanted();

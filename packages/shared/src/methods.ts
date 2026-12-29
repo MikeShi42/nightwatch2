@@ -52,6 +52,7 @@ export const AppMethods = {
   finishSetup: none,
   resetSetup: none,
   conversation: agent,
+  summarize: v.object({ agentId: id, digestId: id }),
   send: v.object({
     agentId: id,
     text: v.pipe(v.string(), v.maxLength(100_000)),

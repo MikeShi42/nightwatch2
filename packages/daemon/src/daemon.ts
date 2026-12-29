@@ -1,5 +1,6 @@
 import type { AgentReply } from '@flue/sdk';
 import type {
+  ChatEntry,
   Access,
   Account,
   Back,
@@ -64,6 +65,7 @@ import {
 } from './starters.ts';
 import { tokenUse } from './usage.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
+import { Digests } from './digests.ts';
 import { Filed } from './filed.ts';
 import { Edits, type Target } from './edits.ts';
 import { AgentData } from './made/data.ts';
@@ -193,6 +195,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     void settled.then(() => working.delete(settled));
     return work;
   };
+  /** Lets go of a summary that is being written when this closes. */
+  const writing = new AbortController();
+  const stopWriting = writing.signal;
   const inBackground = (work: Promise<unknown>) => {
     track(work).catch((error: unknown) => {
       if (!closed) console.error(error);
@@ -441,6 +446,16 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         day: dayOf(clock.now()),
         agent: known ? files.agent(use.agentId).name : '',
       });
+    },
+  });
+
+  const digests = new Digests({
+    store,
+    clock,
+    write: (instructions, text) => desk.write(instructions, text, stopWriting),
+    changed(agentId) {
+      if (!closed)
+        emit({ type: 'conversation', conversation: conversation(agentId) });
     },
   });
 
@@ -856,6 +871,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     agents.eraseOne(agentId);
     data.eraseOne(agentId);
     store.forgetAgent(agentId);
+    store.set(`digests:${agentId}`, []);
     changed();
   }
 
@@ -903,8 +919,34 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   /** Lists made in one go share what was let go since the one before. */
   let listSince = store.get<ReviewList | null>('list', null)?.createdAt ?? 0;
 
-  const conversation = (agentId: string) =>
-    toConversation(agentId, agents.view(agentId));
+  const conversation = (agentId: string) => {
+    const { entries, ...rest } = toConversation(agentId, agents.view(agentId));
+    const shown = digests.view(agentId);
+    const digestOf = new Map(
+      shown.flatMap(({ id, updates }) =>
+        updates.map(({ run }) => [run, id] as const),
+      ),
+    );
+    // Of a report made again while nobody looked, only the newest is shown.
+    const newest = new Map<string, string>();
+    const nameOfPage = (entry: ChatEntry) => {
+      const digest = entry.run && digestOf.get(entry.run);
+      if (!digest || entry.kind !== 'page') return undefined;
+      return `${digest} ${store.page(entry.pageId)?.name.toLowerCase() ?? ''}`;
+    };
+    for (const entry of entries) {
+      const name = nameOfPage(entry);
+      if (name) newest.set(name, entry.id);
+    }
+    return {
+      ...rest,
+      entries: entries.filter(entry => {
+        const name = nameOfPage(entry);
+        return !name || newest.get(name) === entry.id;
+      }),
+      digests: shown,
+    };
+  };
 
   const outcome = (reply: AgentReply): string | null => {
     if (reply.status === 'done') return null;
@@ -950,6 +992,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         trouble: null,
       },
     };
+    let said = '';
     active.set(agentId, current);
     store.saveRun(record);
     changed();
@@ -970,9 +1013,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
             time: 'Scheduled run',
             user: 'You started a run',
           }[cause],
+          run: record.id,
         },
       });
       record.error = outcome(reply);
+      said = reply.text;
       if (stage() === 'running' && agentId === firstAgent())
         store.set('said', reply.text);
     } catch (error) {
@@ -987,6 +1032,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     record.read = current.watch.found.size;
     record.endedAt = clock.now();
     store.saveRun(record);
+    // A run that failed says so itself, and never hides the last good one.
+    if (!record.error) {
+      digests.add(agentId, record.id, said);
+      inBackground(digests.refresh(agentId));
+    }
     changed();
     return record;
   }
@@ -1745,11 +1795,16 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       return conversation(agentId);
     }),
+    summarize: reading(async ({ agentId, digestId }) => {
+      needAgent(agentId);
+      await digests.summarize(agentId, digestId);
+    }),
     send: later(async ({ agentId, text }) => {
       needAgent(agentId);
       if (!text.trim()) throw new Error('The message is empty.');
       await desk.need();
       known.learn(text);
+      digests.read(agentId);
       inBackground(tell(agentId, text.trim()));
     }),
     stop: later(async ({ agentId }) => {
@@ -1761,6 +1816,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       if (agentId === 'main') throw new Error('Main has no work of its own.');
       if (active.has(agentId)) throw new Error('It’s already running.');
+      // Whoever presses it is there to see what comes of it.
+      if (by === 'user') digests.read(agentId);
       const missing = missingAccount(agentId);
       if (missing)
         throw new Error(`Connect ${connections[missing].name} first.`);
@@ -1992,6 +2049,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       store.set(`answered:${agentId}`, false);
       store.set(`read:${agentId}`, openItems(agentId));
+      digests.read(agentId);
     }),
     answerMissedNight: later(async ({ answer, only }) => {
       if (answer === 'run') await desk.need();
@@ -2198,6 +2256,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (closed) return;
       closed = true;
       cancelTick?.();
+      writing.abort();
       approvals.close();
       releaseWait?.();
       stopConnecting?.abort();

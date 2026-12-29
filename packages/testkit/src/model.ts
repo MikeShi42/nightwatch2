@@ -18,6 +18,12 @@ export interface Turn {
 }
 export type Script = (turn: Turn) => Reply | Promise<Reply>;
 
+/** Who isn't an agent, but is asked things too. */
+const others: Record<string, string> = {
+  'a helper': 'You are a helper for',
+  'a summary': 'You are writing a short summary',
+};
+
 /**
  * A model that follows a script per agent. An agent with nothing scripted
  * answers "OK.", so a forgotten turn can't hang a test.
@@ -83,9 +89,7 @@ export class ScriptedModel implements ModelSource {
         const turn = describe(context);
         this.turns.push(turn);
         const agent = [...this.#scripts.keys()].find(name =>
-          turn.system.includes(
-            name === 'a helper' ? 'You are a helper for' : `You are ${name},`,
-          ),
+          turn.system.includes(others[name] ?? `You are ${name},`),
         );
         const next = agent ? this.#scripts.get(agent)?.shift() : undefined;
         const reply =

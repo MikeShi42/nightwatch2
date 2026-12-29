@@ -621,6 +621,21 @@ strong {
   gap: 12px;
   font-size: 14px;
 }
+.digest {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.updates {
+  margin-left: 0;
+  padding-left: 0;
+}
+.update {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 4px 0 14px;
+}
 .steps pre {
   margin: 2px 0 12px;
   max-height: 320px;

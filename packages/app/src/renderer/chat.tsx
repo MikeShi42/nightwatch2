@@ -31,6 +31,7 @@ import { Permissions } from './permissions.tsx';
 import { NewAgentCard, Setup } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
+import { DigestCard, inBlocks } from './digest.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { Receipt } from './receipt.tsx';
@@ -92,6 +93,31 @@ export function Chat({
   useEffect(() => {
     if (unread) void call('read', { agentId }).catch(() => undefined);
   }, [unread, agentId]);
+
+  // Opening the chat reads it. If it was open all along, it takes a hand on
+  // the mouse or a key, since nobody may be there.
+  const news = tab === 'chat' && conversation?.digests.at(-1)?.read === false;
+  const loaded = conversation !== undefined;
+  const newsNow = useRef(news);
+  useEffect(() => {
+    newsNow.current = news;
+  }, [news]);
+  useEffect(() => {
+    if (loaded && newsNow.current && !document.hidden)
+      void call('read', { agentId }).catch(() => undefined);
+  }, [loaded, tab, agentId]);
+  useEffect(() => {
+    if (!news) return;
+    const here = () => {
+      if (!document.hidden)
+        void call('read', { agentId }).catch(() => undefined);
+    };
+    const signs = ['pointermove', 'pointerdown', 'keydown'];
+    for (const sign of signs) window.addEventListener(sign, here);
+    return () => {
+      for (const sign of signs) window.removeEventListener(sign, here);
+    };
+  }, [news, agentId]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -179,9 +205,25 @@ export function Chat({
               {isMain ? (
                 <MainEntries entries={entries} state={state} />
               ) : (
-                entries.map(entry => (
-                  <Entry key={entry.id} entry={entry} active={busy} />
-                ))
+                inBlocks(entries, conversation?.digests ?? []).map(block =>
+                  block.kind === 'entry' ? (
+                    <Entry
+                      key={block.entry.id}
+                      entry={block.entry}
+                      active={busy}
+                    />
+                  ) : (
+                    <DigestCard
+                      key={block.digest.id}
+                      agentId={agentId}
+                      digest={block.digest}
+                      entries={block.entries}
+                      draw={entry => (
+                        <Entry key={entry.id} entry={entry} active={false} />
+                      )}
+                    />
+                  ),
+                )
               )}
               {!isMain && entries.length === 0 && !run && (
                 <EmptyAgent agentId={agentId} name={name} />
