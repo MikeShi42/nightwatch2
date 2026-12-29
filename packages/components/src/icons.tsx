@@ -1,64 +1,35 @@
+import type { AgentIconValue, Constellation } from '@nightwatch/shared';
 import type { ReactNode } from 'react';
 
-interface Shape {
-  points: [number, number][];
-  /** The brightest star. */
-  lead: number;
-  lines: [number, number][];
-}
-
-/** Every agent is a small constellation. Main is a single star. */
-const shapes: Record<string, Shape> = {
-  inbox: {
-    points: [
-      [5, 9],
-      [27, 9],
-      [27, 23],
-      [5, 23],
-      [16, 17],
-    ],
-    lead: 1,
-    lines: [
-      [0, 1],
-      [1, 2],
-      [2, 3],
-      [3, 0],
-      [0, 4],
-      [4, 1],
-    ],
-  },
-};
-
-const chain = (...points: [number, number][]): Shape => ({
-  points,
-  lead: 1,
-  lines: points.map((_, at) => [at, (at + 1) % points.length]),
+const chain = (
+  closed: boolean,
+  ...stars: Constellation['stars']
+): Constellation => ({
+  stars,
+  lines: stars
+    .slice(1)
+    .map<[number, number]>((_, i) => [i, i + 1])
+    .concat(closed ? [[stars.length - 1, 0]] : []),
 });
-shapes.house = chain([4, 15], [16, 5], [28, 15], [24, 27], [8, 27]);
-shapes.briefing = chain([3, 23], [8, 13], [16, 9], [24, 13], [29, 23]);
-shapes.deals = chain([5, 6], [17, 6], [28, 17], [17, 28], [5, 17]);
-shapes.trip = chain([4, 24], [12, 8], [22, 14], [29, 5]);
-shapes.trip.lines = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-];
-shapes.meals = chain([16, 4], [27, 14], [16, 28], [5, 14]);
-shapes.people = chain([6, 8], [16, 14], [26, 8], [26, 24], [6, 24]);
-shapes.work = chain([4, 27], [12, 19], [20, 19], [28, 5]);
-shapes.work.lines = [
-  [0, 1],
-  [1, 2],
-  [2, 3],
-];
-shapes.money = {
-  ...chain([5, 25], [11, 16], [17, 20], [27, 6]),
-  lines: [
-    [0, 1],
-    [1, 2],
-    [2, 3],
-  ],
-};
+
+const inbox = chain(true, [0, 1], [10, 1], [10, 7], [0, 7]);
+inbox.stars.push([5, 4]);
+inbox.lines.push([0, 4], [4, 1]);
+
+const shapes = new Map<string, Constellation>([
+  ['inbox', inbox],
+  ['house', chain(true, [0, 4], [4, 0], [9, 4], [8, 8], [1, 8])],
+  ['briefing', chain(true, [0, 7], [2, 3], [5, 2], [8, 3], [10, 7])],
+  ['deals', chain(true, [0, 0], [5, 0], [10, 4], [5, 8], [0, 4])],
+  ['trip', chain(false, [0, 7], [3, 2], [7, 4], [10, 1])],
+  ['meals', chain(true, [5, 0], [9, 3], [5, 8], [1, 3])],
+  ['people', chain(true, [1, 1], [5, 4], [9, 1], [9, 7], [1, 7])],
+  ['work', chain(false, [0, 8], [3, 5], [6, 5], [10, 0])],
+  ['money', chain(false, [0, 8], [3, 4], [5, 6], [10, 0])],
+]);
+
+const shapeFor = (icon: AgentIconValue) =>
+  typeof icon === 'string' ? (shapes.get(icon) ?? inbox) : icon;
 
 export const Plus = () => (
   <Line size={14} box={14} width={1.6}>
@@ -70,10 +41,12 @@ export function AgentIcon({
   icon,
   size = 20,
 }: {
-  icon: string;
+  icon: AgentIconValue;
   size?: number;
 }) {
-  const shape = shapes[icon];
+  const { stars, lines } = shapeFor(icon);
+  const point = ([x, y]: [number, number]) =>
+    [x * 2.4 + 4, y * 3 + 4].join(' ');
   return (
     <svg
       className="nw-agent-icon"
@@ -82,39 +55,154 @@ export function AgentIcon({
       viewBox="0 0 32 32"
       aria-hidden="true"
     >
-      {shape ? (
+      {icon === 'star' ? (
+        <path
+          d="M16 3L18.5 13.5L29 16L18.5 18.5L16 29L13.5 18.5L3 16L13.5 13.5z"
+          fill="var(--primary)"
+        />
+      ) : (
         <>
-          {shape.lines.map(([from, to]) => {
-            const [x1, y1] = shape.points[from] ?? [0, 0];
-            const [x2, y2] = shape.points[to] ?? [0, 0];
+          {lines.map(([from, to], i) => {
+            const a = stars[from];
+            const b = stars[to];
+            if (!a || !b) return null;
             return (
               <path
-                key={`${from}-${to}`}
-                d={`M${x1} ${y1}L${x2} ${y2}`}
-                stroke="#7FA3A6"
-                strokeWidth="1.88"
+                key={i}
+                d={`M${point(a)}L${point(b)}`}
+                stroke="#6C6C73"
+                strokeWidth="1.8"
               />
             );
           })}
-          {shape.points.map(([cx, cy], index) => (
+          {stars.map(([x, y]) => (
             <circle
-              key={`${cx}-${cy}`}
-              cx={cx}
-              cy={cy}
-              r={index === shape.lead ? 3.75 : 2.88}
-              fill="#E4ECEC"
+              key={`${x},${y}`}
+              cx={x * 2.4 + 4}
+              cy={y * 3 + 4}
+              r={2.3}
+              fill="#E9E9EC"
             />
           ))}
         </>
-      ) : (
-        <path
-          d="M16 3L18.5 13.5L29 16L18.5 18.5L16 29L13.5 18.5L3 16L13.5 13.5z"
-          fill="#85CED1"
-        />
       )}
     </svg>
   );
 }
+
+const dotKey = ([x, y]: [number, number]) => x + y * 13;
+
+function lineDots({ stars, lines }: Constellation) {
+  const cells = new Map<number, [number, number]>();
+  for (const [from, to] of lines) {
+    const a = stars[from];
+    const b = stars[to];
+    if (!a || !b) continue;
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    for (let i = 1; i < steps; i++) {
+      const cell: [number, number] = [
+        Math.round(a[0] + (dx * i) / steps),
+        Math.round(a[1] + (dy * i) / steps),
+      ];
+      cells.set(dotKey(cell), cell);
+    }
+  }
+  for (const star of stars) cells.delete(dotKey(star));
+  return Array.from(cells.values());
+}
+
+function mainDots() {
+  const cells: [number, number][] = [];
+  for (let i = 0; i < 13; i++) {
+    cells.push([i, 6]);
+    if (i !== 6) cells.push([6, i]);
+  }
+  cells.push([5, 5], [7, 5], [5, 7], [7, 7]);
+  return cells.map(([x, y]) => {
+    const distance = Math.abs(x - 6) + Math.abs(y - 6);
+    const white = (x === 6 || y === 6) && distance < 4;
+    return (
+      <rect
+        key={dotKey([x, y])}
+        x={x * 3}
+        y={y * 3}
+        width="2"
+        height="2"
+        fill={white ? '#fff' : '#5CF1FF'}
+        opacity={distance > 4 ? 0.75 : 1}
+      />
+    );
+  });
+}
+
+export function ConstellationIcon({
+  icon,
+  main = false,
+}: {
+  icon: AgentIconValue;
+  main?: boolean;
+}) {
+  const shape = shapeFor(icon);
+  return (
+    <svg
+      width={main ? 39 : 33}
+      height={main ? 39 : 27}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      {main ? (
+        mainDots()
+      ) : (
+        <>
+          <g className="constellation-lines">
+            {lineDots(shape).map(([x, y]) => (
+              <rect
+                key={dotKey([x, y])}
+                x={x * 3}
+                y={y * 3}
+                width="2"
+                height="2"
+                fill="currentColor"
+              />
+            ))}
+          </g>
+          <g className="constellation-stars">
+            {shape.stars.map(([x, y], i) => (
+              <rect
+                key={dotKey([x, y])}
+                x={x * 3}
+                y={y * 3}
+                width="2"
+                height="2"
+                fill="currentColor"
+                opacity={i < 2 ? 1 : 0.68}
+              />
+            ))}
+          </g>
+        </>
+      )}
+    </svg>
+  );
+}
+
+export const NavListIcon = () => (
+  <Line size={15} box={15}>
+    <path d="M5.5 3.5h8m-8 4h8m-8 4h8" />
+    <path d="M2 3.5h.1M2 7.5h.1M2 11.5h.1" strokeWidth="2" />
+  </Line>
+);
+
+export const NavSkyIcon = () => (
+  <Line size={15} box={15} width={0.9}>
+    <path d="M2.5 3.5L6.5 6 6 11.5 12 12.5 12.5 6.5 6.5 6" opacity=".55" />
+    <path
+      d="M2.5 3.5h.1M6.5 6h.1M6 11.5h.1M12 12.5h.1M12.5 6.5h.1"
+      strokeWidth="2.6"
+    />
+  </Line>
+);
 
 export const Moon = ({ size = 15 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true">

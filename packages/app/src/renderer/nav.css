@@ -1,0 +1,417 @@
+.sidebar {
+  position: relative;
+  width: 264px;
+  flex: none;
+  overflow: hidden;
+  background: #0d0d0f;
+  --nav-move: 520ms cubic-bezier(0.45, 0.05, 0.2, 1);
+  --sky-accent: #5cf1ff;
+}
+.sidebar .titlebar {
+  position: relative;
+  padding-right: 15px;
+}
+.sidebar button:hover:not(:disabled) {
+  filter: none;
+}
+.aurora {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity 700ms ease;
+  pointer-events: none;
+}
+.sidebar[data-mode='constellations'] .aurora {
+  opacity: 1;
+}
+.wordmark {
+  position: absolute;
+  left: 20px;
+  top: 42px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #efeff1;
+  font-family: var(--serif);
+  font-size: 23px;
+}
+.agents-title {
+  position: absolute;
+  left: 22px;
+  top: 128px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #929298;
+  transition: opacity 250ms;
+}
+.sidebar .add-agent {
+  position: absolute;
+  right: 16px;
+  top: 122px;
+  border-radius: 50%;
+  color: #efeff1;
+  transition:
+    top var(--nav-move),
+    right var(--nav-move);
+}
+.sidebar .add-agent > svg {
+  width: 12px;
+  height: 12px;
+}
+.add-agent:hover {
+  background: rgb(255 255 255 / 8%);
+}
+.sidebar[data-mode='constellations'] .add-agent {
+  top: 43px;
+  right: 14px;
+}
+.sidebar[data-mode='constellations'] .agents-title {
+  opacity: 0;
+}
+.agent-area {
+  position: absolute;
+  inset: 150px 0 120px;
+}
+.agent-scroll {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 6px, #000 90%, transparent);
+}
+.sidebar[data-mode='constellations'] .agent-scroll {
+  height: round(down, 100%, 3px);
+  mask-image: none;
+}
+.agent-rows {
+  position: relative;
+  height: var(--list-height);
+  transition: height var(--nav-move);
+}
+.sidebar[data-mode='constellations'] .agent-rows {
+  height: var(--sky-height);
+}
+.nav-agent {
+  position: absolute;
+  top: var(--row-y);
+  left: 10px;
+  width: 244px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #efeff1;
+  text-align: left;
+  transition:
+    top var(--nav-move),
+    left var(--nav-move),
+    width var(--nav-move),
+    height var(--nav-move),
+    background-color 300ms;
+}
+.nav-agent:focus-visible {
+  outline-offset: -2px;
+}
+.nav-agent:hover {
+  background: #18181b;
+}
+.nav-agent[aria-current='page'] {
+  background: #1e1e21;
+}
+.nav-agent.main-link {
+  top: 84px;
+  height: 36px;
+  font-weight: 700;
+}
+.agent-name,
+.agent-line-icon,
+.agent-dot-icon,
+.agent-marks {
+  position: absolute;
+}
+.agent-name {
+  top: 50%;
+  left: 40px;
+  max-width: calc(100% - 82px);
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: translateY(-50%);
+  transition:
+    top var(--nav-move),
+    left var(--nav-move),
+    transform var(--nav-move),
+    font-size var(--nav-move),
+    color 300ms;
+}
+.main-link .agent-name {
+  font-weight: 700;
+}
+.agent-line-icon,
+.agent-dot-icon {
+  display: flex;
+  transition:
+    opacity 500ms,
+    top var(--nav-move),
+    left var(--nav-move);
+}
+.agent-line-icon {
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+}
+.main-link .agent-line-icon {
+  left: 11px;
+}
+.agent-dot-icon {
+  top: 0;
+  left: 6px;
+  opacity: 0;
+  color: #fff;
+}
+.agent-marks {
+  top: 50%;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  transform: translateY(-50%);
+}
+.unread {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+}
+.constellation-lines {
+  opacity: 0;
+  transition: opacity 160ms;
+}
+.sidebar[data-mode='constellations'] .nav-agent {
+  top: var(--sky-y);
+  left: var(--sky-x);
+  width: 84px;
+  height: 63px;
+  transition-delay: var(--stagger);
+}
+.sidebar[data-mode='constellations'] .main-link {
+  top: 90px;
+  left: 90px;
+  height: 60px;
+  transition-delay: 0ms;
+}
+.sidebar[data-mode='constellations'] .nav-agent:hover {
+  background: transparent;
+}
+.sidebar[data-mode='constellations'] .nav-agent[aria-current='page'] {
+  background: rgb(255 255 255 / 7%);
+}
+.sidebar[data-mode='constellations'] .agent-line-icon {
+  top: 12px;
+  left: 34px;
+  opacity: 0;
+}
+.sidebar[data-mode='constellations'] .agent-dot-icon {
+  top: 3px;
+  left: 27px;
+  opacity: 1;
+  transition-delay: 30ms;
+}
+.sidebar[data-mode='constellations'] .main-link .agent-dot-icon {
+  left: 24px;
+}
+.sidebar[data-mode='constellations'] .agent-name {
+  top: 33px;
+  left: 50%;
+  max-width: calc(100% - 8px);
+  color: #fff;
+  font-size: 12px;
+  line-height: 15px;
+  transform: translateX(-50%);
+}
+.sidebar[data-mode='constellations'] .main-link .agent-name {
+  top: 45px;
+  font-size: 13px;
+}
+.sidebar[data-mode='constellations'] :is(.wordmark, .agent-name, .sidebar-end) {
+  text-shadow:
+    0 0 3px #03050d,
+    0 0 3px #03050d,
+    0 0 6px #03050d;
+}
+.sidebar[data-mode='constellations'] .agent-marks {
+  top: 12px;
+  right: 4px;
+  transform: none;
+}
+.sidebar[data-mode='constellations'] .agent-marks svg {
+  /* The dot color already shows work in progress. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.sidebar[data-mode='constellations'] .unread {
+  width: 2px;
+  height: 2px;
+  border-radius: 0;
+}
+.sidebar[data-mode='constellations'] .nav-agent:focus-visible {
+  outline-color: var(--sky-accent);
+}
+.sidebar[data-mode='constellations']
+  .nav-agent:is(:hover, :focus-visible)
+  .constellation-lines {
+  opacity: 0.6;
+}
+.sidebar[data-mode='constellations']
+  .nav-agent:is(:hover, :focus-visible)
+  .constellation-stars {
+  filter: drop-shadow(0 0 3px var(--sky-accent));
+}
+.sidebar[data-mode='constellations']
+  .nav-agent:is([data-working='true'], :hover, :focus-visible)
+  :is(.agent-dot-icon, .agent-name) {
+  color: var(--sky-accent);
+}
+.sidebar[data-mode='constellations']
+  .nav-agent[data-working='true']
+  .agent-name {
+  font-weight: 700;
+}
+.sidebar[data-mode='constellations']
+  .nav-agent[data-working='true']
+  .constellation-stars {
+  animation: star-pulse 2.6s ease-in-out infinite;
+}
+@keyframes star-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.agents-empty,
+.archived-link {
+  margin: 0 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.archived-link {
+  display: block;
+  width: 244px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  text-decoration: underline;
+  color: #fff;
+}
+.archived-link[aria-current='page'] {
+  background: #1e1e21;
+}
+.nav-new-agent {
+  position: absolute;
+  z-index: 1;
+  top: 150px;
+  inset-inline: 10px;
+  background: #0d0d0f;
+  border-radius: 8px;
+}
+.sidebar-end {
+  position: absolute;
+  inset: auto 49px 22px 20px;
+  height: 88px;
+}
+.sidebar-links {
+  display: flex;
+  gap: 18px;
+}
+.sidebar-links button {
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #c9c9ce;
+  font-size: 13px;
+  font-weight: 500;
+}
+.sidebar-links button:hover:not(:disabled),
+.sidebar-links button[aria-current='page'] {
+  color: #fff;
+  text-decoration: underline;
+}
+.sidebar-links button:disabled {
+  color: #85858b;
+}
+.last-night {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c9c9ce;
+}
+.last-night strong {
+  font-weight: 700;
+  color: #fff;
+}
+.nav-mode {
+  position: absolute;
+  right: 15px;
+  bottom: 26px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #85858b;
+  transition:
+    color 200ms,
+    background-color 200ms;
+}
+.sidebar[data-mode='constellations'] .nav-mode {
+  color: #c6ccdc;
+}
+.sidebar .nav-mode:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 8%);
+}
+.nav-mode svg {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 300ms,
+    transform 400ms cubic-bezier(0.45, 0.05, 0.2, 1);
+}
+.sidebar[data-mode='list'] .nav-mode svg:last-child,
+.sidebar[data-mode='constellations'] .nav-mode svg:first-child {
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.5);
+}
+.nav-error {
+  position: absolute;
+  bottom: 4px;
+  left: 20px;
+  font-size: 12px;
+  color: var(--ask);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

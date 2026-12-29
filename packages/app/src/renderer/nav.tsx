@@ -1,0 +1,353 @@
+import {
+  AgentIcon,
+  ConstellationIcon,
+  Moon,
+  NavListIcon,
+  NavSkyIcon,
+  Plus,
+  WorkingIcon,
+} from '@nightwatch/components';
+import {
+  formatTokens,
+  type AgentSummary,
+  type AppState,
+} from '@nightwatch/shared';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { NewAgent } from './agent-pages.tsx';
+import { paintAurora, watchAurora } from './aurora.ts';
+import { inCloud } from './models.tsx';
+import { call } from './store.ts';
+import './nav.css';
+
+export const pageNames = {
+  archived: 'Archived',
+  connections: 'Connections',
+  settings: 'Settings',
+};
+export type Page = { agent: string } | keyof typeof pageNames;
+
+function Aurora({ sky }: { sky: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const element = canvas.current;
+    const context = element?.getContext('2d');
+    if (!sky || !element || !context) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let phase = 0;
+    const draw = (time: number) => {
+      phase = time;
+      if (element.height !== element.clientHeight)
+        element.height = element.clientHeight;
+      paintAurora(context, phase);
+    };
+    const resize = new ResizeObserver(() => {
+      if (!document.hidden && element.height !== element.clientHeight)
+        draw(phase);
+    });
+    resize.observe(element);
+    const stop = watchAurora(draw, {
+      visibility: document,
+      motion,
+      hidden: () => document.hidden,
+      reduced: () => motion.matches,
+      every: (frame, ms) => window.setInterval(frame, ms),
+      cancel: timer => window.clearInterval(timer),
+    });
+    return () => {
+      resize.disconnect();
+      stop();
+    };
+  }, [sky]);
+  return (
+    <canvas
+      className="aurora"
+      ref={canvas}
+      width={264}
+      height={0}
+      aria-hidden="true"
+    />
+  );
+}
+
+function AgentButton({
+  agent,
+  index,
+  main = false,
+  link,
+}: {
+  agent: Pick<AgentSummary, 'name' | 'icon' | 'running' | 'unread'>;
+  index: number;
+  main?: boolean;
+  link: { 'aria-current'?: 'page' | undefined; onClick: () => void };
+}) {
+  const { icon, name, running, unread } = agent;
+  const position = {
+    '--row-y': `${2 + index * 34}px`,
+    '--sky-x': `${6 + (index % 3) * 84}px`,
+    '--sky-y': `${6 + Math.floor(index / 3) * 66}px`,
+    '--stagger': `${Math.min((index + 1) * 9, 180)}ms`,
+  } as CSSProperties;
+  return (
+    <button
+      type="button"
+      className={main ? 'nav-agent main-link' : 'nav-agent'}
+      title={name}
+      data-working={running}
+      style={position}
+      {...link}
+    >
+      <span className="agent-line-icon">
+        <AgentIcon
+          icon={main ? 'star' : icon === 'star' ? 'inbox' : icon}
+          size={main ? 17 : 16}
+        />
+      </span>
+      <span className="agent-dot-icon">
+        <ConstellationIcon icon={icon} main={main} />
+      </span>
+      <span className="agent-name">{name}</span>
+      {(running || unread) && (
+        <span className="agent-marks">
+          {running && <WorkingIcon />}
+          {unread && (
+            <span
+              role="img"
+              className="unread"
+              aria-label="Something to read"
+            />
+          )}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function Nav({
+  state,
+  page,
+  onPage,
+  toggle,
+  adding,
+  setAdding,
+}: {
+  state: AppState;
+  page: Page;
+  onPage: (page: Page) => void;
+  toggle: ReactNode;
+  adding: boolean;
+  setAdding: (adding: boolean) => void;
+}) {
+  const [error, setError] = useState('');
+  const nav = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const mode = state.settings.nav;
+  const sky = mode === 'constellations';
+  const main = state.agents.find(({ id }) => id === 'main');
+  const others = state.agents.filter(({ id }) => id !== 'main');
+  const early = ['job', 'connect'].includes(state.setup.stage);
+  const link = (to: Page) => ({
+    'aria-current': (
+      typeof to === 'string'
+        ? to === page
+        : typeof page === 'object' && to.agent === page.agent
+    )
+      ? ('page' as const)
+      : undefined,
+    onClick: () => onPage(to),
+  });
+
+  useLayoutEffect(() => {
+    const element = nav.current;
+    if (!element) return;
+    const focused = document.activeElement;
+    if (scroll.current && !scroll.current.contains(focused))
+      scroll.current.scrollTop = 0;
+    const transitions = element
+      .getAnimations({ subtree: true })
+      .filter(
+        animation =>
+          animation instanceof CSSTransition &&
+          ['top', 'left', 'width', 'height'].includes(
+            animation.transitionProperty,
+          ),
+      );
+    element.dataset.moving = String(transitions.length > 0);
+    let current = true;
+    const settled = () => {
+      if (!current) return;
+      if (
+        focused instanceof HTMLElement &&
+        focused.classList.contains('nav-agent') &&
+        focused === document.activeElement &&
+        scroll.current?.contains(focused)
+      )
+        focused.scrollIntoView({ block: 'nearest' });
+      element.dataset.moving = 'false';
+    };
+    if (transitions.length)
+      void Promise.allSettled(
+        transitions.map(animation => animation.finished),
+      ).then(settled);
+    else settled();
+    return () => {
+      current = false;
+    };
+  }, [mode]);
+
+  const toggleLabel = sky ? 'Show list' : 'Show constellations';
+  return (
+    <nav
+      ref={nav}
+      aria-label="Agents"
+      className="sidebar"
+      data-mode={mode}
+      data-moving="false"
+    >
+      <Aurora sky={sky} />
+      <div className="titlebar">{toggle}</div>
+      <button
+        type="button"
+        className="wordmark"
+        title="Go to Main"
+        onClick={link({ agent: 'main' }).onClick}
+      >
+        Nightwatch
+      </button>
+      <AgentButton
+        agent={
+          main ?? { name: 'Main', icon: 'star', running: false, unread: false }
+        }
+        main
+        index={0}
+        link={link({ agent: 'main' })}
+      />
+      <span className="agents-title" aria-hidden="true">
+        Agents
+      </span>
+      {state.setup.stage === 'done' && (
+        <button
+          type="button"
+          className="icon-button add-agent"
+          aria-label="Create a new agent"
+          title="Create a new agent"
+          aria-expanded={adding}
+          onClick={() => setAdding(!adding)}
+        >
+          <Plus />
+        </button>
+      )}
+      <div className="agent-area">
+        <div
+          className="agent-scroll"
+          ref={scroll}
+          onScroll={event => {
+            if (!sky) return;
+            const area = event.currentTarget;
+            const snapped = Math.round(area.scrollTop / 3) * 3;
+            if (snapped !== area.scrollTop) area.scrollTop = snapped;
+          }}
+        >
+          {others.length === 0 ? (
+            <p className="agents-empty">Your agents will show up here.</p>
+          ) : (
+            <div
+              className="agent-rows"
+              style={
+                {
+                  '--list-height': `${others.length * 34 + 4}px`,
+                  '--sky-height': `${Math.ceil(others.length / 3) * 66 + 6}px`,
+                } as CSSProperties
+              }
+            >
+              {others.map((agent, index) => (
+                <AgentButton
+                  agent={agent}
+                  key={agent.id}
+                  index={index}
+                  link={link({ agent: agent.id })}
+                />
+              ))}
+            </div>
+          )}
+          {state.archived.length > 0 && (
+            <button
+              type="button"
+              className="archived-link"
+              {...link('archived')}
+            >
+              {state.archived.length} archived
+            </button>
+          )}
+        </div>
+      </div>
+      {adding && (
+        <div className="nav-new-agent">
+          <NewAgent
+            onCancel={() => setAdding(false)}
+            onMade={agent => {
+              setAdding(false);
+              onPage({ agent });
+            }}
+          />
+        </div>
+      )}
+      <div className="sidebar-end">
+        <div className="sidebar-links">
+          <button type="button" disabled={early} {...link('connections')}>
+            Connections
+          </button>
+          <button type="button" disabled={early} {...link('settings')}>
+            Settings
+          </button>
+        </div>
+        {state.lastNight && (
+          <div className="last-night">
+            <Moon size={17} />
+            <span>
+              <strong>
+                {state.lastNight.ran
+                  ? `${formatTokens(state.lastNight.tokens)} tokens`
+                  : 'Nothing ran'}
+              </strong>
+              <br />
+              {state.lastNight.ran
+                ? state.model && inCloud(state.model)
+                  ? 'used last night'
+                  : 'run on this Mac last night'
+                : 'on this Mac last night'}
+            </span>
+          </div>
+        )}
+      </div>
+      {error && (
+        <p className="nav-error" role="alert">
+          {error}
+        </p>
+      )}
+      <button
+        type="button"
+        className="nav-mode"
+        aria-label={toggleLabel}
+        title={toggleLabel}
+        onClick={() => {
+          setError('');
+          void call('updateSettings', {
+            nav: sky ? 'list' : 'constellations',
+          }).catch((error: unknown) => {
+            setError(error instanceof Error ? error.message : String(error));
+          });
+        }}
+      >
+        <NavSkyIcon />
+        <NavListIcon />
+      </button>
+    </nav>
+  );
+}

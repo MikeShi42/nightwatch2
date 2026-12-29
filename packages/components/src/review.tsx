@@ -1,3 +1,4 @@
+import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows } from './emails.tsx';
@@ -12,7 +13,7 @@ export interface Decision {
 
 export interface ReviewItemProps {
   held: HeldAction;
-  icon: string;
+  icon: AgentIconValue;
   /** The agent's name. */
   agent?: string | undefined;
   open: boolean;
@@ -316,7 +317,7 @@ function NextTime(props: {
         </p>
       )}
       <Buttons>
-        <Button kind="main" type="submit" disabled={busy}>
+        <Button kind="allow" type="submit" disabled={busy}>
           Allow
         </Button>
         <Button

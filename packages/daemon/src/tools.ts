@@ -1,4 +1,10 @@
-import type { Access, NewTime, Permissions } from '@nightwatch/shared';
+import { ConstellationSchema } from '@nightwatch/shared';
+import type {
+  Access,
+  Constellation,
+  NewTime,
+  Permissions,
+} from '@nightwatch/shared';
 import * as v from 'valibot';
 import {
   accessTo,
@@ -199,6 +205,7 @@ export interface AgentRequest {
   instructions: string;
   /** Ids of connections it can use. */
   accounts: string[];
+  constellation?: Constellation | undefined;
   temporaryUntil?: string | undefined;
   time?: NewTime | undefined;
 }
@@ -1481,15 +1488,33 @@ const createTool = ({ createAgent, connected }: ToolContext) =>
         v.pipe(v.string(), v.isoDate(), v.description('YYYY-MM-DD')),
       ),
       runs: v.optional(timeSchema),
+      constellation: v.optional(
+        v.pipe(
+          v.unknown(),
+          v.description(
+            'Draw a shape for the work: {stars: 5 to 7 distinct integer [x,y] cells (x 0–10, y 0–8), lines: pairs of zero-based star indexes}.',
+          ),
+        ),
+      ),
     }),
-    run: ({ name, instructions, needs, temporary_until, runs }) =>
-      createAgent({
+    run: ({
+      name,
+      instructions,
+      needs,
+      temporary_until,
+      runs,
+      constellation,
+    }) => {
+      const drawing = v.safeParse(ConstellationSchema, constellation);
+      return createAgent({
         name,
         instructions,
         accounts: needs,
         temporaryUntil: temporary_until,
         time: runs && toTime(runs),
-      }),
+        constellation: drawing.success ? drawing.output : undefined,
+      });
+    },
   });
 
 function timeTools(context: ToolContext) {

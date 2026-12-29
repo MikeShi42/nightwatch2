@@ -1,5 +1,10 @@
 import * as v from 'valibot';
-import { AccessSchema, ModelRefSchema, NewTimeSchema } from './config.ts';
+import {
+  AccessSchema,
+  ModelRefSchema,
+  NavModeSchema,
+  NewTimeSchema,
+} from './config.ts';
 import { jobs } from './jobs.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
 
@@ -132,6 +137,7 @@ export const AppMethods = {
       startAtLogin: v.boolean(),
       quietAfterDays: days(1, 14),
       ideasEveryDays: days(0, 60),
+      nav: NavModeSchema,
     }),
   ),
   undo: v.object({ changeId: whole }),

@@ -1,8 +1,10 @@
 import type {
   Access,
+  AgentIconValue,
   ModelEffort,
   ModelPlace,
   ModelRef,
+  NavMode,
   NewTime,
 } from './config.ts';
 import type { MadeKind, PageView } from './made.ts';
@@ -15,7 +17,7 @@ export type SetupStage =
 export interface AgentSummary {
   id: string;
   name: string;
-  icon: string;
+  icon: AgentIconValue;
   running: boolean;
   /** It has something new that isn't on Main's list. */
   unread: boolean;
@@ -26,7 +28,7 @@ export interface AgentSummary {
 export interface ArchivedAgent {
   id: string;
   name: string;
-  icon: string;
+  icon: AgentIconValue;
   archivedAt: number;
 }
 
@@ -290,6 +292,7 @@ export interface AppState {
   lastNight: { tokens: number; ran: boolean } | null;
   problems: Problem[];
   settings: {
+    nav: NavMode;
     idleMinutes: number;
     onlyWhenPluggedIn: boolean;
     keepAwake: boolean;

@@ -61,6 +61,9 @@ export const ModelFileSchema = v.object({
 });
 export type ModelFile = v.InferOutput<typeof ModelFileSchema>;
 
+export const NavModeSchema = v.picklist(['list', 'constellations']);
+export type NavMode = v.InferOutput<typeof NavModeSchema>;
+
 /** settings.json */
 export const SettingsSchema = v.object({
   /** Null until the user has chosen one during setup. */
@@ -79,6 +82,10 @@ export const SettingsSchema = v.object({
       keepAwake: v.optional(v.boolean(), true),
       startAtLogin: v.optional(v.boolean(), true),
     }),
+    {},
+  ),
+  appearance: v.optional(
+    v.object({ nav: v.optional(NavModeSchema, 'list') }),
     {},
   ),
   list: v.optional(
@@ -113,10 +120,36 @@ const timeOfDay = v.pipe(
 );
 const day = v.pipe(v.string(), v.isoDate('Use YYYY-MM-DD.'));
 
+const cell = (max: number) =>
+  v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(max));
+
+export const ConstellationSchema = v.pipe(
+  v.object({
+    stars: v.pipe(
+      v.array(v.strictTuple([cell(10), cell(8)])),
+      v.minLength(5),
+      v.maxLength(7),
+    ),
+    lines: v.array(v.strictTuple([cell(6), cell(6)])),
+  }),
+  v.check(
+    ({ stars, lines }) =>
+      new Set(stars.map(([x, y]) => x + y * 11)).size === stars.length &&
+      lines.every(([a, b]) => a !== b && a < stars.length && b < stars.length),
+  ),
+);
+export type Constellation = v.InferOutput<typeof ConstellationSchema>;
+
+const AgentIconSchema = v.fallback(
+  v.union([v.string(), ConstellationSchema]),
+  'inbox',
+);
+export type AgentIconValue = v.InferOutput<typeof AgentIconSchema>;
+
 /** agents/<id>/agent.json */
 export const AgentFileSchema = v.object({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
-  icon: v.optional(v.string(), 'star'),
+  icon: v.optional(AgentIconSchema, 'inbox'),
   /** A temporary agent's last day, such as 2027-01-15. Null has no last day. */
   until: v.optional(v.nullable(day), null),
   /** When it was archived. Only there while it is. */

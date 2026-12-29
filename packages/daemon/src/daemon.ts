@@ -265,7 +265,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         read: () => setting.read(files.settings()),
         write(value) {
           files.updateSettings(settings => setting.write(settings, value));
-          applyLogin();
+          if (id !== 'nav') applyLogin();
         },
       };
     if (kind === 'model')
@@ -778,6 +778,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       file: {
         name: request.name,
         icon:
+          request.constellation ??
           agentIcons.find(icon => !used.includes(icon)) ??
           agentIcons[used.length % agentIcons.length] ??
           'house',
@@ -1568,7 +1569,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       missed: store.get<MissedNight | null>('missed', null),
       lastNight: lastNight(),
       problems: files.problems(),
-      settings: { ...settings.schedule, ...settings.list },
+      settings: {
+        ...settings.schedule,
+        ...settings.list,
+        nav: settings.appearance.nav,
+      },
       changes: store
         .edits(100)
         .map(({ id, at, by, title, was, now, undone }) => ({
@@ -2102,6 +2107,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         const setting = settingsList[key];
         if (!setting) continue;
         const thing = target(`setting:${key}`);
+        // Switching the view is a preference, so the sidebar needs no receipt.
+        if (key === 'nav' && by === 'user') {
+          thing.write(value);
+          continue;
+        }
         await edits.around(
           {
             by,

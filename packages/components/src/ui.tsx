@@ -1,3 +1,4 @@
+import type { AgentIconValue } from '@nightwatch/shared';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { AgentIcon } from './icons.tsx';
 
@@ -5,7 +6,7 @@ export function Button({
   kind = 'plain',
   ...rest
 }: {
-  kind?: 'main' | 'plain' | 'quiet';
+  kind?: 'main' | 'plain' | 'quiet' | 'allow';
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button type="button" {...rest} className={`nw-button nw-${kind}`} />;
 }
@@ -22,7 +23,7 @@ export function Card({
   aside,
   children,
 }: {
-  icon: string;
+  icon: AgentIconValue;
   title: string;
   note?: ReactNode;
   aside?: ReactNode;

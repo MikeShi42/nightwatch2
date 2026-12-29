@@ -1,3 +1,4 @@
+import type { AgentIconValue } from '@nightwatch/shared';
 import {
   plural,
   type AgentDetail,
@@ -9,7 +10,7 @@ import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 /** Work in progress, with what it costs as it goes. */
 export function ProgressCard(props: {
-  icon: string;
+  icon: AgentIconValue;
   run: RunProgress;
   onStop: () => void;
   /** Goes to the agent's chat, when this isn't it. */
@@ -46,7 +47,7 @@ const sentence = (words: string[]) => {
 
 /** What an agent is for, and what it may do. */
 export function AgentCard(props: {
-  icon: string;
+  icon: AgentIconValue;
   agent: AgentDetail;
   onSave: (instructions: string) => void;
   /** Goes to its chat, when this isn't it. */
