@@ -329,7 +329,6 @@
 .sidebar-end {
   position: absolute;
   inset: auto 49px 22px 20px;
-  height: 88px;
 }
 .sidebar-links {
   display: flex;
