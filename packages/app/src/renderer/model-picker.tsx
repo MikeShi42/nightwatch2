@@ -1,13 +1,13 @@
 import { Button } from '@nightwatch/components';
 import type { AppState, ModelGroup, ModelRef } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
+import { EffortPicker } from './effort-picker.tsx';
 import { GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
 /** Rows shown before "Show all". */
 const FEW = 3;
-
 export function ModelPicker({ state }: { state: AppState }) {
   const { list, look } = useModels(state);
   const [query, setQuery] = useState('');
@@ -59,7 +59,11 @@ export function ModelPicker({ state }: { state: AppState }) {
         aria-checked={loading ? loading === key : isCurrent(group, model.id)}
         disabled={model.ready === 'too big'}
         onClick={() => {
-          use({ provider: group.provider, id: model.id });
+          use({
+            provider: group.provider,
+            id: model.id,
+            effort: isCurrent(group, model.id) ? current?.effort : undefined,
+          });
         }}
       >
         <span className="ring" />
@@ -118,26 +122,46 @@ export function ModelPicker({ state }: { state: AppState }) {
         })
       );
     }
-    const few = group.found.filter(
-      ({ id }, index) =>
-        find || all === group.provider || index < FEW || isCurrent(group, id),
-    );
     const { provider } = group;
+    const expanded = all === provider;
+    const selected = group.models.find(({ id }) => isCurrent(group, id));
+    const featured = group.models.filter(model => model.featured);
+    const short = featured.length
+      ? featured
+      : group.models.filter(
+          ({ id }, index) => index < FEW || isCurrent(group, id),
+        );
+    const visible = find || expanded ? group.found : short;
     return (
       <>
         <div role="radiogroup" aria-label={group.name}>
-          {few.map(model => row(group, model))}
+          {visible.map(model => row(group, model))}
         </div>
         {!find &&
-          group.models.length > FEW &&
+          group.models.length > short.length &&
           quiet(
-            all === provider
+            expanded
               ? 'Show fewer'
-              : `Show all ${group.models.length} models`,
+              : provider === 'chatgpt'
+                ? 'View more'
+                : `Show all ${group.models.length} models`,
             () => {
-              setAll(all === provider ? '' : provider);
+              setAll(expanded ? '' : provider);
             },
           )}
+        {!find && current && selected?.efforts?.length ? (
+          <div className="picker-effort">
+            <span className="nw-grow">Reasoning effort</span>
+            <EffortPicker
+              levels={selected.efforts}
+              effort={current.effort}
+              disabled={busy}
+              onChange={effort => {
+                use({ provider, id: selected.id, effort });
+              }}
+            />
+          </div>
+        ) : null}
         {(provider === 'chatgpt' || provider === 'gemini') &&
           current?.provider !== provider &&
           !find &&

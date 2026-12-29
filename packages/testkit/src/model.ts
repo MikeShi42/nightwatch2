@@ -5,7 +5,7 @@ import {
 } from '@earendil-works/pi-ai/providers/faux';
 import type { Message } from '@earendil-works/pi-ai';
 import type { ModelSource } from '@nightwatch/daemon';
-import type { ModelGroup, ModelRef } from '@nightwatch/shared';
+import type { ModelEffort, ModelGroup, ModelRef } from '@nightwatch/shared';
 
 type Args = Parameters<typeof fauxToolCall>[1];
 export type Reply = string | { call: string; args?: Args }[];
@@ -15,6 +15,7 @@ export interface Turn {
   system: string;
   seen: string;
   tools: string[];
+  effort?: ModelEffort | undefined;
 }
 export type Script = (turn: Turn) => Reply | Promise<Reply>;
 
@@ -86,7 +87,7 @@ export class ScriptedModel implements ModelSource {
           options?.signal?.addEventListener('abort', stop, { once: true });
           await Promise.race([gate.open, stopped.promise]);
         }
-        const turn = describe(context);
+        const turn = { ...describe(context), effort: options?.reasoning };
         this.turns.push(turn);
         const agent = [...this.#scripts.keys()].find(name =>
           turn.system.includes(others[name] ?? `You are ${name},`),
@@ -170,6 +171,10 @@ export class ScriptedModel implements ModelSource {
           models: [
             {
               id: provider === 'chatgpt' ? 'best' : 'gemini-flash-latest',
+              efforts:
+                provider === 'chatgpt'
+                  ? (['low', 'high'] satisfies ModelEffort[])
+                  : [],
               label: provider === 'chatgpt' ? 'GPT-6.2 Sol' : 'Gemini Flash',
               note: '',
               size: null,

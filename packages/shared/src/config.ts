@@ -31,8 +31,20 @@ export const ModelPlaceSchema = v.picklist([
 ]);
 export type ModelPlace = v.InferOutput<typeof ModelPlaceSchema>;
 
+export const ModelEffortSchema = v.picklist([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+]);
+export type ModelEffort = v.InferOutput<typeof ModelEffortSchema>;
+
 export const ModelRefSchema = v.object({
   provider: ModelPlaceSchema,
+  effort: v.optional(ModelEffortSchema),
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(300)),
 });
 export type ModelRef = v.InferOutput<typeof ModelRefSchema>;

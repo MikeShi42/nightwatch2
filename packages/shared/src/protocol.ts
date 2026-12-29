@@ -1,4 +1,10 @@
-import type { Access, ModelPlace, ModelRef, NewTime } from './config.ts';
+import type {
+  Access,
+  ModelEffort,
+  ModelPlace,
+  ModelRef,
+  NewTime,
+} from './config.ts';
 import type { MadeKind, PageView } from './made.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
@@ -205,6 +211,9 @@ export interface ModelChoice {
   ready: 'yes' | 'download' | 'too big';
   /** The one to suggest first. */
   best?: boolean | undefined;
+  /** Shown in the collapsed ChatGPT list. */
+  featured?: boolean;
+  efforts?: ModelEffort[];
 }
 
 /** Every model in one place, such as Ollama or ChatGPT. */

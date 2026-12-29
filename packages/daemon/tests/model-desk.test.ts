@@ -120,6 +120,21 @@ test('signing in to ChatGPT happens in the browser and can be given up', async (
   );
 });
 
+test('ChatGPT effort changes reach the same model on the next turn', async () => {
+  await using h = await startHarness();
+  const sol = { provider: 'chatgpt', id: 'best' } as const;
+  await h.api.chooseModel({ ...sol, effort: 'low' });
+  await h.api.send({ agentId: 'main', text: 'Hi' });
+  await h.daemon.idle();
+  expect(h.model.turns.at(-1)?.effort).toBe('low');
+
+  await h.api.chooseModel({ ...sol, effort: 'high' });
+  await h.api.send({ agentId: 'main', text: 'Think harder' });
+  await h.daemon.idle();
+  expect(h.api.state().model).toMatchObject({ ...sol, effort: 'high' });
+  expect(h.model.turns.at(-1)?.effort).toBe('high');
+});
+
 test('a Gemini key never shows up in what the app or files hold', async () => {
   await using h = await startHarness();
   await h.api.addGeminiKey({ key: 'good-secret-key' });

@@ -153,6 +153,8 @@ export class ModelDesk {
     const group = groups.find(({ provider }) => provider === ref.provider);
     const model = group?.models.find(({ id }) => id === ref.id);
     if (!model) throw new Error('That model is no longer there.');
+    if (ref.effort && !model.efforts?.includes(ref.effort))
+      throw new Error('That effort level isn’t available for this model.');
     if (model.ready === 'too big')
       throw new Error(`${model.label} won’t fit in this Mac’s memory.`);
     if (model.ready === 'yes') {
@@ -515,11 +517,17 @@ export class ModelDesk {
       ...provider,
       stream: (...given) =>
         watch(provider.stream(...given), this.#speaker(given[1], given[2])),
-      streamSimple: (...given) =>
-        watch(
-          provider.streamSimple(...given),
-          this.#speaker(given[1], given[2]),
-        ),
+      streamSimple: (model, context, options) => {
+        if (ref.effort) {
+          options = { ...options };
+          if (ref.effort === 'off') delete options.reasoning;
+          else options.reasoning = ref.effort;
+        }
+        return watch(
+          provider.streamSimple(model, context, options),
+          this.#speaker(context, options),
+        );
+      },
     };
   }
 

@@ -26,7 +26,7 @@ export const modelInWords = (model: AppState['model']) =>
 export const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
 /** Every model there is. Looks again when a sign-in or download ends. */
-export function useModels(state: AppState) {
+export function useModels(state: AppState, enabled = true) {
   const [list, setList] = useState<ModelList | null>(null);
   const look = useCallback(
     () => call('models').then(setList, () => undefined),
@@ -34,8 +34,8 @@ export function useModels(state: AppState) {
   );
   const { model, download, signingIn } = state;
   useEffect(() => {
-    void look();
-  }, [look, model?.id, model?.provider, download?.id, signingIn]);
+    if (enabled) void look();
+  }, [enabled, look, model?.id, model?.provider, download?.id, signingIn]);
   return { list, look };
 }
 

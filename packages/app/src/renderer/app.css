@@ -754,7 +754,16 @@ strong {
   justify-content: space-between;
   align-items: center;
 }
-.composer-end > :first-child {
+.composer-models {
+  anchor-scope: --effort;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.composer-models > button,
+.effort-trigger {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -765,6 +774,66 @@ strong {
   color: var(--muted);
   font-size: 13px;
   padding: 0 8px;
+}
+.composer-models > button:hover:not(:disabled),
+.effort-trigger:has(+ .effort-menu:popover-open),
+.effort-trigger:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--text);
+}
+.effort-trigger {
+  anchor-name: --effort;
+  white-space: nowrap;
+}
+.effort-menu {
+  position-anchor: --effort;
+  inset: auto;
+  top: calc(anchor(bottom) + 6px);
+  left: anchor(left);
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  min-width: 160px;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--raised);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 8px 24px #0007;
+}
+.effort-menu-up {
+  top: auto;
+  bottom: calc(anchor(top) + 6px);
+}
+.effort-menu-label {
+  padding: 4px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.effort-menu button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+}
+.effort-menu button:hover,
+.effort-menu button:focus-visible,
+.effort-menu button[aria-pressed='true'] {
+  background: var(--raised);
+}
+.effort-menu button span {
+  color: var(--primary);
 }
 .send {
   width: 32px;
@@ -1143,7 +1212,8 @@ strong {
 }
 .picker-group,
 .picker-model,
-.picker-more {
+.picker-more,
+.picker-effort {
   width: 100%;
   min-height: 38px;
   border: 0;
@@ -1167,6 +1237,20 @@ strong {
 }
 .picker-model {
   padding-left: 26px;
+}
+.picker-effort {
+  anchor-scope: --effort;
+  box-sizing: border-box;
+  padding-left: 52px;
+  color: var(--muted);
+}
+.picker-effort .effort-trigger {
+  background: var(--card);
+  padding-inline: 10px;
+}
+.picker-effort .effort-menu {
+  left: auto;
+  right: anchor(right);
 }
 .picker-model:disabled {
   color: #8a8a91;

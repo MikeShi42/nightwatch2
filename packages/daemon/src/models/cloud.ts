@@ -1,5 +1,6 @@
 import {
   createModels,
+  getSupportedThinkingLevels,
   type Credential,
   type CredentialStore,
   type Model,
@@ -77,9 +78,11 @@ export class KeychainCredentials implements CredentialStore {
     });
 }
 
-const version = (name: string) => Number(/\d+(\.\d+)?/.exec(name)?.[0] ?? 0);
+const version = (name: string) => /\d+(?:\.\d+)*/.exec(name)?.[0] ?? '0';
+const versions = new Intl.Collator('en', { numeric: true });
 const newestFirst = (a: Model<never>, b: Model<never>) =>
-  version(b.name) - version(a.name) || b.cost.output - a.cost.output;
+  versions.compare(version(b.name), version(a.name)) ||
+  b.cost.output - a.cost.output;
 
 /** Chat models worth showing, with the current ones first. */
 function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
@@ -103,28 +106,36 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
   const usual = usualChatGpt(models);
   const sorted = [...models].sort(newestFirst);
   const newest = version(sorted[0]?.name ?? '');
+  const featured = ['Astra', 'Sol', 'Terra', 'Luna']
+    .map(family => sorted.find(({ name }) => name.endsWith(` ${family}`)))
+    .filter(model => model !== undefined);
   return [
-    ...(usual
-      ? [choice('best', usual.name, 'Recommended, moves to each newer Sol')]
-      : []),
-    ...sorted
-      .filter(({ id }) => id !== usual?.id)
-      .map(({ id, name, cost }) =>
-        choice(
-          id,
-          name,
-          Math.floor(version(name)) < Math.floor(newest)
-            ? 'Older'
-            : cost.output >= 40
-              ? 'Most capable, uses the most of your plan'
-              : cost.output >= 10
-                ? 'Capable'
-                : cost.output >= 5
-                  ? 'Faster'
-                  : 'Fastest, uses the least of your plan',
-        ),
-      ),
-  ];
+    ...featured,
+    ...sorted.filter(model => !featured.includes(model)),
+  ].map(model => {
+    const { id, name, cost, reasoning, thinkingLevelMap } = model;
+    const recommended = id === usual?.id;
+    const note = recommended
+      ? 'Recommended, moves to each newer Sol'
+      : Number(version(name).split('.')[0]) < Number(newest.split('.')[0])
+        ? 'Older'
+        : cost.output >= 40
+          ? 'Most capable, uses the most of your plan'
+          : cost.output >= 10
+            ? 'Capable'
+            : cost.output >= 5
+              ? 'Faster'
+              : 'Fastest, uses the least of your plan';
+    return {
+      ...choice(recommended ? 'best' : id, name, note),
+      featured: featured.includes(model),
+      efforts: reasoning
+        ? getSupportedThinkingLevels(model).filter(
+            level => level !== 'minimal' || thinkingLevelMap?.minimal !== 'low',
+          )
+        : [],
+    };
+  });
 }
 
 /** Where everyone starts: the newest Sol. */

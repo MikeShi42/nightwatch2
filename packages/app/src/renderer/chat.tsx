@@ -36,7 +36,8 @@ import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { ActiveList, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
-import { modelInWords } from './models.tsx';
+import { EffortPicker } from './effort-picker.tsx';
+import { modelInWords, useModels } from './models.tsx';
 import { call, useConversation } from './store.ts';
 import { dayAndTime, ShownTimes, timesIn } from './times.ts';
 import { useAction } from './use-action.ts';
@@ -354,7 +355,7 @@ export function Chat({
         onSent={() => {
           onTab('chat');
         }}
-        model={modelInWords(state.model)}
+        state={state}
         onModel={settingUp ? undefined : onSettings}
       />
     </>
@@ -952,7 +953,7 @@ function Composer(props: {
   disabled: boolean;
   send: (text: string) => Promise<unknown>;
   placeholder: string;
-  model: string;
+  state: AppState;
   onModel: (() => void) | undefined;
   onSent: () => void;
 }) {
@@ -963,14 +964,21 @@ function Composer(props: {
     disabled,
     send: deliver,
     placeholder,
-    model,
+    state,
     onModel,
     onSent,
   } = props;
   const [text, setText] = useState('');
   const { problem, act } = useAction();
+  const effortChange = useAction();
+  const { model } = state;
+  const { list } = useModels(state, model?.provider === 'chatgpt');
+  const levels = list?.groups
+    .find(group => group.provider === model?.provider)
+    ?.models.find(choice => choice.id === model?.id)?.efforts;
+  const issue = effortChange.problem ?? problem;
   const send = () => {
-    if (!text.trim() || disabled) return;
+    if (!text.trim() || disabled || effortChange.busy) return;
     const typed = text;
     setText('');
     onSent();
@@ -990,9 +998,9 @@ function Composer(props: {
           send();
         }}
       >
-        {problem && (
+        {issue && (
           <p className="nw-problem" role="alert">
-            {problem}
+            {issue}
           </p>
         )}
         <textarea
@@ -1018,9 +1026,29 @@ function Composer(props: {
           }}
         />
         <div className="composer-end">
-          <button type="button" disabled={!onModel} onClick={onModel}>
-            {model} {onModel && <Chevron open={false} />}
-          </button>
+          <div className="composer-models">
+            <button type="button" disabled={!onModel} onClick={onModel}>
+              {modelInWords(model)} {onModel && <Chevron open={false} />}
+            </button>
+            {model && levels?.length ? (
+              <EffortPicker
+                key={`${model.provider}/${model.id}`}
+                levels={levels}
+                effort={model.effort}
+                disabled={effortChange.busy}
+                inChat
+                onChange={effort => {
+                  effortChange.act(() =>
+                    call('chooseModel', {
+                      provider: model.provider,
+                      id: model.id,
+                      effort,
+                    }),
+                  );
+                }}
+              />
+            ) : null}
+          </div>
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>
           ) : (
@@ -1028,7 +1056,7 @@ function Composer(props: {
               type="submit"
               className="send"
               aria-label="Send"
-              disabled={disabled}
+              disabled={disabled || effortChange.busy}
             >
               <ArrowUp />
             </button>
