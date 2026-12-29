@@ -387,6 +387,7 @@ test('results of a run asked for in the chat come below what was said', async ({
     'Main',
     [{ call: 'run_agent', args: { agent: 'inbox' } }],
     'Mailroom is off.',
+    'Mailroom finished. Priya is waiting.',
   );
   night.model.script('Mailroom', [reply], 'Priya is waiting.');
   await page.getByLabel('Message').fill('Run Mailroom again');
@@ -399,6 +400,9 @@ test('results of a run asked for in the chat come below what was said', async ({
   await expect(said).toBeVisible();
   expect(await top(send)).toBeGreaterThan(await top(said));
   expect(await top(old)).toBeLessThan(await top(said));
+  await expect(
+    page.getByText('Mailroom finished. Priya is waiting.'),
+  ).toBeVisible();
   if (process.env.SCREENS)
     await page.screenshot({ path: `${process.env.SCREENS}/96-results.png` });
 

@@ -145,6 +145,39 @@ test('agents that keep writing to each other are stopped', async () => {
   expect(asked).toHaveLength(5);
 });
 
+test('Main receives the outcome of each Mailroom run it starts', async () => {
+  await using h = await ready();
+  const start = [{ call: 'run_agent', args: { agent: 'inbox' } }];
+  h.mail.offline = true;
+  h.model.script('Mailroom', [{ call: 'list_new_email' }], 'I checked.');
+  h.model.script('Main', start, 'Mailroom is running.', ({ seen }) => {
+    expect(seen).toContain('Run outcome for Mailroom: Gmail didn’t answer.');
+    return 'Mailroom couldn’t reach Gmail.';
+  });
+  await h.api.send({ agentId: 'main', text: 'Run Mailroom' });
+  await h.daemon.idle();
+
+  h.mail.offline = false;
+  h.model.script('Mailroom', 'No new emails to sort.');
+  h.model.script('Main', start, 'Mailroom is running again.', ({ seen }) => {
+    expect(seen).toContain('Run outcome for Mailroom: No new emails to sort.');
+    return 'Mailroom finished. There’s nothing new to sort.';
+  });
+  await h.api.send({ agentId: 'main', text: 'Run it again' });
+  await h.daemon.idle();
+
+  expect(await said(h, 'main')).toEqual([
+    'Mailroom is running.',
+    'Mailroom couldn’t reach Gmail.',
+    'Mailroom is running again.',
+    'Mailroom finished. There’s nothing new to sort.',
+  ]);
+  expect(await said(h, 'inbox')).toEqual([
+    'I checked.',
+    'No new emails to sort.',
+  ]);
+});
+
 test('a helper reads for the agent but can’t act', async () => {
   await using h = await ready();
   h.model.script(

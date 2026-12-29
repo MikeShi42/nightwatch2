@@ -1129,7 +1129,8 @@ const listTool = (publishList: ToolContext['publishList']) =>
 const runTools = ({ startRun }: ToolContext) => [
   tool({
     name: 'run_agent',
-    description: 'Start an agent’s work now.',
+    description:
+      'Start an agent’s work now. Its result reaches you later as a new message, so don’t wait for it.',
     input: v.object({ agent: v.pipe(v.string(), v.description('Its id')) }),
     run: ({ agent }) => startRun(agent),
   }),

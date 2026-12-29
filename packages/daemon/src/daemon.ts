@@ -576,8 +576,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (target === 'main' || !files.agentIds().includes(target))
         return `There is no agent ${target} to run.`;
       if (active.has(target)) return 'It is already running.';
-      inBackground(run(target, 'user', null));
-      return 'Started. The user can see its progress.';
+      inBackground(runAndReport(agentId, target));
+      return 'Started. The user can see its progress. The result will reach you later.';
     },
     messageAgent: (to, text) => messageAgent(agentId, to, text),
     createAgent: request => requestAgent(agentId, request),
@@ -736,19 +736,37 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         body: `${sender} asks: ${text}\nYour final answer goes back to ${sender}. Don’t message ${sender} yourself.`,
         attributes: { cause: `${sender} sent a message` },
       });
-      if (closed || !files.agentIds().includes(from)) return;
-      await agents.deliver(from, {
-        kind: 'signal',
-        type: 'answer',
-        body: `${name} answered: ${reply.text || (outcome(reply) ?? 'Done.')}\nTell the user in one or two sentences if it matters to them.`,
-        attributes: { cause: `${name} answered` },
-      });
-      if (isClosed()) return;
-      store.set(`answered:${from}`, true);
-      changed();
+      await reportBack(
+        from,
+        `${name} answered`,
+        `${name} answered: ${reply.text || (outcome(reply) ?? 'Done.')}\nTell the user in one or two sentences if it matters to them.`,
+      );
     };
     inBackground(exchange());
     return `Sent to ${name}. The answer will reach you later. Tell the user ${name} is on it.`;
+  }
+
+  async function reportBack(agentId: string, cause: string, body: string) {
+    if (closed || !files.agentIds().includes(agentId)) return;
+    await agents.deliver(agentId, {
+      kind: 'signal',
+      type: 'answer',
+      body,
+      attributes: { cause },
+    });
+    if (isClosed()) return;
+    store.set(`answered:${agentId}`, true);
+    changed();
+  }
+
+  async function runAndReport(from: string, target: string) {
+    const { name } = files.agent(target);
+    const { error, summary } = await run(target, 'user', null);
+    await reportBack(
+      from,
+      `${name} run update`,
+      `Run outcome for ${name}: ${error ?? (summary || 'Finished.')}\nTell the user how the run went in one or two sentences, even if nothing changed. Just report the outcome.`,
+    );
   }
 
   /** Saves a new agent. Its conversation starts the first time it is used. */
@@ -979,7 +997,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     cause: RunRecord['cause'],
     night: string | null,
     entry: Time | undefined = files.schedule(agentId).runs[0],
-  ): Promise<RunRecord> {
+  ): Promise<RunRecord & { summary: string }> {
     const lastGood = store
       .runs()
       .find(r => r.agentId === agentId && r.endedAt && !r.error);
@@ -1039,7 +1057,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       release?.();
       active.delete(agentId);
     }
-    if (closed) return record;
+    if (closed) return { ...record, summary: said.trim() };
     record.error ??= current.watch.trouble;
     record.tokens = tokensSoFar(current);
     record.read = current.watch.found.size;
@@ -1051,7 +1069,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       inBackground(digests.refresh(agentId));
     }
     changed();
-    return record;
+    return { ...record, summary: said.trim() };
   }
 
   const firstAgent = () => store.get<string | null>('firstAgent', null);

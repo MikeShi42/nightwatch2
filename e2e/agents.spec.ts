@@ -196,7 +196,7 @@ test('unsubscribing is asked for, sender by sender', async ({
   if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });
 });
 
-test('a run asked for in Main’s chat shows its progress there, and when it was', async ({
+test('a run asked for in Main’s chat shows its progress and outcome there', async ({
   night,
   open,
 }) => {
@@ -222,6 +222,7 @@ test('a run asked for in Main’s chat shows its progress there, and when it was
       'Main',
       [{ call: 'run_agent', args: { agent: 'inbox' } }],
       'Mailroom is off.',
+      'Mailroom finished. Nothing new to sort.',
     );
     let finish = () => {};
     const waiting = new Promise<void>(done => (finish = done));
@@ -245,9 +246,13 @@ test('a run asked for in Main’s chat shows its progress there, and when it was
     expect(await top(times.last())).toBeLessThan(await top(asked));
     if (process.env.SCREENS)
       await page.screenshot({ path: `${process.env.SCREENS}/95-progress.png` });
+    const result = page.getByText('Mailroom finished. Nothing new to sort.');
+    await expect(result).toBeHidden();
     finish();
     await expect(stop).toBeHidden();
-    await expect(page.getByTitle(time)).toHaveCount(4);
+    await expect(result).toBeInViewport();
+    expect(await top(result)).toBeGreaterThan(await top(reply));
+    await expect(page.getByTitle(time)).toHaveCount(5);
   } finally {
     Date.now = real;
   }
