@@ -1,5 +1,6 @@
-import type { ChatEntry, Digest } from '@nightwatch/shared';
+import type { Digest } from '@nightwatch/shared';
 import { createContext } from 'react';
+import type { Shown } from './results.ts';
 
 const HOUR = 3_600_000;
 
@@ -26,13 +27,13 @@ export interface Times {
 
 export const ShownTimes = createContext<Times>({ above: {}, last: null });
 
-const startOf = (entry: ChatEntry) =>
+const startOf = (entry: Shown) =>
   entry.kind === 'work' ? entry.startedAt : entry.at;
-const endOf = (entry: ChatEntry) =>
+const endOf = (entry: Shown) =>
   entry.kind === 'work' ? (entry.endedAt ?? entry.startedAt) : entry.at;
 
 /** Times where the chat paused for an hour or a new day began, and at its end. */
-export function timesIn(entries: ChatEntry[], digests: Digest[]): Times {
+export function timesIn(entries: Shown[], digests: Digest[]): Times {
   const above: Times['above'] = {};
   // Updates shown as one say themselves when they came.
   const grouped = new Map(

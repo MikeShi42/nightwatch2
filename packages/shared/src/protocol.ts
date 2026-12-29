@@ -123,6 +123,8 @@ export interface HeldAction {
   createdAt: number;
   expiresAt: number;
   decidedAt: number | null;
+  /** The last thing in Main's chat and in the agent's own when it came. */
+  after?: Record<string, string>;
   /** Asked once after a yes: whether it needs asking next time. */
   next?: { title: string; options: { choice: NextChoice; label: string }[] };
 }

@@ -459,8 +459,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     },
   });
 
+  /** Marks the place in the chats, so results show up where they came. */
+  const after = (agentId: string) =>
+    Object.fromEntries(
+      ['main', agentId].flatMap(chat => {
+        const last = toConversation(chat, agents.view(chat)).entries.findLast(
+          ({ kind }) => kind !== 'error',
+        );
+        return last ? [[chat, last.id]] : [];
+      }),
+    );
+
   const approvals = new Approvals({
     store,
+    after,
     files,
     catalog,
     clock,
@@ -506,6 +518,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
 
   const filed = new Filed({
     store,
+    after,
     clock,
     changed,
     ideas: {

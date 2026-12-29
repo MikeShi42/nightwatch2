@@ -369,3 +369,63 @@ test('Main and the agent show the same items in the same order', async ({
   await expect(list).toHaveText(inOrder);
   if (shots) await page.screenshot({ path: `${shots}/86-same-agent.png` });
 });
+
+test('results of a run asked for in the chat come below what was said', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  night.model.script('Mailroom', [archive], 'One to archive.');
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+  const old = page.getByRole('button', { name: /^Archive \d email/ }).first();
+  await expect(old).toBeVisible();
+
+  night.model.script(
+    'Main',
+    [{ call: 'run_agent', args: { agent: 'inbox' } }],
+    'Mailroom is off.',
+  );
+  night.model.script('Mailroom', [reply], 'Priya is waiting.');
+  await page.getByLabel('Message').fill('Run Mailroom again');
+  await page.getByLabel('Message').press('Enter');
+  const send = page.getByRole('button', { name: 'Send reply' });
+  // It is open, in view, and below what Main said.
+  await expect(send).toBeInViewport();
+  const top = async (at: typeof send) => (await at.boundingBox())?.y ?? 0;
+  const said = page.getByText('Mailroom is off.');
+  await expect(said).toBeVisible();
+  expect(await top(send)).toBeGreaterThan(await top(said));
+  expect(await top(old)).toBeLessThan(await top(said));
+  if (process.env.SCREENS)
+    await page.screenshot({ path: `${process.env.SCREENS}/96-results.png` });
+
+  // What is said next goes below them.
+  night.model.script('Main', 'You’re welcome.');
+  await page.getByLabel('Message').fill('Thanks');
+  await page.getByLabel('Message').press('Enter');
+  const last = page.getByText('You’re welcome.');
+  await expect(last).toBeVisible();
+  expect(await top(last)).toBeGreaterThan(await top(send));
+
+  // A key answers the one that is open, and nothing else.
+  await page.getByText('Thanks', { exact: true }).click();
+  await page.keyboard.press('x');
+  await expect(send).toBeHidden();
+  const waiting = await night.pending();
+  expect(waiting.map(({ topic }) => topic)).toEqual(['archive-email']);
+
+  // In Mailroom's own chat, a reply isn't above older things either.
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Mailroom' })
+    .click();
+  night.model.script('Mailroom', 'All good here.');
+  await page.getByLabel('Message').fill('How is it going?');
+  await page.getByLabel('Message').press('Enter');
+  const answer = page.getByText('All good here.');
+  await expect(answer).toBeVisible();
+  expect(await top(answer)).toBeGreaterThan(await top(old));
+});

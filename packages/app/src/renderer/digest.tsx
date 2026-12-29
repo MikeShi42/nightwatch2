@@ -2,6 +2,7 @@ import { Button, Buttons, Chevron } from '@nightwatch/components';
 import { plural, type ChatEntry, type Digest } from '@nightwatch/shared';
 import { useContext, useState } from 'react';
 import { AgentText } from './agent-text.tsx';
+import type { Shown } from './results.ts';
 import { call } from './store.ts';
 import { ShownTimes } from './times.ts';
 import { useAction } from './use-action.ts';
@@ -17,11 +18,11 @@ const timeOf = (at: number) =>
 
 /** What a chat is made of: entries, and updates that are shown as one. */
 export type Block =
-  | { kind: 'entry'; entry: ChatEntry }
+  | { kind: 'entry'; entry: Shown }
   | { kind: 'digest'; digest: Digest; entries: ChatEntry[] };
 
 /** One update alone is just a message. */
-export function inBlocks(entries: ChatEntry[], digests: Digest[]): Block[] {
+export function inBlocks(entries: Shown[], digests: Digest[]): Block[] {
   const groups = new Map(
     digests
       .filter(({ updates }) => updates.length > 1)
@@ -37,7 +38,19 @@ export function inBlocks(entries: ChatEntry[], digests: Digest[]): Block[] {
   const blocks: Block[] = [];
   for (const entry of entries) {
     const group = entry.run ? groups.get(entry.run) : undefined;
-    if (!group) blocks.push({ kind: 'entry', entry });
+    const last = blocks.at(-1);
+    if (
+      entry.kind === 'results' &&
+      last?.kind === 'entry' &&
+      last.entry.kind === 'results'
+    )
+      // What several updates brought is one list under their summary.
+      last.entry = {
+        ...entry,
+        items: [...last.entry.items, ...entry.items],
+      };
+    else if (!group || entry.kind === 'results')
+      blocks.push({ kind: 'entry', entry });
     else {
       if (!group.entries.length) blocks.push(group);
       group.entries.push(entry);

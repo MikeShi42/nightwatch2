@@ -5,6 +5,7 @@ import { AgentText } from './agent-text.tsx';
 import { EmailView } from './email.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PagePreview } from './page-view.tsx';
+import { ActiveList } from './results.ts';
 import { call } from './store.ts';
 
 const typing = (target: EventTarget | null) =>
@@ -40,13 +41,26 @@ export function ReviewItems({
   sections,
   state,
   within,
+  list = 'list',
 }: {
   sections: Section[];
   state: AppState;
   /** The agent whose chat this is in. */
   within?: string;
+  /** Its name among the lists in this chat. */
+  list?: string;
 }) {
-  const [picked, setPicked] = useState<string | null | undefined>();
+  const [picked, pick] = useState<string | null | undefined>();
+  const lists = useContext(ActiveList);
+  const active = !lists || lists.active === list;
+  const use = lists?.use;
+  const setPicked = useCallback(
+    (id: string | null | undefined) => {
+      pick(id);
+      use?.(list);
+    },
+    [use, list],
+  );
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const openAgent = useContext(OpenAgent);
@@ -55,7 +69,7 @@ export function ReviewItems({
   const waiting = items.filter(({ status }) => status === 'pending');
   // Until the user picks one, the first that still needs them is open.
   const open =
-    picked === null
+    picked === null || !active
       ? null
       : (items.find(({ id }) => id === picked)?.id ?? waiting[0]?.id ?? null);
 
@@ -78,7 +92,7 @@ export function ReviewItems({
           setBusy(null);
         });
     },
-    [waiting],
+    [waiting, setPicked],
   );
   const decline = (held: HeldAction, instead?: string) => {
     answer(held, () => call('decline', { heldId: held.id, answer: instead }));
@@ -88,7 +102,7 @@ export function ReviewItems({
     const press = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat)
         return;
-      if (typing(event.target) || busy) return;
+      if (!active || typing(event.target) || busy) return;
       const at = waiting.findIndex(({ id }) => id === open);
       const held = waiting[at];
       const move = (to: number) => {

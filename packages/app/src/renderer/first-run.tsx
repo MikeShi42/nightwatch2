@@ -232,6 +232,7 @@ export function Setup({
               )}
               {items.length > 0 && (
                 <ReviewItems
+                  list="found"
                   sections={inSections(items, state)}
                   state={state}
                 />

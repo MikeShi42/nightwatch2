@@ -65,6 +65,7 @@ export class Approvals {
   #clock: Clock;
   #carry: Record<string, Carry>;
   #changed: () => void;
+  #after: (agentId: string) => Record<string, string>;
   #tell: (agentId: string, text: string) => void;
   #cancelTell: (() => void) | undefined;
 
@@ -75,6 +76,7 @@ export class Approvals {
     clock: Clock;
     carry: Record<string, Carry>;
     changed: () => void;
+    after: (agentId: string) => Record<string, string>;
     tell: (agentId: string, text: string) => void;
   }) {
     this.#store = options.store;
@@ -83,6 +85,7 @@ export class Approvals {
     this.#clock = options.clock;
     this.#carry = options.carry;
     this.#changed = options.changed;
+    this.#after = options.after;
     this.#tell = options.tell;
     // It stopped part way, so nobody knows whether it happened.
     for (const held of this.#store.heldWithStatus('executing'))
@@ -138,6 +141,7 @@ export class Approvals {
       ...(request.other ? { other: request.other } : {}),
       status: 'pending',
       createdAt: now,
+      after: this.#after(request.agentId),
       expiresAt: Math.min(now + 7 * DAY, request.expiresAt ?? Infinity),
       decidedAt: null,
       told: false,

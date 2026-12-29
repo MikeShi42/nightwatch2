@@ -34,6 +34,7 @@ import { AgentText } from './agent-text.tsx';
 import { DigestCard, inBlocks } from './digest.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
+import { ActiveList, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
 import { modelInWords } from './models.tsx';
 import { call, useConversation } from './store.ts';
@@ -121,7 +122,36 @@ export function Chat({
   }, [news, agentId]);
 
   const openAgent = useContext(OpenAgent);
-  const times = timesIn(entries, conversation?.digests ?? []);
+  const all = isMain ? listItems(state) : own;
+  // What the first run found is shown where it was told.
+  const found =
+    fresh && state.setup.firstRun
+      ? all.filter(held => held.agentId === state.setup.agentId)
+      : [];
+  const { shown, rest } = withResults(
+    agentId,
+    entries,
+    settingUp ? [] : all.filter(held => !found.includes(held)),
+    isMain ? state.list?.id : undefined,
+  );
+  const times = timesIn(shown, conversation?.digests ?? []);
+  const blocks = inBlocks(shown, conversation?.digests ?? []);
+  // The newest list is open and has the keys, until the user picks another.
+  const [using, setUsing] = useState<string>();
+  const waits = (items: HeldAction[]) =>
+    items.some(({ status }) => status === 'pending');
+  const lists = [
+    ...(waits(found) ? ['found'] : []),
+    ...(isMain && waits(rest) ? ['list'] : []),
+    ...(isMain
+      ? shown
+      : blocks.flatMap(block => (block.kind === 'entry' ? [block.entry] : []))
+    ).flatMap(entry =>
+      entry.kind === 'results' && waits(entry.items) ? [entry.id] : [],
+    ),
+    ...(!isMain && waits(rest) ? ['list'] : []),
+  ];
+  const active = using && lists.includes(using) ? using : lists.at(-1);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const talked = entries.some(({ kind }) => kind === 'user');
@@ -203,78 +233,94 @@ export function Chat({
           {tab === 'permissions' && <Permissions agentId={agentId} />}
           {tab === 'memory' && <Memory agentId={agentId} />}
           {tab === 'chat' && (
-            <ShownTimes value={busy ? { ...times, last: null } : times}>
-              {isMain && !settingUp && <Problems state={state} />}
-              {isMain ? (
-                <MainEntries entries={entries} state={state} />
-              ) : (
-                inBlocks(entries, conversation?.digests ?? []).map(block =>
-                  block.kind === 'entry' ? (
-                    <Entry
-                      key={block.entry.id}
-                      entry={block.entry}
-                      active={busy}
-                    />
-                  ) : (
-                    <DigestCard
-                      key={block.digest.id}
-                      agentId={agentId}
-                      digest={block.digest}
-                      entries={block.entries}
-                      draw={entry => (
-                        <Entry key={entry.id} entry={entry} active={false} />
-                      )}
-                    />
-                  ),
-                )
-              )}
-              {!isMain && entries.length === 0 && !run && (
-                <EmptyAgent agentId={agentId} name={name} />
-              )}
-              {!isMain && run && (
-                <ProgressCard
-                  icon={
-                    state.agents.find(({ id }) => id === agentId)?.icon ?? ''
-                  }
-                  run={run}
-                  onStop={() => void call('stop', { agentId })}
-                />
-              )}
-              {/* Down here, where the user is after asking for it. */}
-              {isMain &&
-                state.setup.stage === 'done' &&
-                !state.missed &&
-                state.runs.map(each => (
-                  <ProgressCard
-                    key={each.agentId}
-                    icon={
-                      state.agents.find(({ id }) => id === each.agentId)
-                        ?.icon ?? ''
-                    }
-                    run={each}
-                    onOpen={() => {
-                      openAgent(each.agentId);
-                    }}
-                    onStop={() => void call('stop', { agentId: each.agentId })}
+            <ActiveList value={{ active, use: setUsing }}>
+              <ShownTimes value={busy ? { ...times, last: null } : times}>
+                {isMain && !settingUp && <Problems state={state} />}
+                {isMain ? (
+                  <MainEntries
+                    entries={shown}
+                    items={rest}
+                    found={found}
+                    state={state}
                   />
-                ))}
-              {!isMain && own.length > 0 && (
-                <ReviewItems
-                  sections={inSections(own, state)}
-                  state={state}
-                  within={agentId}
-                />
-              )}
-              {!busy && conversation?.ideas.length ? (
-                <NextSteps agentId={agentId} ideas={conversation.ideas} />
-              ) : null}
-              {isMain && !settingUp && <Suggestion state={state} />}
-              {busy && !run && (
-                <div className="thinking" role="status">
-                  Thinking
-                </div>
-              )}
-            </ShownTimes>
+                ) : (
+                  blocks.map(block =>
+                    block.kind === 'entry' ? (
+                      <Entry
+                        key={block.entry.id}
+                        entry={block.entry}
+                        active={busy}
+                        state={state}
+                        within={agentId}
+                      />
+                    ) : (
+                      <DigestCard
+                        key={block.digest.id}
+                        agentId={agentId}
+                        digest={block.digest}
+                        entries={block.entries}
+                        draw={entry => (
+                          <Entry
+                            key={entry.id}
+                            entry={entry}
+                            active={false}
+                            state={state}
+                          />
+                        )}
+                      />
+                    ),
+                  )
+                )}
+                {!isMain && entries.length === 0 && !run && (
+                  <EmptyAgent agentId={agentId} name={name} />
+                )}
+                {!isMain && run && (
+                  <ProgressCard
+                    icon={
+                      state.agents.find(({ id }) => id === agentId)?.icon ?? ''
+                    }
+                    run={run}
+                    onStop={() => void call('stop', { agentId })}
+                  />
+                )}
+                {/* Down here, where the user is after asking for it. */}
+                {isMain &&
+                  state.setup.stage === 'done' &&
+                  !state.missed &&
+                  state.runs.map(each => (
+                    <ProgressCard
+                      key={each.agentId}
+                      icon={
+                        state.agents.find(({ id }) => id === each.agentId)
+                          ?.icon ?? ''
+                      }
+                      run={each}
+                      onOpen={() => {
+                        openAgent(each.agentId);
+                      }}
+                      onStop={() =>
+                        void call('stop', { agentId: each.agentId })
+                      }
+                    />
+                  ))}
+                {!isMain && rest.length > 0 && (
+                  <ReviewItems
+                    sections={inSections(rest, state)}
+                    state={state}
+                    within={agentId}
+                  />
+                )}
+                {!busy && conversation?.ideas.length ? (
+                  <NextSteps agentId={agentId} ideas={conversation.ideas} />
+                ) : null}
+                {isMain && !settingUp && <Suggestion state={state} />}
+                {busy && !run && (
+                  <div className="thinking" role="status">
+                    Thinking
+                  </div>
+                )}
+              </ShownTimes>
+            </ActiveList>
           )}
         </div>
       </div>
@@ -464,22 +510,22 @@ const startsFresh = (state: AppState) =>
 
 function MainEntries({
   entries,
+  items,
+  found,
   state,
 }: {
-  entries: ChatEntry[];
+  entries: Shown[];
+  /** What isn't further down in the chat already. */
+  items: HeldAction[];
+  found: HeldAction[];
   state: AppState;
 }) {
   const listId = state.list?.id;
   const at = entries.findIndex(
     entry => entry.kind === 'list' && entry.listId === listId,
   );
-  const { stage, agentId, choice, firstRun } = state.setup;
+  const { stage, agentId, choice } = state.setup;
   const fresh = startsFresh(state);
-  const all = listItems(state);
-  // What the first run found is shown where it was told.
-  const found =
-    fresh && firstRun ? all.filter(held => held.agentId === agentId) : [];
-  const items = all.filter(held => !found.includes(held));
   const before = at === -1 ? entries : entries.slice(0, at);
   const after = at === -1 ? [] : entries.slice(at + 1);
   // The work that made the list reads better under it than above its title.
@@ -488,8 +534,8 @@ function MainEntries({
   const list = (
     <TodaysList items={items} state={state} folded={talkedSince} key={listId} />
   );
-  const draw = (entry: ChatEntry) => (
-    <Entry key={entry.id} entry={entry} active={false} />
+  const draw = (entry: Shown) => (
+    <Entry key={entry.id} entry={entry} active={false} state={state} />
   );
   // Yesterday's chat stays, out of the way of this morning's list.
   const earlier = maker && at !== -1 ? before.slice(0, -1) : before;
@@ -778,8 +824,16 @@ function Missed({ state }: { state: AppState }) {
   );
 }
 
+interface EntryProps {
+  entry: Shown;
+  active: boolean;
+  state: AppState;
+  /** The agent whose chat this is in, if not Main's. */
+  within?: string;
+}
+
 /** An entry, with the time where that helps. The rest show it on hover. */
-function Entry(props: { entry: ChatEntry; active: boolean }) {
+function Entry(props: EntryProps) {
   const { above, last } = useContext(ShownTimes);
   const { id } = props.entry;
   return (
@@ -791,8 +845,17 @@ function Entry(props: { entry: ChatEntry; active: boolean }) {
   );
 }
 
-function EntryBody({ entry, active }: { entry: ChatEntry; active: boolean }) {
+function EntryBody({ entry, active, state, within }: EntryProps) {
   switch (entry.kind) {
+    case 'results':
+      return (
+        <ReviewItems
+          list={entry.id}
+          sections={inSections(entry.items, state)}
+          state={state}
+          {...(within ? { within } : {})}
+        />
+      );
     case 'user':
       return (
         <div

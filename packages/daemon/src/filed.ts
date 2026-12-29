@@ -36,18 +36,21 @@ export class Filed {
   #store: Store;
   #clock: Clock;
   #changed: () => void;
+  #after: (agentId: string) => Record<string, string>;
   #ideas: { days: () => number; setDays: (days: number) => void };
 
   constructor(options: {
     store: Store;
     clock: Clock;
     changed: () => void;
+    after: (agentId: string) => Record<string, string>;
     /** Days between ideas for new agents. 0 is none. */
     ideas: { days: () => number; setDays: (days: number) => void };
   }) {
     this.#store = options.store;
     this.#clock = options.clock;
     this.#changed = options.changed;
+    this.#after = options.after;
     this.#ideas = options.ideas;
   }
 
@@ -87,6 +90,7 @@ export class Filed {
       args: {},
       status: 'pending',
       createdAt: now,
+      after: this.#after(request.agentId),
       expiresAt: Math.min(expiresAt ?? now + 7 * DAY, now + 30 * DAY),
       decidedAt: null,
       told: false,
