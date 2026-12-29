@@ -1,4 +1,5 @@
-import { Button } from '@nightwatch/components';
+import { Progress } from '@mantine/core';
+import { Field, Button } from '@nightwatch/components';
 import type {
   AppState,
   ModelChoice,
@@ -68,7 +69,7 @@ export function OneLine({
         act(() => onSend(text));
       }}
     >
-      <input
+      <Field
         aria-label={label}
         placeholder={placeholder}
         type={secret ? 'password' : 'text'}
@@ -138,16 +139,12 @@ export function DownloadBar({ state }: { state: AppState }) {
               ? 'You can keep going. Your agents start when it’s here.'
               : `Your agents keep using ${model?.label ?? 'the model they have'} until then.`)}
         </small>
-        <div
+        <Progress
           className="download-bar"
-          role="progressbar"
+          value={percent}
           aria-label={`Downloading ${label}`}
-          aria-valuenow={percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <span style={{ width: `${percent}%` }} />
-        </div>
+          styles={{ section: { width: `${percent}%` } }}
+        />
       </div>
       {download.problem && (
         <Button

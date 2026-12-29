@@ -1,10 +1,11 @@
+import { UnstyledButton } from '@mantine/core';
+import { Field, TextArea, Button, Buttons } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows } from './emails.tsx';
 import { Changes, EventMove, FiledBody } from './filed.tsx';
 import { AgentIcon, Chevron } from './icons.tsx';
-import { Button, Buttons } from './ui.tsx';
 
 export interface Decision {
   include: string[];
@@ -109,7 +110,7 @@ export function ReviewItem(props: ReviewItemProps) {
   };
   return (
     <div className="nw-item" data-open={shown} data-status={held.status}>
-      <button
+      <UnstyledButton
         type="button"
         className="nw-item-row"
         aria-expanded={shown}
@@ -120,7 +121,7 @@ export function ReviewItem(props: ReviewItemProps) {
         {!(shown && long) && (
           <span className="nw-item-result">{resultText(held)}</span>
         )}
-      </button>
+      </UnstyledButton>
       {shown && held.action === 'filed' && (
         <div className="nw-item-body">
           {why}
@@ -259,9 +260,13 @@ export function ReviewItem(props: ReviewItemProps) {
               (drawText?.(held.result ?? '') ?? <p>{held.result}</p>)
             )}
             {onOpenAgent && (
-              <button type="button" className="nw-link" onClick={onOpenAgent}>
+              <UnstyledButton
+                type="button"
+                className="nw-link"
+                onClick={onOpenAgent}
+              >
                 Open {agent}
-              </button>
+              </UnstyledButton>
             )}
           </div>
         )}
@@ -299,7 +304,7 @@ function NextTime(props: {
         <legend>{next.title}</legend>
         {next.options.map(({ choice, label }) => (
           <label key={choice}>
-            <input
+            <Field
               type="radio"
               name={name}
               checked={picked === choice}
@@ -339,7 +344,7 @@ function Editor(props: {
   onChange: (text: string) => void;
 }) {
   return (
-    <textarea
+    <TextArea
       className="nw-editor"
       aria-label={`Message to ${props.item.label}`}
       value={props.text}
@@ -423,7 +428,7 @@ export function Batch(props: {
         return (
           <div key={item.key} className="nw-batch-item">
             <div className="nw-batch-row">
-              <input
+              <Field
                 type="checkbox"
                 aria-label={`Include ${item.label}`}
                 checked={!left.has(item.key)}
@@ -432,7 +437,7 @@ export function Batch(props: {
                   onTick(item.key);
                 }}
               />
-              <button
+              <UnstyledButton
                 type="button"
                 aria-expanded={open}
                 onClick={() => {
@@ -447,7 +452,7 @@ export function Batch(props: {
                   </span>
                 </span>
                 <Chevron open={open} />
-              </button>
+              </UnstyledButton>
             </div>
             {open && (
               <div className="nw-batch-text">
@@ -477,7 +482,7 @@ export function Batch(props: {
                   />
                 )}
                 {item.editable && held.status === 'pending' && (
-                  <button
+                  <UnstyledButton
                     type="button"
                     className="nw-link"
                     onClick={() => {
@@ -485,7 +490,7 @@ export function Batch(props: {
                     }}
                   >
                     {editing === item.key ? 'Done' : 'Edit'}
-                  </button>
+                  </UnstyledButton>
                 )}
               </div>
             )}

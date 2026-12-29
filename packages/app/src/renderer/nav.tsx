@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import {
   AgentIcon,
   ConstellationIcon,
@@ -95,7 +96,7 @@ function AgentButton({
     '--stagger': `${Math.min((index + 1) * 9, 180)}ms`,
   } as CSSProperties;
   return (
-    <button
+    <UnstyledButton
       type="button"
       className={main ? 'nav-agent main-link' : 'nav-agent'}
       title={name}
@@ -125,7 +126,7 @@ function AgentButton({
           )}
         </span>
       )}
-    </button>
+    </UnstyledButton>
   );
 }
 
@@ -212,14 +213,14 @@ export function Nav({
     >
       <Aurora sky={sky} />
       <div className="titlebar">{toggle}</div>
-      <button
+      <UnstyledButton
         type="button"
         className="wordmark"
         title="Go to Main"
         onClick={link({ agent: 'main' }).onClick}
       >
         Nightwatch
-      </button>
+      </UnstyledButton>
       <AgentButton
         agent={
           main ?? { name: 'Main', icon: 'star', running: false, unread: false }
@@ -232,7 +233,7 @@ export function Nav({
         Agents
       </span>
       {state.setup.stage === 'done' && (
-        <button
+        <UnstyledButton
           type="button"
           className="icon-button add-agent"
           aria-label="Create a new agent"
@@ -241,7 +242,7 @@ export function Nav({
           onClick={() => setAdding(!adding)}
         >
           <Plus />
-        </button>
+        </UnstyledButton>
       )}
       <div className="agent-area">
         <div
@@ -277,13 +278,13 @@ export function Nav({
             </div>
           )}
           {state.archived.length > 0 && (
-            <button
+            <UnstyledButton
               type="button"
               className="archived-link"
               {...link('archived')}
             >
               {state.archived.length} archived
-            </button>
+            </UnstyledButton>
           )}
         </div>
       </div>
@@ -300,12 +301,16 @@ export function Nav({
       )}
       <div className="sidebar-end">
         <div className="sidebar-links">
-          <button type="button" disabled={early} {...link('connections')}>
+          <UnstyledButton
+            type="button"
+            disabled={early}
+            {...link('connections')}
+          >
             Connections
-          </button>
-          <button type="button" disabled={early} {...link('settings')}>
+          </UnstyledButton>
+          <UnstyledButton type="button" disabled={early} {...link('settings')}>
             Settings
-          </button>
+          </UnstyledButton>
         </div>
         {state.lastNight && (
           <div className="last-night">
@@ -331,7 +336,7 @@ export function Nav({
           {error}
         </p>
       )}
-      <button
+      <UnstyledButton
         type="button"
         className="nav-mode"
         aria-label={toggleLabel}
@@ -347,7 +352,7 @@ export function Nav({
       >
         <NavSkyIcon />
         <NavListIcon />
-      </button>
+      </UnstyledButton>
     </nav>
   );
 }

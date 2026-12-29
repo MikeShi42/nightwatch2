@@ -1,4 +1,5 @@
-import { Button } from '@nightwatch/components';
+import { UnstyledButton } from '@mantine/core';
+import { SelectField, Button } from '@nightwatch/components';
 import type { AppState } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
 import { ModelPicker } from './model-picker.tsx';
@@ -36,7 +37,7 @@ export function Settings({ state }: { state: AppState }) {
     name: string,
     key: 'onlyWhenPluggedIn' | 'keepAwake' | 'startAtLogin',
   ) => (
-    <button
+    <UnstyledButton
       type="button"
       role="switch"
       aria-label={name}
@@ -47,7 +48,7 @@ export function Settings({ state }: { state: AppState }) {
       }}
     >
       {settings[key] ? 'On' : 'Off'}
-    </button>
+    </UnstyledButton>
   );
   return (
     <div className="scroll">
@@ -67,7 +68,7 @@ export function Settings({ state }: { state: AppState }) {
             using your Mac.
           </p>
           <Row title="Start after your Mac is idle for">
-            <select
+            <SelectField
               aria-label="Start after your Mac is idle for"
               value={settings.idleMinutes}
               onChange={event => {
@@ -81,7 +82,7 @@ export function Settings({ state }: { state: AppState }) {
                     {minutes === 1 ? '1 minute' : `${minutes} minutes`}
                   </option>
                 ))}
-            </select>
+            </SelectField>
           </Row>
           <Row title="Only when plugged in">
             {flip('Only when plugged in', 'onlyWhenPluggedIn')}

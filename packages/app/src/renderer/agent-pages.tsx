@@ -1,4 +1,11 @@
-import { Button, Buttons } from '@nightwatch/components';
+import { UnstyledButton } from '@mantine/core';
+import {
+  Field,
+  TextArea,
+  SelectField,
+  Button,
+  Buttons,
+} from '@nightwatch/components';
 import { plural, type AgentDetail, type NewTime } from '@nightwatch/shared';
 import { useCallback, useEffect, useState } from 'react';
 import Markdown from 'react-markdown';
@@ -54,7 +61,7 @@ function TextPage(props: {
             });
           }}
         >
-          <textarea
+          <TextArea
             className="nw-editor"
             aria-label={title}
             rows={rows}
@@ -137,7 +144,7 @@ function Name({ agent }: { agent: AgentDetail }) {
     >
       <label htmlFor="agent-name">Agent’s name</label>
       <div>
-        <input
+        <Field
           id="agent-name"
           maxLength={40}
           value={draft ?? agent.name}
@@ -238,7 +245,7 @@ export function General({
           <h2>How it runs</h2>
           <label className="setting">
             <span className="nw-grow">On its own</span>
-            <select
+            <SelectField
               value={agent.paused ? 'paused' : 'runs'}
               onChange={event => {
                 const paused = event.target.value === 'paused';
@@ -247,11 +254,11 @@ export function General({
             >
               <option value="runs">Runs at its times</option>
               <option value="paused">Paused</option>
-            </select>
+            </SelectField>
           </label>
           <label className="setting">
             <span className="nw-grow">If your Mac is busy</span>
-            <select
+            <SelectField
               value={agent.whenBusy}
               onChange={event => {
                 const whenBusy = event.target.value === 'run' ? 'run' : 'wait';
@@ -260,11 +267,11 @@ export function General({
             >
               <option value="wait">Waits until it’s idle</option>
               <option value="run">Runs anyway</option>
-            </select>
+            </SelectField>
           </label>
           <div className="setting">
             <span className="nw-grow">Lasts</span>
-            <select
+            <SelectField
               aria-label="Lasts"
               value={agent.until ? 'day' : 'stop'}
               onChange={event => {
@@ -275,9 +282,9 @@ export function General({
             >
               <option value="stop">Until you archive it</option>
               <option value="day">Until a day</option>
-            </select>
+            </SelectField>
             {agent.until && (
-              <input
+              <Field
                 type="date"
                 aria-label="Last day"
                 value={agent.until}
@@ -357,7 +364,7 @@ function ListSettings() {
           If you don’t answer
           <small>Updates the same list, then goes quiet</small>
         </span>
-        <select
+        <SelectField
           value={quietAfterDays}
           onChange={event => {
             const days = Number(event.target.value);
@@ -369,11 +376,11 @@ function ListSettings() {
               After {plural(days, 'day')}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       <label className="setting">
         <span className="nw-grow">Ideas for new agents</span>
-        <select
+        <SelectField
           value={ideasEveryDays}
           onChange={event => {
             const days = Number(event.target.value);
@@ -391,7 +398,7 @@ function ListSettings() {
                     : `One every ${days} days at most`}
             </option>
           ))}
-        </select>
+        </SelectField>
       </label>
       {problem && (
         <p className="nw-problem" role="alert">
@@ -413,7 +420,7 @@ function Built({ agent }: { agent: AgentDetail }) {
       <h2>Tools it built</h2>
       {agent.built.map(({ kind, name, title, about, code, ...rest }) => (
         <div key={name} role="group" aria-label={title}>
-          <button
+          <UnstyledButton
             type="button"
             className="setting built"
             aria-expanded={open === name}
@@ -429,7 +436,7 @@ function Built({ agent }: { agent: AgentDetail }) {
               {kind === 'component' ? 'for its pages, ' : ''}used{' '}
               {plural(rest.uses, 'time')}
             </small>
-          </button>
+          </UnstyledButton>
           {open === name && (
             <div className="built-more">
               <p>{about}</p>
@@ -508,7 +515,7 @@ function AddTime({ agentId }: { agentId: string }) {
   if (!open)
     return (
       <div className="setting">
-        <button
+        <UnstyledButton
           type="button"
           className="add"
           onClick={() => {
@@ -516,7 +523,7 @@ function AddTime({ agentId }: { agentId: string }) {
           }}
         >
           Add a time
-        </button>
+        </UnstyledButton>
       </div>
     );
   const chosen = (): NewTime => {
@@ -546,7 +553,7 @@ function AddTime({ agentId }: { agentId: string }) {
       }}
     >
       <div>
-        <select
+        <SelectField
           aria-label="How often"
           value={repeat}
           autoFocus
@@ -559,13 +566,13 @@ function AddTime({ agentId }: { agentId: string }) {
               {name}
             </option>
           ))}
-        </select>
+        </SelectField>
         {repeat === 'nightly' ? (
           <small>Any time before 6 am</small>
         ) : (
           <>
             {repeat === 'once' && (
-              <input
+              <Field
                 type="date"
                 aria-label="Day"
                 required
@@ -575,7 +582,7 @@ function AddTime({ agentId }: { agentId: string }) {
                 }}
               />
             )}
-            <select
+            <SelectField
               aria-label="Around or exactly"
               value={exact ? 'at' : 'around'}
               onChange={event => {
@@ -584,8 +591,8 @@ function AddTime({ agentId }: { agentId: string }) {
             >
               <option value="around">around</option>
               <option value="at">exactly at</option>
-            </select>
-            <input
+            </SelectField>
+            <Field
               type="time"
               aria-label="Time"
               required
@@ -597,7 +604,7 @@ function AddTime({ agentId }: { agentId: string }) {
           </>
         )}
       </div>
-      <input
+      <Field
         aria-label="What to do"
         placeholder="What to do then, if it’s something special"
         value={task}
@@ -652,7 +659,7 @@ export function NewAgent({
       }}
     >
       <label htmlFor="job">What should it take care of?</label>
-      <input
+      <Field
         id="job"
         value={job}
         placeholder="Watch for new job openings"

@@ -4,15 +4,17 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@nightwatch/components": "workspace:*",
-    "@nightwatch/shared": "workspace:*",
     "@fontsource/figtree": "^6.0.0",
     "@fontsource/sorts-mill-goudy": "^6.0.0",
+    "@mantine/core": "9.9.2",
+    "@mantine/hooks": "9.9.2",
+    "@nightwatch/components": "workspace:*",
+    "@nightwatch/daemon": "workspace:*",
+    "@nightwatch/shared": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "@nightwatch/daemon": "workspace:*"
+    "remark-gfm": "^4.0.1"
   },
   "main": "dist/main.cjs"
 }

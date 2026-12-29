@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { Button, Buttons, Chevron } from '@nightwatch/components';
 import { plural, type ChatEntry, type Digest } from '@nightwatch/shared';
 import { useContext, useState } from 'react';
@@ -97,7 +98,7 @@ export function DigestCard({
         !listed && newest.filter(({ kind }) => kind === 'agent').map(draw)
       )}
       <Buttons>
-        <button
+        <UnstyledButton
           type="button"
           className="work-head"
           aria-expanded={listed}
@@ -107,7 +108,7 @@ export function DigestCard({
         >
           {listed ? 'Hide' : 'Show'} {count}
           <Chevron open={listed} />
-        </button>
+        </UnstyledButton>
         {summary === null && (
           <Button
             kind="quiet"
@@ -129,7 +130,7 @@ export function DigestCard({
         <div className="steps updates">
           {[...updates].reverse().map(({ run, title, at }) => (
             <div key={run}>
-              <button
+              <UnstyledButton
                 type="button"
                 aria-expanded={open === run}
                 onClick={() => {
@@ -139,7 +140,7 @@ export function DigestCard({
                 <span className="nw-muted">{timeOf(at)}</span>
                 <span className="nw-grow">{title}</span>
                 <Chevron open={open === run} />
-              </button>
+              </UnstyledButton>
               {open === run && (
                 <div className="update">
                   {entries

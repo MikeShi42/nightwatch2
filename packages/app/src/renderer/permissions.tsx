@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { Button, Chevron } from '@nightwatch/components';
 import type { Access, PermissionPage } from '@nightwatch/shared';
 import { useCallback, useEffect, useState } from 'react';
@@ -25,7 +26,7 @@ function Choice(props: {
   return (
     <div className="access-choice" role="group" aria-label={label}>
       {levels.map(access => (
-        <button
+        <UnstyledButton
           type="button"
           key={access}
           data-access={access}
@@ -38,7 +39,7 @@ function Choice(props: {
           }}
         >
           {names[access]}
-        </button>
+        </UnstyledButton>
       ))}
     </div>
   );
@@ -100,7 +101,7 @@ export function Permissions({ agentId }: { agentId: string }) {
             <strong>{connection.name}</strong>
             <small className="nw-grow">{connection.note}</small>
             {connection.canSwitch && (
-              <button
+              <UnstyledButton
                 type="button"
                 role="switch"
                 className="knob"
@@ -124,7 +125,7 @@ export function Permissions({ agentId }: { agentId: string }) {
             return (
               <div className="access-group" key={id}>
                 <div className="access-row">
-                  <button
+                  <UnstyledButton
                     type="button"
                     className="access-open"
                     aria-expanded={open === id}
@@ -135,7 +136,7 @@ export function Permissions({ agentId }: { agentId: string }) {
                     <Chevron open={open === id} />
                     <strong>{group.name}</strong>
                     <span>{summary(group)}</span>
-                  </button>
+                  </UnstyledButton>
                   <Choice
                     label={`${connection.name}, ${group.name}`}
                     now={group.actions.map(({ access }) => access)}

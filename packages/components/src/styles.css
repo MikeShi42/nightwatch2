@@ -72,6 +72,11 @@
   font-size: 14px;
   font-weight: 500;
 }
+.nw-button-content,
+.nw-field-wrapper {
+  display: contents;
+}
+
 .nw-button:disabled {
   opacity: 0.5;
   cursor: default;

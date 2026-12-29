@@ -1,3 +1,5 @@
+import { Progress } from '@mantine/core';
+import { Field, TextArea, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import {
   plural,
@@ -6,7 +8,6 @@ import {
   type RunProgress,
 } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
-import { Button, Buttons, Card, Fact, Well } from './ui.tsx';
 
 /** Work in progress, with what it costs as it goes. */
 export function ProgressCard(props: {
@@ -18,6 +19,7 @@ export function ProgressCard(props: {
 }) {
   const { icon, run, onStop, onOpen } = props;
   const total = run.total ?? 0;
+  const percent = total ? (run.done / total) * 100 : 0;
   return (
     <Card
       icon={icon}
@@ -33,9 +35,12 @@ export function ProgressCard(props: {
         </Buttons>
       }
     >
-      <div className="nw-progress" aria-hidden="true">
-        <div style={{ width: `${total ? (run.done / total) * 100 : 0}%` }} />
-      </div>
+      <Progress
+        className="nw-progress"
+        value={percent}
+        aria-hidden="true"
+        styles={{ section: { width: `${percent}%` } }}
+      />
     </Card>
   );
 }
@@ -63,7 +68,7 @@ export function AgentCard(props: {
         draft === null ? (
           <span className="nw-text">{agent.instructions}</span>
         ) : (
-          <textarea
+          <TextArea
             className="nw-editor"
             aria-label="Instructions"
             rows={6}
@@ -189,7 +194,7 @@ export function ConnectCard(props: {
                     if (typed.trim()) onConnect(id, typed.trim());
                   }}
                 >
-                  <input
+                  <Field
                     type="email"
                     aria-label="Your Gmail address"
                     placeholder="Your Gmail address"

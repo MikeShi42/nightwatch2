@@ -1,3 +1,4 @@
+import { HeadlessMantineProvider } from '@mantine/core';
 import '@fontsource/figtree/400.css';
 import '@fontsource/figtree/500.css';
 import '@fontsource/figtree/600.css';
@@ -15,6 +16,8 @@ const root = document.getElementById('root');
 if (root)
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <HeadlessMantineProvider>
+        <App />
+      </HeadlessMantineProvider>
     </StrictMode>,
   );

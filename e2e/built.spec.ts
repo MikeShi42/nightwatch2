@@ -340,7 +340,10 @@ test('what another program changed is in Settings, and can be undone', async ({
   await expect(change).toContainText('by another program');
   await change.getByRole('button', { name: /Undo/ }).click();
   await expect(change).toContainText('Undone');
-  if (shots) await page.screenshot({ path: `${shots}/75-changes.png` });
+  if (shots) {
+    await change.evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: `${shots}/75-changes.png` });
+  }
   const { instructions } = await night.api.agent({ agentId: 'inbox' });
   expect(instructions).toContain('Keep the inbox down');
 });

@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { Button, Buttons } from '@nightwatch/components';
 import type { PageView } from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -153,7 +154,7 @@ export function PageCard({ pageId }: { pageId: string }) {
           {page.from && `, from ${page.from}`}.
         </span>
         {versions.length > 1 && (
-          <button
+          <UnstyledButton
             type="button"
             aria-expanded={choosing}
             onClick={() => {
@@ -162,13 +163,13 @@ export function PageCard({ pageId }: { pageId: string }) {
             }}
           >
             Earlier versions
-          </button>
+          </UnstyledButton>
         )}
       </div>
       {choosing && (
         <div className="looks" role="group" aria-label="Earlier versions">
           {versions.map(({ id, at, current }) => (
-            <button
+            <UnstyledButton
               type="button"
               key={id}
               className="nw-chip"
@@ -178,7 +179,7 @@ export function PageCard({ pageId }: { pageId: string }) {
               }}
             >
               {dayAndTime(at)}
-            </button>
+            </UnstyledButton>
           ))}
           {look !== undefined && (
             <Button

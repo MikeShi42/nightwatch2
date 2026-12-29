@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { AgentIcon, Button, SidebarIcon } from '@nightwatch/components';
 import type { AppState } from '@nightwatch/shared';
 import { useState } from 'react';
@@ -49,7 +50,7 @@ function Main({ state }: { state: AppState }) {
     setPage(to);
   };
   const toggle = (
-    <button
+    <UnstyledButton
       type="button"
       className="icon-button"
       aria-label={sidebar ? 'Hide sidebar' : 'Show sidebar'}
@@ -58,7 +59,7 @@ function Main({ state }: { state: AppState }) {
       }}
     >
       <SidebarIcon />
-    </button>
+    </UnstyledButton>
   );
   return (
     <div className="app">
@@ -82,7 +83,7 @@ function Main({ state }: { state: AppState }) {
           </span>
           {agentId && (agentId !== 'main' || state.setup.stage === 'done') && (
             <div className="tabs" role="tablist">
-              <button
+              <UnstyledButton
                 type="button"
                 role="tab"
                 aria-selected={tab === 'chat'}
@@ -91,8 +92,8 @@ function Main({ state }: { state: AppState }) {
                 }}
               >
                 Chat
-              </button>
-              <button
+              </UnstyledButton>
+              <UnstyledButton
                 type="button"
                 role="tab"
                 aria-selected={tab !== 'chat'}
@@ -101,7 +102,7 @@ function Main({ state }: { state: AppState }) {
                 }}
               >
                 Settings
-              </button>
+              </UnstyledButton>
             </div>
           )}
         </header>

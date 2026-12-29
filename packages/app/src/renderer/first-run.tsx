@@ -1,4 +1,6 @@
+import { UnstyledButton } from '@mantine/core';
 import {
+  TextArea,
   AgentCard,
   Button,
   Buttons,
@@ -118,7 +120,7 @@ export function Setup({
       {stage === 'job' && (
         <div className="jobs">
           {jobs.map(({ id, title, note }) => (
-            <button
+            <UnstyledButton
               type="button"
               key={id}
               disabled={busy}
@@ -128,7 +130,7 @@ export function Setup({
             >
               <span>{title}</span>
               <small>{note}</small>
-            </button>
+            </UnstyledButton>
           ))}
         </div>
       )}
@@ -149,7 +151,7 @@ export function Setup({
           {details && <Mine>{details}</Mine>}
           <p>
             I made an agent called{' '}
-            <button
+            <UnstyledButton
               type="button"
               className="agent-link"
               onClick={() => {
@@ -157,7 +159,7 @@ export function Setup({
               }}
             >
               {name}
-            </button>
+            </UnstyledButton>
             . Here’s what I told it to do.
           </p>
           <NewAgentCard
@@ -307,7 +309,7 @@ function ConnectStep({
         (active ? (
           <label className="question">
             <strong>{job.question.ask}</strong>
-            <textarea
+            <TextArea
               rows={3}
               placeholder={job.question.example}
               value={details}

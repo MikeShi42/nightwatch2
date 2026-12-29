@@ -1,3 +1,4 @@
+import { UnstyledButton } from '@mantine/core';
 import { Chevron } from '@nightwatch/components';
 import type { ModelEffort } from '@nightwatch/shared';
 import { useId, useRef } from 'react';
@@ -30,7 +31,7 @@ export function EffortPicker({
   const label = effort ? labels[effort] : 'Default';
   return (
     <>
-      <button
+      <UnstyledButton
         type="button"
         className="effort-trigger"
         aria-label={`Reasoning effort, ${label}`}
@@ -39,7 +40,7 @@ export function EffortPicker({
       >
         {inChat ? `Effort · ${label}` : label}
         <Chevron open={false} />
-      </button>
+      </UnstyledButton>
       <div
         ref={menu}
         id={id}
@@ -52,7 +53,7 @@ export function EffortPicker({
           Reasoning effort
         </div>
         {[undefined, ...levels].map(level => (
-          <button
+          <UnstyledButton
             type="button"
             key={level ?? 'default'}
             aria-pressed={level === effort}
@@ -63,7 +64,7 @@ export function EffortPicker({
           >
             {level ? labels[level] : 'Default'}
             {level === effort && <span aria-hidden="true">✓</span>}
-          </button>
+          </UnstyledButton>
         ))}
       </div>
     </>

@@ -9,6 +9,8 @@
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
+    "@mantine/core": "9.9.2",
+    "@mantine/hooks": "9.9.2",
     "@nightwatch/shared": "workspace:*",
     "react": "^19.3.1"
   }

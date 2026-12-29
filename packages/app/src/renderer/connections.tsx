@@ -1,4 +1,5 @@
-import { AgentIcon, Button, Chevron } from '@nightwatch/components';
+import { UnstyledButton } from '@mantine/core';
+import { Field, AgentIcon, Button, Chevron } from '@nightwatch/components';
 import type { Account, AppState } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { accounts } from './accounts.tsx';
@@ -62,7 +63,7 @@ export function Connections({ state }: { state: AppState }) {
       <div className="column connections">
         <div className="connections-head">
           <h1>Connections</h1>
-          <input
+          <Field
             type="search"
             aria-label="Search connections"
             placeholder="Search"
@@ -146,7 +147,7 @@ function Connected(props: {
               <div className="access-row" key={agent.id}>
                 <AgentIcon icon={agent.icon} size={18} />
                 <span className="nw-grow">{agent.name}</span>
-                <button
+                <UnstyledButton
                   type="button"
                   role="switch"
                   className="knob"
@@ -233,7 +234,7 @@ function ToConnect(props: {
               );
           }}
         >
-          <input
+          <Field
             type="email"
             aria-label="Your Gmail address"
             placeholder="Your Gmail address"
@@ -302,7 +303,7 @@ export function MoreConnections({
   ];
   return (
     <div className="more-connections">
-      <button
+      <UnstyledButton
         type="button"
         className="work-head"
         aria-expanded={open}
@@ -312,7 +313,7 @@ export function MoreConnections({
       >
         Add more connections
         <Chevron open={open} />
-      </button>
+      </UnstyledButton>
       {open && (
         <>
           {ready.map(({ id, name, note }) => (
@@ -321,7 +322,7 @@ export function MoreConnections({
                 <strong>{name}</strong>
                 <small>{note}</small>
               </span>
-              <input
+              <Field
                 type="checkbox"
                 aria-label={`Use ${name}`}
                 checked={picked.includes(id)}
@@ -378,7 +379,7 @@ function AddServer({
           });
         }}
       >
-        <input
+        <Field
           aria-label="MCP server address"
           placeholder="Paste an MCP server address"
           value={address}
@@ -389,7 +390,7 @@ function AddServer({
           }}
         />
         {needsKey && (
-          <input
+          <Field
             type="password"
             aria-label="Key for this server"
             placeholder="Key"
