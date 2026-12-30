@@ -20,6 +20,37 @@ pnpm start
 `pnpm fetch-llama` gets llama.cpp, which runs the models Nightwatch downloads.
 You can leave it out if you use Ollama, oMLX, Splash or a cloud model.
 
+Nightwatch uses `splash list` to discover installed Splash models. This requires
+Splash 1.9.3 or later.
+
+**Start local model servers automatically** in Settings defaults to on.
+Nightwatch can start the selected model’s server when it needs it, including
+after the server stops. To see models from a stopped provider, choose **Start**
+for that provider in the model picker.
+
+For a custom OpenAI-compatible server on this Mac, set its address in
+`modelServer` and add a matching `modelServerStartup` entry in
+`~/.nightwatch/settings.json`. Supply an absolute path to its executable and
+pass the arguments separately. This example starts llama.cpp on port 8080.
+
+```json
+{
+  "modelServer": "http://127.0.0.1:8080",
+  "modelServerStartup": {
+    "address": "http://127.0.0.1:8080",
+    "command": "/opt/homebrew/bin/llama-server",
+    "args": [
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8080",
+      "--model",
+      "/path/to/model.gguf"
+    ]
+  }
+}
+```
+
 `pnpm package` makes `dist/Nightwatch-darwin-arm64/Nightwatch.app`. It isn't
 signed with a certificate, so other Macs will warn about it.
 

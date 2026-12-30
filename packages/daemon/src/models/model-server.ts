@@ -54,20 +54,34 @@ export class ModelServer {
     this.#log = files.log;
   }
 
-  /** Where it listens. Starts it if it isn't running. */
-  address(): Promise<{ url: string; key: string }> {
+  get running() {
+    return this.#child !== undefined;
+  }
+
+  /** Where it listens. Starts it if needed and allowed. */
+  address(start = true): Promise<{ url: string; key: string }> {
     if (this.#stopped)
       return Promise.reject(new Error('The model was switched off.'));
-    return (this.#starting ??= this.#start().catch((error: unknown) => {
-      this.#starting = undefined;
-      throw error;
-    }));
+    if (!start && !this.#starting)
+      return Promise.reject(
+        new Error(
+          `${this.#program.label} isn’t running. Select the model in Settings to start it.`,
+        ),
+      );
+    if (this.#starting) return this.#starting;
+    const starting = this.#start();
+    this.#starting = starting;
+    void starting.catch(() => {
+      if (this.#starting === starting) this.#starting = undefined;
+    });
+    return starting;
   }
 
   async #start() {
     await stopLeftover(this.#pidFile);
     const { label, command, args, keyVariable, readyPath } = this.#program;
     const port = await freePort();
+    if (this.#stopped) throw new Error('The model was switched off.');
     const key = randomBytes(24).toString('hex');
     mkdirSync(dirname(this.#log), { recursive: true, mode: 0o700 });
     // Only the latest start is worth keeping.

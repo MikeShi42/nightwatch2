@@ -9,6 +9,7 @@ const MOST_WAITING = 6;
 /** Days between ideas after "Fewer ideas", and at most. */
 const FEWER_IDEAS_DAYS = 14;
 const FEWEST_IDEAS_DAYS = 56;
+export const filedOnList = 'It’s on the list.';
 
 export type FileRequest = Pick<
   HeldAction,
@@ -28,6 +29,7 @@ export type FileRequest = Pick<
     'update' | 'question' | 'choice' | 'problem' | 'suggestion' | 'page';
   /** The main button. */
   button?: string | undefined;
+  needsYou?: boolean | undefined;
   expiresAt?: number | undefined;
 };
 
@@ -59,15 +61,27 @@ export class Filed {
       .heldWithStatus('pending')
       .filter(held => held.agentId === agentId);
 
-  file({ button, expiresAt, ...request }: FileRequest): string {
+  file({ button, expiresAt, needsYou, ...request }: FileRequest): string {
     const now = this.#clock.now();
     const waiting = this.#waiting(request.agentId);
     const old = waiting.find(({ topic }) => topic === request.topic);
     if (old && old.action !== 'filed')
       return 'The user already has a question about this on their list.';
     const before = old ?? this.#store.lastOn(request.agentId, request.topic);
-    const says = ({ title, reason, rows, options }: Partial<HeldAction>) =>
-      JSON.stringify([title, reason, rows, options]);
+    const says = ({
+      title,
+      reason,
+      rows,
+      options,
+      link,
+    }: Partial<HeldAction>) =>
+      JSON.stringify([
+        title,
+        reason,
+        rows,
+        options,
+        needsYou ? link?.url : undefined,
+      ]);
     if (
       before &&
       (before.status === 'done' || before.status === 'declined') &&
@@ -84,7 +98,9 @@ export class Filed {
       id: randomUUID(),
       connection: '',
       action: 'filed',
-      needsYou: ['question', 'choice', 'problem'].includes(request.component),
+      needsYou:
+        needsYou ??
+        ['question', 'choice', 'problem'].includes(request.component),
       verb: { one: button ?? '', many: '', past: '' },
       items: [],
       args: {},
@@ -96,7 +112,7 @@ export class Filed {
       told: false,
     });
     this.#changed();
-    return 'It’s on the list.';
+    return filedOnList;
   }
 
   /** An idea nobody asked for. Few of them, and never one refused before. */
@@ -165,6 +181,7 @@ export class Filed {
       ...held,
       status: fewer ? 'declined' : work ? 'executing' : 'done',
       answer,
+      ...(component === 'choice' && button ? { answerButton: button } : {}),
       decidedAt: this.#clock.now(),
       // The agent hears it right away, or has nothing to hear.
       told: true,

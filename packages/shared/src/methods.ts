@@ -1,9 +1,11 @@
 import * as v from 'valibot';
 import {
   AccessSchema,
+  CloudSearchProviderSchema,
   ModelRefSchema,
   NavModeSchema,
   NewTimeSchema,
+  SearchProviderSchema,
 } from './config.ts';
 import { jobs } from './jobs.ts';
 import type { ApiInput, ApiMethod } from './protocol.ts';
@@ -19,14 +21,23 @@ const days = (low: number, high: number) =>
 /** What each call accepts. The daemon checks it before doing anything. */
 export const AppMethods = {
   state: none,
-  usage: v.object({ days: v.nullable(days(1, 3650)) }),
+  usage: v.object({
+    days: v.nullable(days(1, 3650)),
+    byDay: v.optional(v.boolean()),
+  }),
   models: none,
+  startModelServer: v.object({ provider: ModelRefSchema.entries.provider }),
   chooseModel: ModelRefSchema,
   cancelDownload: none,
   signInToChatGpt: none,
   cancelSignIn: none,
   addGeminiKey: v.object({
     key: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(400)),
+  }),
+  setExaKey: v.object({
+    key: v.nullable(
+      v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(400)),
+    ),
   }),
   signOutOfModel: v.object({ provider: v.picklist(['chatgpt', 'gemini']) }),
   addModel: v.object({ repo: words }),
@@ -135,6 +146,9 @@ export const AppMethods = {
       onlyWhenPluggedIn: v.boolean(),
       keepAwake: v.boolean(),
       startAtLogin: v.boolean(),
+      autoStartModelServer: v.boolean(),
+      searchProvider: SearchProviderSchema,
+      cloudSearchProvider: CloudSearchProviderSchema,
       quietAfterDays: days(1, 14),
       ideasEveryDays: days(0, 60),
       nav: NavModeSchema,

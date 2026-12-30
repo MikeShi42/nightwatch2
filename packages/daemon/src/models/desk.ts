@@ -17,7 +17,7 @@ import type { Store } from '../store.ts';
 import { CutOff } from './download.ts';
 import { modelLabel } from './ollama.ts';
 import { serverAddress } from './servers.ts';
-import type { ModelSource } from './source.ts';
+import type { ModelSettings, ModelSource } from './source.ts';
 
 /** How long to leave a broken connection before trying the download again. */
 const RETRY_AFTER = 5 * 60_000;
@@ -41,6 +41,10 @@ export interface ReplyUse {
 const idIn = (text: string) => /^You are [^\n]*\[([\w-]+)\]/.exec(text)?.[1];
 
 const keyOf = ({ provider, id }: ModelRef) => `${provider}/${id}`;
+const serverKeyOf = (ref: ModelRef, settings: ModelSettings) =>
+  ref.provider === 'server'
+    ? JSON.stringify([settings.modelServer, settings.modelServerStartup])
+    : undefined;
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
@@ -59,8 +63,12 @@ export class ModelDesk {
   /** The real ones, for what the stand-in was asked. */
   #loaded = createModels();
 
-  #inUse: { key: string; spec: string; model: Model<Api> | undefined } | null =
-    null;
+  #inUse: {
+    key: string;
+    serverKey: string | undefined;
+    spec: string;
+    model: Model<Api> | undefined;
+  } | null = null;
   #loading: Promise<boolean> | undefined;
   #download: (Download & { retryAt: number | null }) | undefined;
   #stopDownload: AbortController | undefined;
@@ -125,11 +133,11 @@ export class ModelDesk {
   }
 
   async list(): Promise<ModelList> {
-    const { memory, groups } = await this.#source.list(this.#files.settings());
+    const list = await this.#source.list(this.#files.settings());
     const spent = this.#store.get<number>(this.#month(), 0);
     return {
-      memory,
-      groups: groups.map(group => ({
+      ...list,
+      groups: list.groups.map(group => ({
         ...group,
         note:
           group.provider === 'gemini' && group.signedIn && spent >= 0.005
@@ -148,9 +156,24 @@ export class ModelDesk {
     };
   }
 
-  async choose(ref: ModelRef) {
-    const { groups } = await this.#source.list(this.#files.settings());
-    const group = groups.find(({ provider }) => provider === ref.provider);
+  async start(provider: ModelRef['provider']) {
+    if (!this.#source.start)
+      throw new Error('Nightwatch can’t start that server.');
+    await this.#source.start(provider, this.#files.settings());
+  }
+
+  async choose(ref: ModelRef, manual = false) {
+    const settings = this.#files.settings();
+    const findGroup = async () =>
+      (await this.#source.list(settings)).groups.find(
+        ({ provider }) => provider === ref.provider,
+      );
+    let group = await findGroup();
+    // It may have stopped between showing the picker and choosing a model.
+    if (group?.canStart && (manual || settings.autoStartModelServer)) {
+      await this.start(ref.provider);
+      group = await findGroup();
+    }
     const model = group?.models.find(({ id }) => id === ref.id);
     if (!model) throw new Error('That model is no longer there.');
     if (ref.effort && !model.efforts?.includes(ref.effort))
@@ -158,7 +181,7 @@ export class ModelDesk {
     if (model.ready === 'too big')
       throw new Error(`${model.label} won’t fit in this Mac’s memory.`);
     if (model.ready === 'yes') {
-      await this.#open(ref);
+      await this.#open(ref, manual);
       this.#use(ref);
       // Picking another one is a change of mind about the download.
       if (this.#wanted()) this.cancelDownload();
@@ -175,23 +198,32 @@ export class ModelDesk {
       this.#use(ref);
       this.#store.set('modelLabel', model.label);
     }
-    this.resumeDownload();
+    this.resumeDownload(manual);
   }
 
   #use(model: ModelRef) {
     this.#files.updateSettings(settings => ({ ...settings, model }));
   }
 
-  async #open(ref: ModelRef) {
-    const { provider, id, label } = await this.#source.open(
-      ref,
-      this.#files.settings(),
-    );
+  async #open(ref: ModelRef, manual = false) {
+    const settings = this.#files.settings();
+    const serverKey = serverKeyOf(ref, settings);
+    const { provider, id, label } = await this.#source.open(ref, settings, {
+      manual,
+      automatic: () => {
+        const current = this.#files.settings();
+        return (
+          current.autoStartModelServer &&
+          serverKeyOf(ref, current) === serverKey
+        );
+      },
+    });
     const observed = this.#observed(ref, provider, label);
     this.#useProvider(observed);
     this.#loaded.setProvider(observed);
     this.#inUse = {
       key: keyOf(ref),
+      serverKey,
       spec: `${provider.id}/${id}`,
       model: this.#loaded.getModel(provider.id, id),
     };
@@ -258,9 +290,14 @@ export class ModelDesk {
 
   /** Loads the chosen model if it isn't, so one bad moment isn't for good. */
   ready(): Promise<boolean> {
-    const chosen = this.#chosen();
+    const settings = this.#files.settings();
+    const chosen = settings.model;
     if (!chosen) return Promise.resolve(false);
-    if (this.#inUse?.key === keyOf(chosen)) return Promise.resolve(true);
+    if (
+      this.#inUse?.key === keyOf(chosen) &&
+      this.#inUse.serverKey === serverKeyOf(chosen, settings)
+    )
+      return Promise.resolve(true);
     if (this.#waitsForDownload()) return Promise.resolve(false);
     return (this.#loading ??= this.#open(chosen)
       .then(() => true)
@@ -321,7 +358,7 @@ export class ModelDesk {
   }
 
   /** Starts it, or carries on after a restart or a lost connection. */
-  resumeDownload() {
+  resumeDownload(manual = false) {
     const wanted = this.#wanted();
     if (!wanted) return;
     if (this.#download && this.#download.problem === null) return;
@@ -355,7 +392,7 @@ export class ModelDesk {
         if (stop.signal.aborted) return;
         this.#store.set('download', null);
         this.#download = undefined;
-        await this.#open(ref);
+        await this.#open(ref, manual);
         this.#use(ref);
       } catch (error) {
         if (stop.signal.aborted) return;
@@ -437,13 +474,13 @@ export class ModelDesk {
     await this.#source.signOut(provider);
   }
 
-  async addModel(repo: string) {
+  async addModel(repo: string, manual = false) {
     const model = await this.#source.find(repo);
     this.#files.updateSettings(settings => ({
       ...settings,
       models: [...settings.models.filter(({ id }) => id !== model.id), model],
     }));
-    await this.choose({ provider: 'nightwatch', id: model.id });
+    await this.choose({ provider: 'nightwatch', id: model.id }, manual);
   }
 
   setServer(address: string | null) {

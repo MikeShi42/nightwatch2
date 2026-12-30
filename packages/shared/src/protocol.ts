@@ -1,11 +1,13 @@
 import type {
   Access,
   AgentIconValue,
+  CloudSearchProvider,
   ModelEffort,
   ModelPlace,
   ModelRef,
   NavMode,
   NewTime,
+  SearchProvider,
 } from './config.ts';
 import type { MadeKind, PageView } from './made.ts';
 
@@ -67,6 +69,7 @@ export interface HeldItem {
   email?: string;
   /** The email it answers. */
   answers?: string;
+  source?: ReviewEmail;
   editable: boolean;
   status: 'pending' | 'done' | 'skipped' | 'failed';
   error?: string;
@@ -116,9 +119,11 @@ export interface HeldAction {
   /** What the agent does when `other` is pressed. */
   does?: string;
   /** The emails it is about. The user can read and archive them right there. */
-  emails?: { id: string; from: string; subject: string }[];
+  emails?: ReviewEmail[];
   /** What the user picked. */
   answer?: string;
+  /** Which button they used to act on their choice. */
+  answerButton?: string;
   /** What the agent said once it had acted on the answer. */
   result?: string;
   event?: {
@@ -165,6 +170,15 @@ export interface Email {
   subject: string;
   text: string;
   html: string | null;
+}
+
+export interface ReviewEmail {
+  id: string;
+  from: string;
+  subject: string;
+  /** The Message-ID header, which stays the same when an email is archived. */
+  messageId?: string;
+  preview?: string;
 }
 
 export interface ReviewList {
@@ -227,12 +241,23 @@ export interface ModelGroup {
   cloud: boolean;
   /** Cloud accounts start signed out. Things on this Mac need no sign-in. */
   signedIn: boolean;
+  /** A stopped server that Nightwatch can start to discover its models. */
+  canStart?: boolean;
   models: ModelChoice[];
+}
+
+export interface LocalHardware {
+  chip: string | null;
+  memoryBytes: number;
+  unifiedMemory: boolean;
+  /** Estimated peak memory bandwidth in decimal GB/s. */
+  bandwidth: { low: number; high: number } | null;
 }
 
 export interface ModelList {
   /** This Mac's memory, in GB. */
   memory: number;
+  hardware?: LocalHardware;
   groups: ModelGroup[];
 }
 
@@ -291,12 +316,17 @@ export interface AppState {
   missed: MissedNight | null;
   lastNight: { tokens: number; ran: boolean } | null;
   problems: Problem[];
+  chatGptSearchReady: boolean;
+  exaKeySaved: boolean;
   settings: {
     nav: NavMode;
     idleMinutes: number;
     onlyWhenPluggedIn: boolean;
     keepAwake: boolean;
     startAtLogin: boolean;
+    autoStartModelServer: boolean;
+    searchProvider: SearchProvider;
+    cloudSearchProvider: CloudSearchProvider;
     quietAfterDays: number;
     ideasEveryDays: number;
   };
@@ -323,8 +353,23 @@ export interface WorkStep {
   failed: boolean;
 }
 
+export interface ChatCauseDetails {
+  causeAgent?: string;
+  causeDetails?: string;
+}
+
 export type ChatEntry = (
   | { kind: 'user'; id: string; text: string; at: number }
+  | {
+      kind: 'agent-message';
+      id: string;
+      direction: 'incoming' | 'outgoing';
+      title: string;
+      agentName: string;
+      text: string;
+      causeAgent?: string;
+      at: number;
+    }
   | {
       kind: 'agent';
       id: string;
@@ -332,7 +377,7 @@ export type ChatEntry = (
       at: number;
       streaming: boolean;
     }
-  | {
+  | ({
       kind: 'work';
       id: string;
       /** Why this work started, when it was not the user's message. */
@@ -341,9 +386,9 @@ export type ChatEntry = (
       tokens: number;
       startedAt: number;
       endedAt: number | null;
-    }
+    } & ChatCauseDetails)
   /** Why the agent spoke, when the user hadn't. */
-  | { kind: 'note'; id: string; text: string; at: number }
+  | ({ kind: 'note'; id: string; text: string; at: number } & ChatCauseDetails)
   | { kind: 'list'; id: string; listId: string; at: number }
   | { kind: 'page'; id: string; pageId: string; at: number }
   /** What the agent changed about Nightwatch. */
@@ -412,6 +457,18 @@ export interface TokenCount {
   output: number;
 }
 
+export interface TokenHistory {
+  /** Inclusive local calendar dates. */
+  from: string;
+  through: string;
+  trackingFrom: { day: string; quarter: number };
+  days: {
+    day: string;
+    total: number;
+    quarters: (TokenCount & { quarter: number })[];
+  }[];
+}
+
 export interface TokenUse {
   providers: (TokenCount & {
     id: string;
@@ -419,6 +476,7 @@ export interface TokenUse {
     models: (TokenCount & { name: string })[];
   })[];
   agents: (TokenCount & { id: string; name: string })[];
+  history?: TokenHistory;
 }
 
 /** Every call the app can make. */
@@ -427,8 +485,9 @@ export interface Api {
   summarize(input: { agentId: string; digestId: string }): void;
   state(): AppState;
   /** Tokens used over the last days, today included, or ever since. */
-  usage(input: { days: number | null }): TokenUse;
+  usage(input: { days: number | null; byDay?: boolean }): TokenUse;
   models(): ModelList;
+  startModelServer(input: { provider: ModelPlace }): void;
   /** Downloads it first if it has to. Until then the current one stays. */
   chooseModel(input: ModelRef): void;
   cancelDownload(): void;
@@ -531,6 +590,7 @@ export interface Api {
     only?: string | undefined;
   }): void;
   updateSettings(input: Partial<AppState['settings']>): void;
+  setExaKey(input: { key: string | null }): void;
   undo(input: { changeId: number }): void;
   /** `look` shows it with an earlier version of the agent's own part. */
   page(input: { pageId: string; look?: number | undefined }): PageView;

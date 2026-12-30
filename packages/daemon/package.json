@@ -23,6 +23,7 @@
     "@valibot/to-json-schema": "1.8.1",
     "cheerio": "^1.2.0",
     "ical.js": "2.2.1",
+    "mailauth": "8.2.5",
     "sucrase": "^3.35.1",
     "valibot": "^1.6.0",
     "zod": "^4.6.7"

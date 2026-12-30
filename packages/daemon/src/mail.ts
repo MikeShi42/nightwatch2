@@ -1,4 +1,4 @@
-import type { Unsubscribe } from './unsubscribe.ts';
+import type { Unsubscribe, UnsubscribeCheck } from './unsubscribe.ts';
 
 export interface MailAddress {
   name: string;
@@ -14,19 +14,23 @@ export interface MailSummary {
 }
 
 export interface MailMessage extends MailSummary {
+  messageId?: string;
   text: string;
   /** As the sender made it. Never show it outside a sandbox. */
   html: string | null;
   /** Where a reply would really go. */
   replyTo: MailAddress;
-  /** How to leave the mailing list it came from, if it can be done. */
-  unsubscribe: Unsubscribe | null;
+  /** The outcome of checking for an unsubscribe method, if requested. */
+  unsubscribe: UnsubscribeCheck | null;
 }
 
 /** What agents' tools need from a mailbox. Ids are for the inbox. */
 export interface MailClient {
   list(filter: { since?: number; query?: string }): Promise<MailSummary[]>;
-  read(id: string): Promise<MailMessage>;
+  read(
+    id: string,
+    options?: { verifyUnsubscribe?: boolean },
+  ): Promise<MailMessage>;
   draftReply(input: { id: string; to: string; body: string }): Promise<void>;
   archive(id: string): Promise<void>;
   reply(input: { id: string; to: string; body: string }): Promise<void>;

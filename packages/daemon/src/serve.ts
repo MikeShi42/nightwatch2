@@ -34,6 +34,7 @@ export const realParts = (
       beside('browser.cjs', 'packages/app/dist/browser.cjs') ?? 'browser.cjs',
     folder: join(data, 'browser'),
   }),
+  search: { secrets: keychain('nightwatch:search') },
   servers: {
     secrets: keychain('nightwatch:server'),
     openPage: url => exec('open', [url]),

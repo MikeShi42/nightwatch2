@@ -185,7 +185,12 @@ test('an email the user should know about can be archived right there', async ()
   const about = tell({ ...status, facts: undefined, emails: ['3'] });
   const [item] = await run(h, 'Mailroom', about, 'OK.');
   expect(item?.emails).toEqual([
-    { id: '3', from: 'ParcelLine', subject: 'Delivered: your package' },
+    {
+      id: '3',
+      from: 'ParcelLine',
+      subject: 'Delivered: your package',
+      preview: 'Left at the front door at 2:14 pm.',
+    },
   ]);
   const heldId = item?.id ?? '';
   await h.api.archive({ heldId });
@@ -396,17 +401,44 @@ test('unsubscribing waits for a yes, and then tells the sender', async () => {
   const digest = h.mail.inbox.find(({ id }) => id === '2');
   const way = { how: 'press' as const, url: 'https://figma.example/u/1' };
   if (digest) digest.unsubscribe = way;
-  const leave = { call: 'unsubscribe_email', args: { ids: ['1', '2'] } };
+  const leave = { call: 'unsubscribe_email', args: { ids: ['1', '2', '99'] } };
   const [item] = await run(h, 'Mailroom', [leave], 'OK.');
   expect(item).toMatchObject({
     title: 'Unsubscribe from 1 sender',
     items: [{ label: 'Figma', detail: 'Tells figma.example', email: '2' }],
   });
-  // Priya is a person, so there is nothing to leave.
-  expect(seen(h)).toContain('Can’t be left this way: 1');
+  expect(seen(h)).toContain('Skipped 1: missing List-Unsubscribe header.');
+  expect(seen(h)).toContain('Skipped 99: Gmail read failed.');
   expect(h.mail.unsubscribed).toEqual([]);
   const { id = '', items } = item ?? {};
   const include = items?.map(({ key }) => key) ?? [];
   await h.api.approve({ heldId: id, include, edits: {} });
   expect(h.mail.unsubscribed).toEqual([way]);
+});
+
+test('an ordinary unsubscribe link goes to the user without an automated request', async () => {
+  await using h = await ready();
+  const digest = h.mail.inbox.find(({ id }) => id === '2');
+  const url = 'https://figma.example/preferences?id=1';
+  if (digest) digest.html = `<a href="${url}">Unsubscribe</a>`;
+  const leave = { call: 'unsubscribe_email', args: { ids: ['2'] } };
+  const [item] = await run(h, 'Mailroom', [leave], 'OK.');
+
+  expect(item).toMatchObject({
+    title: 'Unsubscribe from Figma',
+    needsYou: true,
+    link: { label: 'Open unsubscribe page', url },
+    items: [],
+  });
+  expect(seen(h)).toContain('Manual 2: user must open the link on their list.');
+  expect(seen(h)).not.toContain(url);
+  expect(h.mail.unsubscribed).toEqual([]);
+
+  await h.api.answer({ heldId: item?.id ?? '', answer: 'Opened' });
+  expect(await run(h, 'Mailroom', [leave], 'OK.')).toEqual([]);
+  const updatedUrl = 'https://figma.example/preferences?id=2';
+  if (digest) digest.html = `<a href="${updatedUrl}">Unsubscribe</a>`;
+  expect(await run(h, 'Mailroom', [leave], 'OK.')).toMatchObject([
+    { link: { url: updatedUrl } },
+  ]);
 });

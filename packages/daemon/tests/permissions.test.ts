@@ -111,8 +111,19 @@ test('ask on a read waits, then lets it look for a day', async () => {
   const [waiting] = await runInbox(h, [read], 'I asked.');
   expect(waiting?.title).toBe('Let Mailroom read messages');
   expect(h.model.turns.at(-1)?.seen).not.toContain('Does Thursday');
+  h.model.script(
+    'Mailroom',
+    ({ seen }) => {
+      expect(seen).toContain(
+        'Access is granted. Make the original tool call if it is still needed.',
+      );
+      return [read];
+    },
+    'Read it.',
+  );
   await approveAll(h);
-  expect(await runInbox(h, [read], 'Read it.')).toEqual([]);
+  h.clock.advance(31_000);
+  await h.daemon.idle();
   expect(h.model.turns.at(-1)?.seen).toContain('Does Thursday');
   h.clock.sleepUntil(h.clock.now() + 25 * 60 * 60_000);
   h.clock.advance(60_000);

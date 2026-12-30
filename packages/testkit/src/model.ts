@@ -210,6 +210,10 @@ export class ScriptedModel implements ModelSource {
     return this.signIn.promise.then(() => void this.signedIn.add('chatgpt'));
   };
 
+  chatGptSearchReady = () => Promise.resolve(this.signedIn.has('chatgpt'));
+  searchWithChatGpt: ModelSource['searchWithChatGpt'] = () =>
+    Promise.resolve([]);
+
   addGeminiKey = (key: string) => {
     if (!key.startsWith('good'))
       return Promise.reject(

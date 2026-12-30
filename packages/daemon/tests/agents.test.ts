@@ -115,9 +115,10 @@ test('a temporary agent leaves after its last day', async () => {
 
 test('agents ask each other, and the answer comes back', async () => {
   await using h = await ready();
+  const handoff = 'Who wrote?\nCheck the past week.';
   h.model.script(
     'Main',
-    [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
+    [{ call: 'message_agent', args: { agent: 'inbox', text: handoff } }],
     'Mailroom is on it.',
     ({ seen }) => {
       expect(seen).toContain('Mailroom answered: Priya wrote.');
@@ -126,11 +127,22 @@ test('agents ask each other, and the answer comes back', async () => {
   );
   h.model.script('Mailroom', ({ seen }) => {
     expect(seen).toContain('Main asks: Who wrote?');
+    expect(seen).toContain('Check the past week.');
     return 'Priya wrote.';
   });
   await h.api.send({ agentId: 'main', text: 'Who wrote to me?' });
   await h.daemon.idle();
   expect(await said(h, 'main')).toEqual(['Mailroom is on it.', 'Priya wrote.']);
+  await h.restart();
+  for (const [agentId, title, causeAgent] of [
+    ['main', 'Sent to Mailroom', 'inbox'],
+    ['inbox', 'Main sent a message', 'main'],
+  ] as const) {
+    const { entries } = await h.api.conversation({ agentId });
+    expect(entries.filter(entry => entry.kind === 'agent-message')).toEqual([
+      expect.objectContaining({ title, text: handoff, causeAgent }),
+    ]);
+  }
 });
 
 test('agents that keep writing to each other are stopped', async () => {
@@ -143,6 +155,10 @@ test('agents that keep writing to each other are stopped', async () => {
   await h.daemon.idle();
   const asked = h.model.turns.filter(({ seen }) => seen.includes('Main asks:'));
   expect(asked).toHaveLength(5);
+  const { entries } = await h.api.conversation({ agentId: 'main' });
+  expect(entries.filter(entry => entry.kind === 'agent-message')).toHaveLength(
+    5,
+  );
 });
 
 test('Main receives the outcome of each Mailroom run it starts', async () => {
@@ -176,6 +192,83 @@ test('Main receives the outcome of each Mailroom run it starts', async () => {
     'I checked.',
     'No new emails to sort.',
   ]);
+  const { entries } = await h.api.conversation({ agentId: 'main' });
+  expect(entries.filter(entry => entry.kind === 'note')).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        text: 'Update from Mailroom',
+        causeAgent: 'inbox',
+      }),
+    ]),
+  );
+});
+
+test('Main can resume a run after it hears that a pending edit was applied', async () => {
+  await using h = await ready();
+  const agentId = 'inbox';
+  const before = (await h.api.agent({ agentId })).instructions;
+  const proposed = 'Look for newsletters worth unsubscribing from.';
+  const approved = 'Look for recurring newsletters worth unsubscribing from.';
+  h.model.script(
+    'Main',
+    [
+      {
+        call: 'edit_instructions',
+        args: { agent: agentId, instructions: proposed },
+      },
+    ],
+    ({ seen, system }) => {
+      expect(seen).toContain('The held action has not happened yet.');
+      expect(system).toContain(
+        'wait until the new instructions are saved before starting the run',
+      );
+      return 'I’ll run Mailroom once you approve the edit.';
+    },
+  );
+  await h.api.send({
+    agentId: 'main',
+    text: 'Update Mailroom, then run it again.',
+  });
+  const [held] = await h.pending();
+  expect(held?.title).toBe('Change Mailroom’s instructions');
+  expect(h.model.heard('Mailroom')).toEqual([]);
+  expect((await h.api.agent({ agentId })).instructions).toBe(before);
+
+  await h.restart();
+  h.model.script('Mailroom', ({ system }) => {
+    expect(system).toContain(approved);
+    return 'I checked for recurring newsletters.';
+  });
+  h.model.script(
+    'Main',
+    ({ seen }) => {
+      expect(seen).toContain('The user approved');
+      expect(seen).toContain('Change Mailroom’s instructions');
+      expect(seen).toContain('Mailroom: done');
+      expect(seen).toContain('Resume the user’s original request');
+      return [{ call: 'run_agent', args: { agent: agentId } }];
+    },
+    'Mailroom is running.',
+    ({ seen }) => {
+      expect(seen).toContain(
+        'Run outcome for Mailroom: I checked for recurring newsletters.',
+      );
+      return 'Mailroom finished the check.';
+    },
+  );
+  await h.api.approve({
+    heldId: held?.id ?? '',
+    include: [agentId],
+    edits: { [agentId]: approved },
+  });
+  expect((await h.api.agent({ agentId })).instructions).toBe(approved);
+  expect(h.model.heard('Mailroom')).toEqual([]);
+  h.clock.advance(MINUTE);
+  await h.daemon.idle();
+  expect(await said(h, 'inbox')).toEqual([
+    'I checked for recurring newsletters.',
+  ]);
+  expect(await said(h, 'main')).toContain('Mailroom finished the check.');
 });
 
 test('a helper reads for the agent but can’t act', async () => {

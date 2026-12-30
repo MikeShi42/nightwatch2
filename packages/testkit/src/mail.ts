@@ -1,21 +1,24 @@
 import type { MailClient, MailMessage, MailSummary } from '@nightwatch/daemon';
 
+type Unsubscribe = Parameters<MailClient['unsubscribe']>[0];
+
 export interface FakeMessage {
   id: string;
   from: { name: string; email: string };
   subject: string;
+  messageId?: string;
   text: string;
   html?: string;
   date: string;
   replyTo?: { name: string; email: string };
-  unsubscribe?: MailMessage['unsubscribe'];
+  unsubscribe?: Unsubscribe | null;
 }
 
 /** A mailbox in memory. It records everything that would have left the Mac. */
 export class FakeMailbox implements MailClient {
   inbox: FakeMessage[];
   archived: FakeMessage[] = [];
-  unsubscribed: NonNullable<MailMessage['unsubscribe']>[] = [];
+  unsubscribed: Unsubscribe[] = [];
   drafts: { id: string; body: string }[] = [];
   sent: { to: string[]; subject: string; body: string; inReplyTo?: string }[] =
     [];
@@ -59,18 +62,27 @@ export class FakeMailbox implements MailClient {
     );
   }
 
-  read(id: string): Promise<MailMessage> {
+  read(
+    id: string,
+    options?: { verifyUnsubscribe?: boolean },
+  ): Promise<MailMessage> {
     const message = this.#find(id);
+    const { unsubscribe } = message;
     return Promise.resolve({
       ...this.#summary(message),
+      ...(message.messageId ? { messageId: message.messageId } : {}),
       text: message.text,
       html: message.html ?? null,
       replyTo: message.replyTo ?? message.from,
-      unsubscribe: message.unsubscribe ?? null,
+      unsubscribe: options?.verifyUnsubscribe
+        ? unsubscribe
+          ? { way: unsubscribe }
+          : { reason: 'missing-header' }
+        : null,
     });
   }
 
-  unsubscribe(way: NonNullable<MailMessage['unsubscribe']>) {
+  unsubscribe(way: Unsubscribe) {
     this.unsubscribed.push(way);
     return Promise.resolve();
   }

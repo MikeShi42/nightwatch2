@@ -1,0 +1,52 @@
+diff --git a/dist/cjs/dkim/dkim-signer.js b/dist/cjs/dkim/dkim-signer.js
+index b78bc2e78e1c00579f725da6d927ecef8fe23061..516f65b0e884e8bca4be2318b28d6edd0318687d 100644
+--- a/dist/cjs/dkim/dkim-signer.js
++++ b/dist/cjs/dkim/dkim-signer.js
+@@ -408,7 +408,7 @@ class DkimSigner extends message_parser_js_1.MessageParser {
+                 let signature = node_crypto_1.default
+                     .sign(
+                 // use `null` as algorithm to detect it from the key file
+-                signAlgo === 'rsa' ? algorithm : null, signAlgo === 'rsa' ? canonicalizedHeader : node_crypto_1.default.createHash('sha256').update(canonicalizedHeader).digest(), privateKeyObj)
++                signAlgo === 'rsa' ? hashAlgo : null, signAlgo === 'rsa' ? canonicalizedHeader : node_crypto_1.default.createHash('sha256').update(canonicalizedHeader).digest(), privateKeyObj)
+                     .toString('base64');
+                 dkimHeaderOpts.b = signature;
+                 const signatureHeaderLine = (0, tools_js_1.formatSignatureHeaderLine)(signatureData.type, dkimHeaderOpts, true);
+diff --git a/dist/cjs/dkim/dkim-verifier.js b/dist/cjs/dkim/dkim-verifier.js
+index 4ea3d6b151ad4c30b948e8dc397935e60b3f9c77..aebfc25e79d93d74cca82a8300702dedde1456f4 100644
+--- a/dist/cjs/dkim/dkim-verifier.js
++++ b/dist/cjs/dkim/dkim-verifier.js
+@@ -564,7 +564,7 @@ class DkimVerifier extends message_parser_js_1.MessageParser {
+                 }
+                 else {
+                     try {
+-                        status.result = node_crypto_1.default.verify(signatureHeader.signAlgo === 'rsa' ? signatureHeader.algorithm : null, signatureHeader.signAlgo === 'rsa' ? canonicalizedHeader : node_crypto_1.default.createHash('sha256').update(canonicalizedHeader).digest(), publicKey, node_buffer_1.Buffer.from(signatureHeader.parsed?.b?.value || '', 'base64'))
++                        status.result = node_crypto_1.default.verify(signatureHeader.signAlgo === 'rsa' ? signatureHeader.hashAlgo : null, signatureHeader.signAlgo === 'rsa' ? canonicalizedHeader : node_crypto_1.default.createHash('sha256').update(canonicalizedHeader).digest(), publicKey, node_buffer_1.Buffer.from(signatureHeader.parsed?.b?.value || '', 'base64'))
+                             ? 'pass'
+                             : 'fail';
+                         if (status.result === 'fail') {
+diff --git a/dist/esm/dkim/dkim-signer.js b/dist/esm/dkim/dkim-signer.js
+index 8fdc594de26a2fff076cee2b4f003380b53fd2c0..fc1dd9d7603510860f81c22130094cfdef1ae9c8 100644
+--- a/dist/esm/dkim/dkim-signer.js
++++ b/dist/esm/dkim/dkim-signer.js
+@@ -402,7 +402,7 @@ class DkimSigner extends MessageParser {
+                 let signature = crypto
+                     .sign(
+                 // use `null` as algorithm to detect it from the key file
+-                signAlgo === 'rsa' ? algorithm : null, signAlgo === 'rsa' ? canonicalizedHeader : crypto.createHash('sha256').update(canonicalizedHeader).digest(), privateKeyObj)
++                signAlgo === 'rsa' ? hashAlgo : null, signAlgo === 'rsa' ? canonicalizedHeader : crypto.createHash('sha256').update(canonicalizedHeader).digest(), privateKeyObj)
+                     .toString('base64');
+                 dkimHeaderOpts.b = signature;
+                 const signatureHeaderLine = formatSignatureHeaderLine(signatureData.type, dkimHeaderOpts, true);
+diff --git a/dist/esm/dkim/dkim-verifier.js b/dist/esm/dkim/dkim-verifier.js
+index b6912a73fe046f57eefa4b0de6589c04ee73de2c..dab4c804f1ba802907ee58479d31495c445a040e 100644
+--- a/dist/esm/dkim/dkim-verifier.js
++++ b/dist/esm/dkim/dkim-verifier.js
+@@ -558,7 +558,7 @@ class DkimVerifier extends MessageParser {
+                 }
+                 else {
+                     try {
+-                        status.result = crypto.verify(signatureHeader.signAlgo === 'rsa' ? signatureHeader.algorithm : null, signatureHeader.signAlgo === 'rsa' ? canonicalizedHeader : crypto.createHash('sha256').update(canonicalizedHeader).digest(), publicKey, Buffer.from(signatureHeader.parsed?.b?.value || '', 'base64'))
++                        status.result = crypto.verify(signatureHeader.signAlgo === 'rsa' ? signatureHeader.hashAlgo : null, signatureHeader.signAlgo === 'rsa' ? canonicalizedHeader : crypto.createHash('sha256').update(canonicalizedHeader).digest(), publicKey, Buffer.from(signatureHeader.parsed?.b?.value || '', 'base64'))
+                             ? 'pass'
+                             : 'fail';
+                         if (status.result === 'fail') {

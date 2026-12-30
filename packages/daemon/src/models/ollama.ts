@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { ask, postJson } from './http.ts';
 import { localProvider } from './local-provider.ts';
+import { modelConnection, type ServerLaunch } from './server-launch.ts';
 import type { Place } from './source.ts';
 
 const TagsSchema = v.object({
@@ -34,7 +35,10 @@ export function modelLabel(id: string): string {
 }
 
 /** Models in Ollama on this Mac. Cloud models it lists are left out. */
-export function ollama(url = 'http://127.0.0.1:11434'): Place {
+export function ollama(
+  url = 'http://127.0.0.1:11434',
+  launcher?: ServerLaunch,
+): Place {
   const installed = async () =>
     (await ask('Ollama', `${url}/api/tags`, TagsSchema)).models.filter(
       model =>
@@ -43,18 +47,20 @@ export function ollama(url = 'http://127.0.0.1:11434'): Place {
         ['gguf', 'safetensors'].includes(model.details?.format ?? '') &&
         model.capabilities.includes('tools'),
     );
+  const connection = modelConnection(url, installed, launcher);
   return {
+    start: connection.start,
     async list() {
-      // Not installed or not running, so there is nothing to offer.
-      const models = await installed().catch(() => []);
-      if (!models.length) return null;
+      const { models, canStart } = await connection.list();
+      if (!models?.length && !canStart) return null;
       return {
         provider: 'ollama',
         name: 'Ollama',
-        note: 'Running',
+        note: canStart ? 'Not running' : 'Running',
         cloud: false,
         signedIn: true,
-        models: models
+        canStart,
+        models: (models ?? [])
           .sort((a, b) => b.size - a.size)
           .map(({ name, size }) => ({
             id: name,
@@ -65,10 +71,12 @@ export function ollama(url = 'http://127.0.0.1:11434'): Place {
           })),
       };
     },
-    async open(id) {
+    async open(id, startup) {
       const label = modelLabel(id);
-      const found = (await installed()).find(({ name }) => name === id);
-      if (!found) throw new Error(`${label} is no longer in Ollama.`);
+      const isModel = ({ name }: { name: string }) => name === id;
+      const missing = `${label} is no longer in Ollama.`;
+      if (!(await connection.open(startup)).some(isModel))
+        throw new Error(missing);
       await ask(
         'Ollama',
         `${url}/api/generate`,
@@ -87,7 +95,7 @@ export function ollama(url = 'http://127.0.0.1:11434'): Place {
           id,
           label,
           contextWindow: loaded?.context_length ?? 4096,
-          address: () => Promise.resolve({ url, key: 'local' }),
+          address: connection.address(startup, isModel, missing),
           params: { think: false, reasoning_effort: 'none' },
         }),
       };

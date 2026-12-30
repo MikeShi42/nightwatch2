@@ -1,3 +1,5 @@
+import type { TokenCount } from './protocol.ts';
+
 const small = [
   'No',
   'One',
@@ -32,3 +34,6 @@ export const plural = (count: number, one: string, many = `${one}s`) =>
 
 export const formatTokens = (tokens: number) =>
   Math.round(tokens).toLocaleString('en-US');
+
+export const totalTokens = ({ input, cached, output }: TokenCount) =>
+  input + cached + output;

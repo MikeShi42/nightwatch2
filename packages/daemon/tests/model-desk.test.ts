@@ -6,6 +6,14 @@ const big = { provider: 'nightwatch', id: 'big-model' } as const;
 const small = { provider: 'ollama', id: 'test-model' } as const;
 const downloaded = (h: Harness) => h.until(state => state.download === null);
 
+test('starting local model servers automatically defaults on and can be turned off', async () => {
+  await using h = await startHarness();
+  expect(h.api.state().settings.autoStartModelServer).toBe(true);
+  await h.api.updateSettings({ autoStartModelServer: false });
+  await h.restart();
+  expect(h.api.state().settings.autoStartModelServer).toBe(false);
+});
+
 test('setup goes on while the first model downloads, and work waits for it', async () => {
   await using h = await startHarness();
   await h.api.chooseModel(big);

@@ -34,7 +34,12 @@ import { Agents, type AgentSetup } from './agents.ts';
 import { Approvals } from './approvals.ts';
 import type { CalendarClient } from './calendar.ts';
 import type { Clock } from './clock.ts';
-import { askedByUser, toConversation, usageOf } from './conversation.ts';
+import {
+  agentMessageSignal,
+  askedByUser,
+  toConversation,
+  usageOf,
+} from './conversation.ts';
 import { Files } from './files.ts';
 import type { MailClient } from './mail.ts';
 import { ModelDesk } from './models/desk.ts';
@@ -42,6 +47,7 @@ import type { ModelSource } from './models/index.ts';
 import {
   clockTime,
   dayOf,
+  daysAgo,
   latestNight,
   latestTime,
   startOfYesterday,
@@ -63,7 +69,8 @@ import {
   runBrief,
   startingAccess,
 } from './starters.ts';
-import { tokenUse } from './usage.ts';
+import { tokenHistory, tokenUse, usageQuarterAt } from './usage.ts';
+import { recoverUsageQuarters } from './usage-recovery.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
 import { Digests } from './digests.ts';
 import { Filed } from './filed.ts';
@@ -77,6 +84,7 @@ import type { Secrets } from './keychain.ts';
 import type { System } from './system.ts';
 import { KnownAddresses } from './web/known.ts';
 import { Pages } from './web/pages.ts';
+import { exaSearch, parallelSearch } from './web/search.ts';
 import type { Web } from './web/web.ts';
 import { permissionPage, withoutRule } from './permission-page.ts';
 import {
@@ -115,6 +123,7 @@ export interface DaemonOptions {
   models: ModelSource;
   /** Pages on the public web, without any of the user's sign-ins. */
   web: Web;
+  search?: { secrets: Secrets; request?: typeof fetch };
   servers: {
     secrets: Secrets;
     /** Shows the user a server's sign-in page. */
@@ -172,8 +181,17 @@ const message = (error: unknown) =>
 
 export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const { clock, system } = options;
+  const searchSecrets = options.search?.secrets ?? options.servers.secrets;
+  let exaKey = await searchSecrets.read('exa');
+  let savingExaKey = Promise.resolve();
+  let chatGptSearchReady = await options.models.chatGptSearchReady();
   const files = new Files(options.home);
   const store = new Store(join(options.data, 'nightwatch.sqlite'));
+  const conversations = join(options.data, 'conversations');
+  const trackingFrom = store.startUsageQuarters(
+    usageQuarterAt(clock.now()),
+    () => recoverUsageQuarters(conversations, store.usage('')),
+  );
   const listeners = new Set<(event: DaemonEvent) => void>();
   const active = new Map<string, ActiveRun>();
   const working = new Set<Promise<unknown>>();
@@ -250,7 +268,29 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const servers = new OwnServers({ files, store, ...options.servers });
   const catalog = new Catalog(servers.infos);
   const known = new KnownAddresses(store);
-  const pages = new Pages({ web: options.web, clock, known });
+  const pages = new Pages({
+    web: options.web,
+    clock,
+    known,
+    search(words) {
+      const { model, searchProvider, cloudSearchProvider } = files.settings();
+      const cloud =
+        model?.provider === 'chatgpt' || model?.provider === 'gemini';
+      const preferred = cloud ? cloudSearchProvider : searchProvider;
+      if (preferred === 'model' && model?.provider === 'chatgpt')
+        return options.models.searchWithChatGpt(model, words);
+      switch (preferred === 'model' ? searchProvider : preferred) {
+        case 'duckduckgo':
+          return options.web.search(words);
+        case 'parallel':
+          return parallelSearch(words, options.search?.request);
+        case 'exa':
+          if (!exaKey)
+            throw new Error('Add an Exa API key in Settings → Web search.');
+          return exaSearch(words, exaKey, options.search?.request);
+      }
+    },
+  });
   const made = new Made({ files, store, clock });
   const data = new AgentData(join(options.data, 'agents'));
   /** After this long without the user, the list waits for them instead. */
@@ -420,7 +460,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const usual = () => [...google(), 'web'];
 
   const agents = new Agents({
-    folder: join(options.data, 'conversations'),
+    folder: conversations,
     setup: agentSetup,
     changed(agentId) {
       emit({ type: 'conversation', conversation: conversation(agentId) });
@@ -441,11 +481,16 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     used(use) {
       if (closed) return;
       const known = files.agentIds().includes(use.agentId);
-      store.addUsage({
-        ...use,
-        day: dayOf(clock.now()),
-        agent: known ? files.agent(use.agentId).name : '',
-      });
+      const { day, quarter } = usageQuarterAt(clock.now());
+      store.addUsage(
+        {
+          ...use,
+          day,
+          agent: known ? files.agent(use.agentId).name : '',
+        },
+        quarter,
+      );
+      changed();
     },
   });
 
@@ -503,14 +548,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
     }),
     changed,
-    tell(agentId, body) {
+    tell(agentId, body, decisions) {
       if (!files.agentIds().includes(agentId)) return;
       inBackground(
         agents.deliver(agentId, {
           kind: 'signal',
           type: 'decision',
-          body: `${body}\nNothing more to do unless this changes your work. Answer in one short sentence.`,
-          attributes: { cause: 'You answered' },
+          body: `${body}\nResume the user’s original request where these outcomes confirm its prerequisites succeeded. Leave dependent steps paused if a prerequisite failed, was declined, or is still unconfirmed. If no work can resume, give a brief update.`,
+          attributes:
+            decisions.length === 1
+              ? { cause: decisions[0] ?? '' }
+              : {
+                  cause: `${decisions.length} review decisions`,
+                  causeDetails: decisions.join('\n'),
+                },
         }),
       );
     },
@@ -644,12 +695,13 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         [
           access.allow.length && `You can: ${words(access.allow)}.`,
           access.ask.length &&
-            `The user is asked first: ${words(access.ask)}. Call the tool anyway. It waits for their yes while you carry on.`,
+            `The user is asked first: ${words(access.ask)}. Call the tool to request approval.`,
           access.deny.length &&
             `You can’t: ${words(access.deny)}. Before you start, check whether the task needs one of these. If it does, call ask_for_access first if you have it, then do the rest. Otherwise plan around it.`,
         ]
           .filter(Boolean)
           .join('\n'),
+        'Follow the order the user asked for. If a tool is awaiting approval, wait for Nightwatch to report that the action succeeded before taking any step that depends on it. For example, if asked to update an agent and then run it, wait until the new instructions are saved before starting the run. While waiting, do only work that can succeed independently.',
         agentId !== 'main' &&
           'When the user presses a button on something you put on their list, it reaches you as their message. Do it now, with your tools, then say in one or two sentences what you found or did. If another agent fits better, hand it over with message_agent and say who has it. If you can’t do it, say so and what they can do instead. Never just say that you will.',
         agentId !== 'main' &&
@@ -730,29 +782,33 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const sender = files.agent(from).name;
     const { name } = files.agent(to);
     const exchange = async () => {
-      const reply = await agents.deliver(to, {
-        kind: 'signal',
-        type: 'message',
-        body: `${sender} asks: ${text}\nYour final answer goes back to ${sender}. Don’t message ${sender} yourself.`,
-        attributes: { cause: `${sender} sent a message` },
-      });
+      const reply = await agents.deliver(
+        to,
+        agentMessageSignal(sender, from, text),
+      );
       await reportBack(
         from,
         `${name} answered`,
         `${name} answered: ${reply.text || (outcome(reply) ?? 'Done.')}\nTell the user in one or two sentences if it matters to them.`,
+        to,
       );
     };
     inBackground(exchange());
     return `Sent to ${name}. The answer will reach you later. Tell the user ${name} is on it.`;
   }
 
-  async function reportBack(agentId: string, cause: string, body: string) {
+  async function reportBack(
+    agentId: string,
+    cause: string,
+    body: string,
+    causeAgent?: string,
+  ) {
     if (closed || !files.agentIds().includes(agentId)) return;
     await agents.deliver(agentId, {
       kind: 'signal',
       type: 'answer',
       body,
-      attributes: { cause },
+      attributes: { cause, ...(causeAgent ? { causeAgent } : {}) },
     });
     if (isClosed()) return;
     store.set(`answered:${agentId}`, true);
@@ -764,8 +820,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const { error, summary } = await run(target, 'user', null);
     await reportBack(
       from,
-      `${name} run update`,
+      `Update from ${name}`,
       `Run outcome for ${name}: ${error ?? (summary || 'Finished.')}\nTell the user how the run went in one or two sentences, even if nothing changed. Just report the outcome.`,
+      target,
     );
   }
 
@@ -1569,10 +1626,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       missed: store.get<MissedNight | null>('missed', null),
       lastNight: lastNight(),
       problems: files.problems(),
+      chatGptSearchReady,
+      exaKeySaved: Boolean(exaKey),
       settings: {
         ...settings.schedule,
         ...settings.list,
         nav: settings.appearance.nav,
+        autoStartModelServer: settings.autoStartModelServer,
+        searchProvider: settings.searchProvider,
+        cloudSearchProvider: settings.cloudSearchProvider,
       },
       changes: store
         .edits(100)
@@ -1631,8 +1693,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     return text.length > 28 ? `${text.slice(0, 27).trim()}…` : text;
   }
 
-  async function chooseModel(ref: ModelRef) {
-    await desk.choose(ref);
+  async function chooseModel(ref: ModelRef, manual = false) {
+    await desk.choose(ref, manual);
     if (!files.agentIds().includes('main')) files.createAgent(main);
     if (stage() === 'model')
       setStage(store.get<SetupStage>('stageBefore', 'job'));
@@ -1653,18 +1715,37 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const makeApi = (by: 'user' | 'outside'): DaemonApi => ({
     state,
     models: reading(() => desk.list()),
-    usage: reading(({ days }) =>
-      tokenUse(
-        store.usage(days ? dayOf(clock.now() - (days - 1) * DAY) : ''),
+    startModelServer: later(({ provider }) => desk.start(provider)),
+    usage: reading(({ days, byDay }) => {
+      const now = clock.now();
+      const since = days === null ? '' : daysAgo(now, days - 1);
+      const stored = store.usage(since);
+      const use = tokenUse(
+        stored,
         Object.fromEntries([
           ...files
             .archived()
             .map(({ id, name }) => [id, `${name}, archived`] as const),
           ...files.agentIds().map(id => [id, files.agent(id).name] as const),
         ]),
-      ),
-    ),
-    chooseModel: later(chooseModel),
+      );
+      if (byDay) {
+        const through = dayOf(now);
+        const firstUsed = stored[0]?.day ?? through;
+        const first =
+          firstUsed < trackingFrom.day ? firstUsed : trackingFrom.day;
+        const from = since || (first < through ? first : through);
+        use.history = tokenHistory(
+          stored,
+          store.usageQuarters(from, through),
+          from,
+          through,
+          trackingFrom,
+        );
+      }
+      return use;
+    }),
+    chooseModel: later(ref => chooseModel(ref, by === 'user')),
     cancelDownload: later(() => {
       // It was the only model, so the question is open again.
       if (desk.cancelDownload() && stage() !== 'done') {
@@ -1674,6 +1755,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }),
     signInToChatGpt: later(() => {
       desk.signInToChatGpt(async () => {
+        chatGptSearchReady = await options.models.chatGptSearchReady();
         // In setup, signing in was the choice.
         if (stage() === 'model')
           await chooseModel({ provider: 'chatgpt', id: 'best' });
@@ -1683,8 +1765,19 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       desk.cancelSignIn();
     }),
     addGeminiKey: later(({ key }) => desk.addGeminiKey(key)),
-    signOutOfModel: later(({ provider }) => desk.signOut(provider)),
-    addModel: later(({ repo }) => desk.addModel(repo)),
+    signOutOfModel: later(async ({ provider }) => {
+      await desk.signOut(provider);
+      if (provider === 'chatgpt') chatGptSearchReady = false;
+    }),
+    setExaKey: later(({ key }) => {
+      const save = savingExaKey.then(async () => {
+        await searchSecrets.write('exa', key ?? undefined);
+        exaKey = key ?? undefined;
+      });
+      savingExaKey = save.catch(() => undefined);
+      return save;
+    }),
+    addModel: later(({ repo }) => desk.addModel(repo, by === 'user')),
     setModelServer: later(({ address }) => {
       desk.setServer(address);
     }),

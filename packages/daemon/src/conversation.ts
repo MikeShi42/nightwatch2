@@ -1,6 +1,7 @@
 import {
   conversationMessages,
   type ConversationView,
+  type DeliveredMessageInput,
   type LiveState,
   type ToolCallState,
   type UsageState,
@@ -173,6 +174,34 @@ const receipts = new Set([
   ...['add_time', 'remove_time'],
 ]);
 
+const messageTitleSuffix = ' sent a message';
+const messageEnvelope = (sender: string) => ({
+  intro: `${sender} asks: `,
+  outro: `\nYour final answer goes back to ${sender}. Don’t message ${sender} yourself.`,
+});
+
+export function agentMessageSignal(
+  sender: string,
+  senderId: string,
+  text: string,
+): DeliveredMessageInput {
+  const { intro, outro } = messageEnvelope(sender);
+  return {
+    kind: 'signal',
+    type: 'message',
+    body: intro + text + outro,
+    attributes: { cause: sender + messageTitleSuffix, causeAgent: senderId },
+  };
+}
+
+function receivedMessage(title: string, body: string) {
+  if (!title.endsWith(messageTitleSuffix)) return;
+  const sender = title.slice(0, -messageTitleSuffix.length);
+  const { intro, outro } = messageEnvelope(sender);
+  if (body.startsWith(intro) && body.endsWith(outro))
+    return { sender, text: body.slice(intro.length, -outro.length) };
+}
+
 const failures: Record<string, string> = {
   aborted: 'Stopped.',
   turn_limit: 'Stopped after too many steps without finishing.',
@@ -187,7 +216,7 @@ export function toConversation(
   if (!view) return { agentId, entries: [], busy: false, ideas: [], tokens: 0 };
   const entries: ChatEntry[] = [];
   let work: Extract<ChatEntry, { kind: 'work' }> | undefined;
-  let cause: string | null = null;
+  let reason: Record<string, string> = {};
   let run: string | undefined;
   let ideas: string[] = [];
   /** Once Main has shown the list, anything more it says is noise. */
@@ -208,10 +237,28 @@ export function toConversation(
       close(0);
       ideas = [];
       listShown = false;
-      cause = null;
-      if (delivered.kind === 'signal')
-        cause = delivered.attributes?.cause ?? null;
-      else
+      reason = {};
+      if (delivered.kind === 'signal') {
+        reason = delivered.attributes ?? {};
+        const title = reason.cause ?? '';
+        const request =
+          delivered.type === 'message'
+            ? receivedMessage(title, delivered.body)
+            : undefined;
+        if (request) {
+          entries.push({
+            kind: 'agent-message',
+            id: message.id,
+            direction: 'incoming',
+            title,
+            agentName: request.sender,
+            text: request.text,
+            ...(reason.causeAgent ? { causeAgent: reason.causeAgent } : {}),
+            at: sentAt.get(message.entryId) ?? 0,
+          });
+          reason = {};
+        }
+      } else
         entries.push({
           kind: 'user',
           id: message.id,
@@ -220,6 +267,11 @@ export function toConversation(
         });
     } else if (message.type === 'assistant') {
       const at = message.message.timestamp;
+      const { cause, causeAgent, causeDetails } = reason;
+      const details = {
+        ...(causeAgent ? { causeAgent } : {}),
+        ...(causeDetails ? { causeDetails } : {}),
+      };
       const lists: string[] = [];
       const pages: string[] = [];
       const changes: number[] = [];
@@ -253,7 +305,8 @@ export function toConversation(
           work = {
             kind: 'work',
             id: `work-${message.id}`,
-            cause,
+            cause: cause ?? null,
+            ...details,
             steps: [],
             tokens: 0,
             startedAt: at,
@@ -262,6 +315,28 @@ export function toConversation(
           entries.push(work);
         }
         work.steps.push(step(tool));
+        if (
+          tool.name === 'message_agent' &&
+          typeof tool.args.text === 'string'
+        ) {
+          const recipient =
+            /^Sent to (.+)\. The answer will reach you later\./s.exec(
+              said,
+            )?.[1];
+          if (recipient)
+            entries.push({
+              kind: 'agent-message',
+              id: `message-${message.id}-${tool.callId}`,
+              direction: 'outgoing',
+              title: `Sent to ${recipient}`,
+              agentName: recipient,
+              text: tool.args.text,
+              ...(typeof tool.args.agent === 'string'
+                ? { causeAgent: tool.args.agent }
+                : {}),
+              at: tool.result?.timestamp ?? at,
+            });
+        }
       }
       if (work) {
         work.tokens += message.message.usage.totalTokens;
@@ -278,9 +353,10 @@ export function toConversation(
             kind: 'note',
             id: `why-${message.id}`,
             text: cause,
+            ...details,
             at,
           });
-        cause = null;
+        reason = {};
         entries.push({
           kind: 'agent',
           id: message.id,

@@ -22,4 +22,4 @@ export const clip = (text: string, length: number) =>
 
 /** What an agent hears when a call is held. */
 export const waiting =
-  'Waiting for the user to say yes. It is not done yet, so never say that it is. Do not call it again for these. Keep going with other work.';
+  'Waiting for the user to say yes. The held action has not happened yet. Continue only with steps that can succeed without it. Tell the user what is pending and end this turn if no independent work remains. Nightwatch will send the outcome in a later turn.';
