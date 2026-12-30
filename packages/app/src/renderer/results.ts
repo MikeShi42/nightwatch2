@@ -15,6 +15,7 @@ export type Shown = ChatEntry | Results;
 const startsTurn = (entry: ChatEntry) =>
   entry.kind === 'user' ||
   entry.kind === 'note' ||
+  (entry.kind === 'agent-message' && entry.direction === 'incoming') ||
   entry.kind === 'list' ||
   (entry.kind === 'work' && entry.cause !== null);
 
@@ -69,5 +70,5 @@ export function withResults(
 /** Which of the lists in a chat has the keys, so one press answers one thing. */
 export const ActiveList = createContext<{
   active: string | undefined;
-  use: (list: string) => void;
+  use: (list: string, history: boolean) => void;
 } | null>(null);

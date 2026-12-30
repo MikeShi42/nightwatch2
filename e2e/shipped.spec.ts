@@ -94,7 +94,7 @@ test('everything agents build with is in the app', async () => {
   const root = await mkdtemp(join(tmpdir(), 'nw-ship-'));
   const folders = { home: join(root, 'home'), data: join(root, 'data') };
   const app = await openApp(folders);
-  await expect(app.page.getByRole('heading')).toHaveText(
+  await expect(app.page.getByRole('heading', { level: 1 })).toHaveText(
     'Where should your agents think?',
   );
   const gone = Promise.withResolvers<void>();

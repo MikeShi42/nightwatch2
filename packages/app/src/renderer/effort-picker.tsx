@@ -1,5 +1,4 @@
-import { UnstyledButton } from '@mantine/core';
-import { Chevron } from '@nightwatch/components';
+import { Button, Chevron, Menu } from '@nightwatch/components';
 import type { ModelEffort } from '@nightwatch/shared';
 import { useId, useRef } from 'react';
 
@@ -18,29 +17,34 @@ export function EffortPicker({
   effort,
   disabled,
   inChat = false,
+  settings = !inChat,
   onChange,
 }: {
   levels: ModelEffort[];
   effort: ModelEffort | undefined;
   disabled: boolean;
   inChat?: boolean;
+  settings?: boolean;
   onChange: (level: ModelEffort | undefined) => void;
 }) {
   const id = useId();
   const menu = useRef<HTMLDivElement>(null);
   const label = effort ? labels[effort] : 'Default';
+  const Trigger = settings ? Menu.Trigger : Button;
   return (
     <>
-      <UnstyledButton
-        type="button"
+      <Trigger
         className="effort-trigger"
         aria-label={`Reasoning effort, ${label}`}
         popoverTarget={id}
-        disabled={disabled}
+        aria-disabled={disabled}
+        onClick={event => {
+          if (disabled) event.preventDefault();
+        }}
       >
         {inChat ? `Effort · ${label}` : label}
-        <Chevron open={false} />
-      </UnstyledButton>
+        {!settings && <Chevron open={false} />}
+      </Trigger>
       <div
         ref={menu}
         id={id}
@@ -53,7 +57,8 @@ export function EffortPicker({
           Reasoning effort
         </div>
         {[undefined, ...levels].map(level => (
-          <UnstyledButton
+          <Button
+            kind="quiet"
             type="button"
             key={level ?? 'default'}
             aria-pressed={level === effort}
@@ -63,8 +68,12 @@ export function EffortPicker({
             }}
           >
             {level ? labels[level] : 'Default'}
-            {level === effort && <span aria-hidden="true">✓</span>}
-          </UnstyledButton>
+            {level === effort && (
+              <span className="effort-current" aria-hidden="true">
+                ✓
+              </span>
+            )}
+          </Button>
         ))}
       </div>
     </>

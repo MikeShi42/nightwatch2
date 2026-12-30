@@ -107,9 +107,10 @@ test('Main hands work to another agent and reports back', async ({
   open,
 }) => {
   await ready(night);
+  const handoff = 'Check the past week for messages from Priya.';
   night.model.script(
     'Main',
-    [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
+    [{ call: 'message_agent', args: { agent: 'inbox', text: handoff } }],
     'Mailroom is on it.',
     'Priya wrote.',
   );
@@ -118,11 +119,36 @@ test('Main hands work to another agent and reports back', async ({
   await page.getByRole('textbox', { name: 'Message' }).fill('Who wrote?');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Priya wrote.')).toBeVisible();
+  const sent = page.locator('summary').filter({ hasText: 'Sent to Mailroom' });
+  const message = page.locator('blockquote').filter({ hasText: handoff });
+  await expect(sent).toBeVisible();
+  await expect(sent.locator('.nw-agent-icon + span')).toHaveText('Mailroom');
+  const [iconCenter, nameCenter] = await sent
+    .locator('.chat-agent-name')
+    .evaluate(label =>
+      Array.from(label.children, child => {
+        const { top, height } = child.getBoundingClientRect();
+        return top + height / 2;
+      }),
+    );
+  expect(iconCenter).toBeCloseTo(nameCenter ?? 0);
+  await expect(message).toBeHidden();
+  await sent.click();
+  await expect(message).toBeVisible();
+  await sent.click();
+  await expect(message).toBeHidden();
   await page
     .getByRole('navigation')
     .getByRole('button', { name: 'Mailroom' })
     .click();
-  await expect(page.getByText('Main sent a message')).toBeVisible();
+  const received = page
+    .locator('summary')
+    .filter({ hasText: 'Main sent a message' });
+  await expect(received).toBeVisible();
+  await expect(received.locator('.nw-agent-icon + span')).toHaveText('Main');
+  await expect(message).toBeHidden();
+  await received.press('Enter');
+  await expect(message).toBeVisible();
 });
 
 test('an agent is renamed where its settings are', async ({ night, open }) => {
@@ -173,7 +199,7 @@ test('unsubscribing is asked for, sender by sender', async ({
     digest.unsubscribe = { how: 'press', url: 'https://figma.example/leave' };
   night.model.script(
     'Mailroom',
-    [{ call: 'unsubscribe_email', args: { ids: ['2'] } }],
+    [{ call: 'unsubscribe_email', args: { ids: ['1', '2'] } }],
     'Asked.',
   );
   await night.api.send({ agentId: 'inbox', text: 'Anything I never read?' });
@@ -185,6 +211,13 @@ test('unsubscribing is asked for, sender by sender', async ({
     .click();
   await expect(page.getByText('Unsubscribe from 1 sender')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/83-unsubscribe.png` });
+  await page.getByRole('button', { name: /^Worked/ }).click();
+  await page
+    .getByRole('button', { name: /^Unsubscribe from 2 senders/ })
+    .click();
+  await expect(
+    page.getByText('Skipped 1: missing List-Unsubscribe header.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Unsubscribe', exact: true }).click();
   await expect.poll(() => night.mail.unsubscribed.length).toBe(1);
 
@@ -194,6 +227,49 @@ test('unsubscribing is asked for, sender by sender', async ({
     .click();
   await expect(page.getByText('Agents with a last day.')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });
+});
+
+test('a manual unsubscribe opens for the user and is only marked opened', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const digest = night.mail.inbox.find(({ id }) => id === '2');
+  const url = 'https://figma.example/leave?id=1';
+  if (digest) digest.html = `<a href="${url}">Unsubscribe</a>`;
+  night.model.script(
+    'Mailroom',
+    [{ call: 'unsubscribe_email', args: { ids: ['2'] } }],
+    'There’s a link for you.',
+  );
+  await night.api.send({ agentId: 'inbox', text: 'Unsubscribe me from Figma' });
+  await night.daemon.idle();
+
+  const page = await open();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Mailroom' })
+    .click();
+  const link = page.getByRole('link', { name: 'Open unsubscribe page' });
+  await expect(link).toHaveAttribute('href', url);
+  await expect(page.getByText('figma.example', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('Open the page to unsubscribe yourself.', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Unsubscribe', exact: true }),
+  ).toHaveCount(0);
+  expect(night.mail.unsubscribed).toEqual([]);
+
+  // Keep the test in the app. Enter still exercises the link's click handler.
+  await link.evaluate(element => {
+    element.addEventListener('click', event => event.preventDefault());
+  });
+  await link.press('Enter');
+  await expect(
+    page.getByRole('button', { name: /Unsubscribe from Figma.*Opened/ }),
+  ).toBeVisible();
+  expect(night.mail.unsubscribed).toEqual([]);
 });
 
 test('a run asked for in Main’s chat shows its progress and outcome there', async ({
@@ -251,6 +327,11 @@ test('a run asked for in Main’s chat shows its progress and outcome there', as
     finish();
     await expect(stop).toBeHidden();
     await expect(result).toBeInViewport();
+    const update = page
+      .locator('.cause')
+      .filter({ hasText: 'Update from Mailroom' });
+    await expect(update).toBeVisible();
+    await expect(update.locator('.nw-agent-icon')).toBeVisible();
     expect(await top(result)).toBeGreaterThan(await top(reply));
     await expect(page.getByTitle(time)).toHaveCount(5);
   } finally {

@@ -134,6 +134,7 @@ export function Nav({
   state,
   page,
   onPage,
+  settingsAvailable,
   toggle,
   adding,
   setAdding,
@@ -141,6 +142,7 @@ export function Nav({
   state: AppState;
   page: Page;
   onPage: (page: Page) => void;
+  settingsAvailable: boolean;
   toggle: ReactNode;
   adding: boolean;
   setAdding: (adding: boolean) => void;
@@ -152,7 +154,6 @@ export function Nav({
   const sky = mode === 'constellations';
   const main = state.agents.find(({ id }) => id === 'main');
   const others = state.agents.filter(({ id }) => id !== 'main');
-  const early = ['job', 'connect'].includes(state.setup.stage);
   const link = (to: Page) => ({
     'aria-current': (
       typeof to === 'string'
@@ -303,12 +304,17 @@ export function Nav({
         <div className="sidebar-links">
           <UnstyledButton
             type="button"
-            disabled={early}
+            disabled={!settingsAvailable}
             {...link('connections')}
           >
             Connections
           </UnstyledButton>
-          <UnstyledButton type="button" disabled={early} {...link('settings')}>
+          <UnstyledButton
+            type="button"
+            disabled={!settingsAvailable}
+            aria-keyshortcuts="Meta+,"
+            {...link('settings')}
+          >
             Settings
           </UnstyledButton>
         </div>

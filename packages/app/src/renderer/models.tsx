@@ -1,5 +1,5 @@
 import { Progress } from '@mantine/core';
-import { Field, Button } from '@nightwatch/components';
+import { TextField, Button } from '@nightwatch/components';
 import type {
   AppState,
   ModelChoice,
@@ -69,7 +69,7 @@ export function OneLine({
         act(() => onSend(text));
       }}
     >
-      <Field
+      <TextField
         aria-label={label}
         placeholder={placeholder}
         type={secret ? 'password' : 'text'}

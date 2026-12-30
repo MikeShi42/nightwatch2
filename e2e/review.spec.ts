@@ -35,6 +35,67 @@ async function withItems(night: Harness) {
   await night.pending();
 }
 
+test('proposed instructions can be edited at the minimum window size', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const proposed = 'Keep the inbox clear. Only show decisions that need me.';
+  const reason = 'ABNSXL6WXZ9872FAUKMN412BBEFLARSZYJQKZT399876MDV6TPA75NE19QY';
+  night.model.script(
+    'Main',
+    [
+      {
+        call: 'edit_instructions',
+        args: { agent: 'inbox', instructions: proposed, reason },
+      },
+    ],
+    'Waiting for approval.',
+  );
+  await night.api.send({
+    agentId: 'main',
+    text: 'Change Mailroom’s instructions',
+  });
+  await night.pending();
+
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 480 });
+  const heading = page.getByRole('button', { name: /^Change Mailroom/ });
+  const review = page.locator('.nw-item').filter({ has: heading });
+  const why = review.getByText(reason, { exact: true });
+  await expect(why).toBeVisible();
+  expect(
+    await why.evaluate(element => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await review.getByRole('button', { name: 'Edit' }).click();
+  const editor = review.getByRole('textbox', { name: 'New instructions' });
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue(proposed);
+  await expect(editor).toHaveCSS('resize', 'vertical');
+  expect(
+    await editor.evaluate(field => {
+      const well = field.closest<HTMLElement>('.nw-message');
+      if (!well)
+        throw new Error('The instructions editor needs a preview well');
+      const { paddingLeft, paddingRight } = getComputedStyle(well);
+      const contentWidth =
+        well.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+      return Math.abs(contentWidth - field.getBoundingClientRect().width);
+    }),
+  ).toBeLessThanOrEqual(1);
+  if (shots) await review.screenshot({ path: `${shots}/54-editing.png` });
+
+  const revised = 'Flag deadlines first. Leave newsletters unread.';
+  await editor.fill(revised);
+  await review.getByRole('button', { name: 'Done' }).click();
+  await expect(review.getByText(revised)).toBeVisible();
+  await review.getByRole('button', { name: 'Use these' }).click();
+  await expect(heading).toContainText('Changed');
+  const { instructions } = await night.api.agent({ agentId: 'inbox' });
+  expect(instructions.trim()).toBe(revised);
+});
+
 test('what needs the user and what is good to know, by keyboard', async ({
   night,
   open,
@@ -67,6 +128,15 @@ test('what needs the user and what is good to know, by keyboard', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Nothing else needs you',
   );
+  const quote = page.getByRole('button', { name: /^Pick a water/ });
+  await quote.press('Enter');
+  await expect(quote).toHaveAttribute('aria-expanded', 'true');
+  await expect(
+    page.getByText('You chose “Ask for a better price”.'),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Accept by email' }),
+  ).toHaveCount(0);
   await night.daemon.idle();
   expect(
     night.model.turns.some(({ seen }) => seen.includes('Ask for a better')),
@@ -117,6 +187,9 @@ test('every email item can be read, acted on, and followed up', async ({
 }) => {
   await night.setUpInbox();
   await night.api.finishSetup();
+  const digest = night.mail.inbox.find(({ id }) => id === '2');
+  if (!digest) throw new Error('Missing digest fixture');
+  digest.messageId = 'digest@figma.example';
   const about = (title: string, email: string, more = {}) => ({
     call: 'tell_user',
     args: {
@@ -158,12 +231,23 @@ test('every email item can be read, acted on, and followed up', async ({
   await expect(page.getByText('Does Thursday at 2:00 work')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/77-reply.png` });
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: /^Reply to Priya/ }),
-  ).toContainText('Archived');
+  const reply = page.getByRole('button', { name: /^Reply to Priya/ });
+  await expect(reply).toContainText('Archived');
   expect(night.mail.sent).toEqual([]);
+  await expect(page.getByRole('button', { name: /^Delivered/ })).toBeVisible();
+  await reply.press('Enter');
+  await expect(reply).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('Draft to Priya Raman')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send reply' })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Design review/ }).click();
+  await expect(page.getByText('Does Thursday at 2:00 work')).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Find in Gmail' }),
+  ).toHaveAttribute('href', /#search\/subject%3A%22Design%20review%22$/);
 
-  // The next one opens by itself.
+  await page
+    .getByRole('button', { name: /^Your package is at the door/ })
+    .click();
   await page.getByRole('button', { name: /^Delivered/ }).click();
   await expect(page.getByText('Left at the front door')).toBeVisible();
   await expect(
@@ -185,5 +269,19 @@ test('every email item can be read, acted on, and followed up', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Nothing else needs you',
   );
+  const archived = page.getByRole('button', { name: /^Figma sent a digest/ });
+  await expect(archived).toContainText('Archived');
+  await archived.click();
+  const card = page.locator('.nw-item').filter({ has: archived });
+  await expect(
+    card.getByRole('button', { name: 'Archive', exact: true }),
+  ).toHaveCount(0);
+  await card.getByRole('button', { name: /^Your weekly digest/ }).click();
+  await expect(
+    card.getByText('4 files were updated in your team this week.'),
+  ).toBeVisible();
+  await expect(
+    card.getByRole('link', { name: 'Find in Gmail' }),
+  ).toHaveAttribute('href', /#search\/rfc822msgid%3Adigest%40figma\.example$/);
   expect(night.mail.archived.map(({ id }) => id)).toEqual(['1', '2']);
 });

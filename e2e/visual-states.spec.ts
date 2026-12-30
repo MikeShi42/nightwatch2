@@ -21,6 +21,13 @@ test('onboarding controls at rest, hovered, pressed and keyboard focused', async
   const action = page.getByRole('button', { name: 'Download Big model' });
   await expect(action).toBeEnabled();
   await expect(page.getByRole('radio', { name: /Huge model/ })).toBeDisabled();
+  const selected = page.getByRole('button', { name: /^Download a model/ });
+  const selectedText = await selected.evaluate(
+    button => getComputedStyle(button).color,
+  );
+  await expect(
+    selected.getByText('Download a model', { exact: true }),
+  ).toHaveCSS('color', selectedText);
   await page.mouse.move(1, 1);
   await shot(page, 'states-01-rest');
   await action.hover();

@@ -3,7 +3,7 @@ import { Field, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
-import { EmailRows } from './emails.tsx';
+import { EmailRows, type DrawEmail } from './emails.tsx';
 
 interface FiledProps {
   held: HeldAction;
@@ -13,11 +13,14 @@ interface FiledProps {
   onArchive?: (() => void) | undefined;
   /** The agent's name, to say who does what. */
   agent?: string | undefined;
-  drawEmail?: ((id: string, text: string) => ReactNode) | undefined;
+  drawEmail?: DrawEmail | undefined;
   /** Draws a page the agent made. */
   drawPage?: ((pageId: string) => ReactNode) | undefined;
   onOpenPage?: ((pageId: string) => void) | undefined;
 }
+
+const canAnswer = ({ status }: HeldAction) =>
+  status === 'pending' || status === 'failed';
 
 /** The middle and the buttons of whatever an agent wants to tell or ask. */
 export function FiledBody(props: FiledProps) {
@@ -38,6 +41,8 @@ export function FiledBody(props: FiledProps) {
 function Update(props: FiledProps) {
   const { held, busy, onAnswer, onArchive, onDecline, drawEmail } = props;
   const { rows, link, other, does, emails } = held;
+  const answerable = canAnswer(held);
+  const archive = held.status === 'pending' && emails;
   const more = link ?? other;
   return (
     <>
@@ -48,54 +53,72 @@ function Update(props: FiledProps) {
           ))}
         </Well>
       )}
-      {emails && <EmailRows emails={emails} drawEmail={drawEmail} />}
-      <Buttons>
-        {link && (
-          <a
-            className="nw-button nw-main"
-            href={link.url}
-            title={link.url}
-            target="_blank"
-            rel="noreferrer"
-            data-approve
-            onClick={() => {
-              onAnswer('Opened');
-            }}
-          >
-            {link.label}
-          </a>
-        )}
-        {other && (
-          <Button
-            kind={link ? 'plain' : 'main'}
-            disabled={busy}
-            data-approve={link ? undefined : true}
-            onClick={() => {
-              onAnswer(other);
-            }}
-          >
-            {other}
-          </Button>
-        )}
-        {emails && (
-          <Button
-            kind={more ? 'plain' : 'main'}
-            disabled={busy}
-            data-approve={more ? undefined : true}
-            onClick={onArchive}
-          >
-            {emails.length === 1 ? 'Archive' : `Archive ${emails.length}`}
-          </Button>
-        )}
-        <Button kind="quiet" disabled={busy} onClick={onDecline}>
-          Dismiss
-        </Button>
-        {link && (
-          // The agent wrote the label, so the app says where it goes.
-          <span className="nw-host">{new URL(link.url).host}</span>
-        )}
-      </Buttons>
-      {other && does && (
+      {emails && (
+        <EmailRows
+          emails={emails}
+          drawEmail={drawEmail}
+          archived={
+            held.status === 'done' && held.answer === 'Archived' && !held.result
+          }
+        />
+      )}
+      {(link || answerable) && (
+        <Buttons>
+          {link && (
+            <a
+              className={
+                answerable ? 'nw-button nw-main' : 'nw-button nw-plain'
+              }
+              href={link.url}
+              title={link.url}
+              target="_blank"
+              rel="noreferrer"
+              data-approve={answerable || undefined}
+              onClick={
+                answerable
+                  ? () => {
+                      onAnswer('Opened');
+                    }
+                  : undefined
+              }
+            >
+              {link.label}
+            </a>
+          )}
+          {answerable && other && (
+            <Button
+              kind={link ? 'plain' : 'main'}
+              disabled={busy}
+              data-approve={link ? undefined : true}
+              onClick={() => {
+                onAnswer(other);
+              }}
+            >
+              {other}
+            </Button>
+          )}
+          {archive && (
+            <Button
+              kind={more ? 'plain' : 'main'}
+              disabled={busy}
+              data-approve={more ? undefined : true}
+              onClick={onArchive}
+            >
+              {archive.length === 1 ? 'Archive' : `Archive ${archive.length}`}
+            </Button>
+          )}
+          {answerable && (
+            <Button kind="quiet" disabled={busy} onClick={onDecline}>
+              Dismiss
+            </Button>
+          )}
+          {link && (
+            // The agent wrote the label, so the app says where it goes.
+            <span className="nw-host">{new URL(link.url).host}</span>
+          )}
+        </Buttons>
+      )}
+      {answerable && other && does && (
         <p className="nw-does">
           “{other}”: {props.agent ?? 'The agent'} will {does}
         </p>
@@ -114,30 +137,34 @@ function CustomPage({
   onOpenPage,
 }: FiledProps) {
   const { pageId = '' } = held;
+  const answerable = canAnswer(held);
   return (
     <>
       <Well>{drawPage?.(pageId)}</Well>
       <Buttons>
         <Button
-          kind="main"
+          kind={answerable ? 'main' : 'plain'}
           disabled={busy}
-          data-approve
+          data-approve={answerable || undefined}
           onClick={() => {
-            onAnswer('Opened');
+            if (answerable) onAnswer('Opened');
             onOpenPage?.(pageId);
           }}
         >
           Open
         </Button>
-        <Button kind="quiet" disabled={busy} onClick={onDecline}>
-          Dismiss
-        </Button>
+        {answerable && (
+          <Button kind="quiet" disabled={busy} onClick={onDecline}>
+            Dismiss
+          </Button>
+        )}
       </Buttons>
     </>
   );
 }
 
 function Question({ held, busy, onAnswer }: FiledProps) {
+  if (!canAnswer(held)) return <ChoiceOptions held={held} />;
   return (
     <div className="nw-buttons" role="group" aria-label="Answers">
       {held.options?.map(({ name }) => (
@@ -160,30 +187,10 @@ function Question({ held, busy, onAnswer }: FiledProps) {
 function Choice({ held, busy, onAnswer, onDecline }: FiledProps) {
   const { options = [], verb, other } = held;
   const [picked, setPicked] = useState(options[0]?.name ?? '');
-  const name = useId();
+  if (!canAnswer(held)) return <ChoiceOptions held={held} />;
   return (
     <>
-      <div className="nw-options" role="radiogroup" aria-label={held.title}>
-        {options.map(option => (
-          <label key={option.name} className="nw-option">
-            <Field
-              type="radio"
-              name={name}
-              checked={picked === option.name}
-              onChange={() => {
-                setPicked(option.name);
-              }}
-            />
-            <span className="nw-grow">
-              <span className="nw-line nw-medium">{option.name}</span>
-              {option.detail && (
-                <span className="nw-line nw-muted">{option.detail}</span>
-              )}
-            </span>
-            {option.value && <span className="nw-medium">{option.value}</span>}
-          </label>
-        ))}
-      </div>
+      <ChoiceOptions held={held} picked={picked} onPick={setPicked} />
       <Buttons>
         <Button
           kind="main"
@@ -213,7 +220,50 @@ function Choice({ held, busy, onAnswer, onDecline }: FiledProps) {
   );
 }
 
+function ChoiceOptions({
+  held,
+  picked,
+  onPick,
+}: {
+  held: HeldAction;
+  picked?: string;
+  onPick?: (name: string) => void;
+}) {
+  const name = useId();
+  const Row = onPick ? 'label' : 'div';
+  return (
+    <div
+      className="nw-options"
+      role={onPick ? 'radiogroup' : 'group'}
+      aria-label={held.title}
+    >
+      {held.options?.map(option => (
+        <Row key={option.name} className="nw-option">
+          {onPick && (
+            <Field
+              type="radio"
+              name={name}
+              checked={picked === option.name}
+              onChange={() => {
+                onPick(option.name);
+              }}
+            />
+          )}
+          <span className="nw-grow">
+            <span className="nw-line nw-medium">{option.name}</span>
+            {option.detail && (
+              <span className="nw-line nw-muted">{option.detail}</span>
+            )}
+          </span>
+          {option.value && <span className="nw-medium">{option.value}</span>}
+        </Row>
+      ))}
+    </div>
+  );
+}
+
 function Problem({ held, busy, onAnswer, onDecline }: FiledProps) {
+  if (!canAnswer(held)) return null;
   return (
     <Buttons>
       <Button

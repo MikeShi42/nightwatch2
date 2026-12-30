@@ -3,6 +3,32 @@ import { expect, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 
+test('a long account address fits beside Manage at the minimum window size', async ({
+  night,
+  open,
+}) => {
+  const address =
+    'quarterlyreportingoperationsnotificationsadministrator@internationalcompliancemonitoringservicesdepartment.example.net';
+  await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+  await night.api.chooseJob({ job: 'inbox' });
+  await night.api.connect({ account: 'gmail', address });
+  await night.until(state => state.gmail !== null);
+  await night.api.createFirstAgent({ details: '' });
+  await night.api.finishSetup();
+
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 480 });
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  const gmail = page.getByRole('group', { name: 'Gmail', exact: true });
+  await expect(gmail.getByText(address, { exact: true })).toBeVisible();
+  const row = gmail.locator('.connection-row');
+  expect(
+    await row.evaluate(element => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await gmail.getByRole('button', { name: 'Manage' }).click();
+  await expect(gmail.getByRole('button', { name: 'Done' })).toBeVisible();
+});
+
 test('a job that needs a question answered, from pick to result', async ({
   night,
   open,

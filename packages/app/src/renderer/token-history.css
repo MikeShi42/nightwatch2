@@ -1,0 +1,168 @@
+.usage-chart {
+  --usage-light: #c7f1ff;
+  --usage-heavy: #3b5cba;
+  margin: 12px 0 18px;
+  padding: 14px 16px 13px;
+  border: 1px solid #282a33;
+  border-radius: 12px;
+  background: #0b0c10;
+}
+
+.usage-chart-head,
+.usage-chart-pages {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings .usage-chart-head h3 {
+  flex: 1;
+  margin: 0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.usage-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.usage-scale-ramp {
+  width: 54px;
+  height: 5px;
+  border-radius: 8px;
+  background: linear-gradient(
+    90deg,
+    #fff,
+    var(--usage-light) 22%,
+    var(--usage-heavy)
+  );
+}
+
+.token-days {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 18px 14px;
+  margin-block: 13px 10px;
+}
+
+.token-day {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.token-day-date {
+  margin-top: 5px;
+  color: #f0f1f6;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.token-day small {
+  font-size: 10px;
+}
+
+.token-day-grid {
+  width: min(100%, 80px);
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  row-gap: 1px;
+  justify-items: center;
+}
+
+.settings-controls .token-day-grid .usage-dot.nw-button,
+.settings-controls .token-day-grid .usage-dot.nw-button:is(:hover, :active) {
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  min-height: 0;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--dot-color) padding-box;
+}
+
+.settings-controls .token-day-grid .usage-dot.nw-button:focus-visible {
+  z-index: 1;
+  outline-offset: 0;
+  scroll-margin-top: 35px;
+}
+
+.usage-chart .usage-dot-missing {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 5px;
+  height: 5px;
+  border: 1px solid #484c58;
+  border-radius: 50%;
+}
+
+.token-day-grid .usage-dot-missing {
+  align-self: center;
+  margin-block: 2px;
+}
+
+.usage-chart-details {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-height: 19px;
+  margin-top: 5px;
+  padding: 5px 0 4px;
+  border-bottom: 1px solid #282a33;
+  background: #0b0c10;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-chart-details strong {
+  color: #f0f1f6;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-chart-details small {
+  font-size: 10px;
+}
+
+.usage-chart-time {
+  color: #d3d6e0;
+}
+
+.settings .usage-chart > .usage-chart-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 10px;
+}
+
+.usage-chart-pages {
+  margin-top: 10px;
+  justify-content: flex-end;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.usage-chart-pages span {
+  margin-right: auto;
+}
+
+.usage-chart-pages [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

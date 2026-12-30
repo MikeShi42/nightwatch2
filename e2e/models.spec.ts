@@ -3,6 +3,65 @@ import { expect, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 
+test('a long local model name fits the composer and model lists at the minimum window size', async ({
+  night,
+  open,
+}) => {
+  const label =
+    'EnterpriseReleaseCandidate2026FineTunedInstructionToolsQuantizedLocalModel';
+  const openModel = night.model.open;
+  night.model.open = async ref => ({ ...(await openModel(ref)), label });
+  const listModels = night.model.list;
+  night.model.list = async () => {
+    const list = await listModels();
+    const local = list.groups.find(group => group.provider === 'ollama')
+      ?.models[0];
+    if (!local) throw new Error('Missing local model fixture');
+    local.label = label;
+    return list;
+  };
+
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 480 });
+  await page.getByRole('button', { name: /Use a model you already/ }).click();
+  const onboardingModel = page.getByRole('radio', { name: new RegExp(label) });
+  await expect(onboardingModel).toBeVisible();
+  expect(
+    await onboardingModel.evaluate(row => row.scrollWidth - row.clientWidth),
+  ).toBeLessThanOrEqual(1);
+
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  night.model.script('Main', 'I’ll review the inbox.');
+
+  const composer = page.locator('.composer');
+  const model = composer.getByRole('button', { name: `${label}, on this Mac` });
+  const send = composer.getByRole('button', { name: 'Send', exact: true });
+  await expect(model).toBeVisible();
+  await composer
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Review the inbox.');
+  const modelBox = await model.boundingBox();
+  const sendBox = await send.boundingBox();
+  if (!modelBox || !sendBox) throw new Error('Missing composer controls');
+  expect(modelBox.x + modelBox.width).toBeLessThan(sendBox.x);
+  expect(sendBox.width).toBe(32);
+  if (shots)
+    await composer.screenshot({ path: `${shots}/long-model-composer.png` });
+  await send.click();
+  await expect(page.getByText('I’ll review the inbox.')).toBeVisible();
+
+  await model.click();
+  const settingsModel = page.getByRole('radio', { name: label, exact: true });
+  await expect(settingsModel).toBeChecked();
+  expect(
+    await page
+      .locator('.picker-model')
+      .filter({ has: settingsModel })
+      .evaluate(row => row.scrollWidth - row.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
 test('download a model, and go on with setup meanwhile', async ({
   night,
   open,
@@ -74,16 +133,35 @@ test('find and switch models in Settings', async ({ night, open }) => {
   await expect(ollama.getByRole('radio', { name: 'Test model' })).toBeChecked();
   if (shots) await page.screenshot({ path: `${shots}/63-picker.png` });
 
+  const autoStart = page.getByRole('switch', {
+    name: 'Start local model servers automatically',
+  });
+  await expect(autoStart).toBeChecked();
+  await autoStart.click();
+  await expect(autoStart).not.toBeChecked();
+
   const search = page.getByRole('searchbox', { name: 'Search models' });
   await search.fill('nothing like this');
   await expect(page.getByText('No models match.')).toBeVisible();
   await search.fill('big');
-  await page.getByRole('radio', { name: /Big model/ }).click();
+  const big = page.getByRole('radio', { name: /Big model/ });
+  await big.evaluate(radio => {
+    const inspectFrame = () => {
+      if ((radio as HTMLInputElement).checked)
+        radio.setAttribute('data-was-checked', 'true');
+      else if (radio.isConnected) requestAnimationFrame(inspectFrame);
+    };
+    requestAnimationFrame(inspectFrame);
+  });
+  await big.press('Space');
   const bar = page.getByRole('region', { name: 'Download' });
   await expect(bar).toContainText('Your agents keep using Test model');
+  await expect(big).toBeFocused();
+  await expect(big).not.toBeChecked();
+  await expect(big).not.toHaveAttribute('data-was-checked', 'true');
   if (shots) await page.screenshot({ path: `${shots}/64-switching.png` });
   night.model.downloads.finish();
-  await expect(page.getByRole('radio', { name: /Big model/ })).toBeChecked();
+  await expect(big).toBeChecked();
   await search.fill('');
 
   await page.getByRole('button', { name: /Other local options/ }).click();
@@ -109,6 +187,7 @@ test('switching to a cloud model shows at once, without a flash', async ({
   await night.daemon.idle();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
+  const ollama = page.getByRole('button', { name: /^Ollama/ });
   await page.getByRole('button', { name: /^ChatGPT/ }).click();
   const sol = page.getByRole('radio', { name: /^GPT-6.2 Sol/ });
   await sol.waitFor();
@@ -119,11 +198,57 @@ test('switching to a cloud model shows at once, without a flash', async ({
       if (document.body.textContent.includes('Loading')) seen.push('Loading');
     }).observe(document.body, { subtree: true, childList: true });
   });
-  await sol.click();
+  await sol.press('Space');
   await expect(sol).toBeChecked();
+  await expect(sol).toBeFocused();
+  await expect(sol).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
+  await expect(ollama).toHaveAttribute('aria-expanded', 'true');
   await night.daemon.idle();
   expect(night.api.state().model?.provider).toBe('chatgpt');
   expect(
     await page.evaluate(() => (window as unknown as { seen: string[] }).seen),
   ).toEqual([]);
+});
+
+test('the model picker uses native radios and flat dividers', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const selected = page.getByRole('radio', { name: 'Test model' });
+  await expect(selected).toBeChecked();
+  await expect(selected).toHaveAttribute('type', 'radio');
+  await expect(selected).toHaveCSS('border-top-width', '4px');
+
+  const provider = page.getByRole('button', {
+    name: /^Nightwatch/,
+    expanded: false,
+  });
+  const providerRow = page.locator('.picker-row').filter({ has: provider });
+  await expect(providerRow).toHaveCSS('border-top-width', '1px');
+  await expect(providerRow).toHaveCSS('border-radius', '0px');
+  await provider.hover();
+  await expect(provider).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await provider.press('Enter');
+  const expanded = page.getByRole('button', {
+    name: /^Nightwatch/,
+    expanded: true,
+  });
+  await expect(expanded).toBeFocused();
+  await expect(expanded).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
+  const other = page.getByRole('radio', { name: /^Big model/ });
+  await expect(other).not.toBeChecked();
+  await expect(other).toHaveCSS('border-top-width', '1px');
+  const modelRow = page.locator('.picker-model').filter({ has: other });
+  await modelRow.getByText('Big model', { exact: true }).hover();
+  await expect(modelRow).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(modelRow).toHaveCSS('border-radius', '0px');
+
+  await page.getByRole('button', { name: /^Gemini/ }).press('Enter');
+  const addKey = page.getByRole('button', { name: 'Add a key' });
+  await addKey.hover();
+  await expect(addKey).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });

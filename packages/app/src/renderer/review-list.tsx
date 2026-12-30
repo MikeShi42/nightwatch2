@@ -55,9 +55,9 @@ export function ReviewItems({
   const active = !lists || lists.active === list;
   const use = lists?.use;
   const setPicked = useCallback(
-    (id: string | null | undefined) => {
+    (id: string | null | undefined, history = false) => {
       pick(id);
-      use?.(list);
+      use?.(list, history);
     },
     [use, list],
   );
@@ -80,7 +80,11 @@ export function ReviewItems({
       const after = waiting.find(({ id }) => id !== held.id)?.id;
       void work()
         .then(() => {
-          setPicked(after);
+          pick(before =>
+            open === held.id && (before === undefined || before === held.id)
+              ? after
+              : before,
+          );
         })
         .catch((error: unknown) => {
           setProblems(before => ({
@@ -92,7 +96,7 @@ export function ReviewItems({
           setBusy(null);
         });
     },
-    [waiting, setPicked],
+    [waiting, open],
   );
   const decline = (held: HeldAction, instead?: string) => {
     answer(held, () => call('decline', { heldId: held.id, answer: instead }));
@@ -147,7 +151,8 @@ export function ReviewItems({
       busy={busy === held.id}
       problem={problems[held.id]}
       onToggle={() => {
-        setPicked(held.id === open ? null : held.id);
+        const next = held.id === open ? null : held.id;
+        setPicked(next, next !== null && held.status !== 'pending');
       }}
       onApprove={({ include, edits }: Decision) => {
         answer(held, () =>
@@ -166,7 +171,14 @@ export function ReviewItems({
       onOpenPage={() => {
         openAgent(held.agentId);
       }}
-      drawEmail={(id, text) => <EmailView id={id} text={text} />}
+      drawEmail={(source, archived) => (
+        <EmailView
+          key={source.id}
+          source={source}
+          archived={archived}
+          address={state.gmail?.address}
+        />
+      )}
       onNext={choice => {
         answer(held, () => call('answerNext', { heldId: held.id, choice }));
       }}

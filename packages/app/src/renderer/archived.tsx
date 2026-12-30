@@ -19,7 +19,7 @@ export function Archived({
   const { busy, problem, act } = useAction();
   return (
     <div className="scroll">
-      <div className="column settings">
+      <div className="column settings settings-controls">
         <section>
           <p>
             Archived agents don’t run. They keep their chat, memory and
