@@ -1,5 +1,11 @@
-import type { TokenCount, TokenUse } from '@nightwatch/shared';
-import type { UsageRow } from './store.ts';
+import {
+  totalTokens,
+  type TokenCount,
+  type TokenHistory,
+  type TokenUse,
+} from '@nightwatch/shared';
+import type { UsageQuarter, UsageRow } from './store.ts';
+import { dayOf } from './nights.ts';
 
 const providers: Record<string, string> = {
   nightwatch: 'Nightwatch',
@@ -31,14 +37,44 @@ const inOurWords = (row: UsageRow): UsageRow => {
   return { ...row, provider, model };
 };
 
-const add = (rows: UsageRow[]): TokenCount => ({
+export const sumTokenCounts = (rows: TokenCount[]): TokenCount => ({
   input: rows.reduce((sum, row) => sum + row.input, 0),
   cached: rows.reduce((sum, row) => sum + row.cached, 0),
   output: rows.reduce((sum, row) => sum + row.output, 0),
 });
-const all = ({ input, cached, output }: TokenCount) => input + cached + output;
 const mostFirst = <T extends TokenCount>(list: T[]) =>
-  list.sort((a, b) => all(b) - all(a));
+  list.sort((a, b) => totalTokens(b) - totalTokens(a));
+
+export function tokenHistory(
+  rows: UsageRow[],
+  quarters: UsageQuarter[],
+  from: string,
+  through: string,
+  trackingFrom: TokenHistory['trackingFrom'],
+): TokenHistory {
+  const days = new Map<string, TokenHistory['days'][number]>();
+  for (const { day, ...row } of rows) {
+    if (day > through) continue;
+    const daily = days.get(day) ?? { day, total: 0, quarters: [] };
+    daily.total += totalTokens(row);
+    days.set(day, daily);
+  }
+  for (const { day, ...quarter } of quarters) {
+    const daily = days.get(day);
+    if (daily) daily.quarters.push(quarter);
+  }
+  return { from, through, trackingFrom, days: [...days.values()] };
+}
+
+export function usageQuarterAt(
+  time: number,
+): Pick<UsageQuarter, 'day' | 'quarter'> {
+  const local = new Date(time);
+  return {
+    day: dayOf(time),
+    quarter: local.getHours() * 4 + Math.floor(local.getMinutes() / 15),
+  };
+}
 
 /** The same tokens, once by where they were used and once by whom. */
 export const tokenUse = (
@@ -51,7 +87,7 @@ export const tokenUse = (
       [...Map.groupBy(rows, row => row.provider)].map(([id, own]) => ({
         id,
         name: providers[id] ?? id,
-        ...add(own),
+        ...sumTokenCounts(own),
         // Its provider is said already.
         models: mostFirst(
           [
@@ -60,7 +96,7 @@ export const tokenUse = (
             ),
           ].map(([model, each]) => ({
             name: model,
-            ...add(each),
+            ...sumTokenCounts(each),
           })),
         ),
       })),
@@ -71,7 +107,7 @@ export const tokenUse = (
         name:
           names[id] ??
           (own.at(-1)?.agent ? `${own.at(-1)?.agent ?? ''}, deleted` : 'Other'),
-        ...add(own),
+        ...sumTokenCounts(own),
       })),
     ),
   };

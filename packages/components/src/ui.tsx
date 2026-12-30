@@ -1,27 +1,91 @@
 import { Button as MantineButton, Input, Paper } from '@mantine/core';
 import type { AgentIconValue } from '@nightwatch/shared';
-import type {
-  ButtonHTMLAttributes,
-  ComponentPropsWithRef,
-  ReactNode,
-} from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import { AgentIcon } from './icons.tsx';
 
 export function Button({
   kind = 'plain',
+  className,
   ...rest
 }: {
   kind?: 'main' | 'plain' | 'quiet' | 'allow';
-} & ButtonHTMLAttributes<HTMLButtonElement>) {
+} & ComponentPropsWithRef<'button'>) {
   return (
     <MantineButton
       type="button"
       {...rest}
-      className={`nw-button nw-${kind}`}
+      className={`nw-button nw-${kind}${className ? ` ${className}` : ''}`}
       classNames={{ inner: 'nw-button-content', label: 'nw-button-content' }}
     />
   );
 }
+
+export function Switch({
+  checked,
+  className,
+  ...props
+}: {
+  checked: boolean;
+} & Omit<
+  ComponentPropsWithRef<'button'>,
+  'role' | 'aria-checked' | 'children' | 'type'
+>) {
+  return (
+    <button
+      {...props}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={className ? `nw-switch ${className}` : 'nw-switch'}
+    />
+  );
+}
+
+function SelectMenu({ className, ...props }: ComponentPropsWithRef<'select'>) {
+  return (
+    <select
+      {...props}
+      className={className ? `nw-menu ${className}` : 'nw-menu'}
+    />
+  );
+}
+
+function MenuTrigger({
+  className,
+  ...props
+}: ComponentPropsWithRef<'button'> & { popoverTarget: string }) {
+  return (
+    <Button
+      {...props}
+      className={className ? `nw-menu ${className}` : 'nw-menu'}
+    />
+  );
+}
+
+export const Menu = Object.assign(SelectMenu, { Trigger: MenuTrigger });
+
+function TextInput({ className, ...props }: ComponentPropsWithRef<'input'>) {
+  return (
+    <input
+      {...props}
+      className={className ? `nw-text-field ${className}` : 'nw-text-field'}
+    />
+  );
+}
+
+function TextAreaInput({
+  className,
+  ...props
+}: ComponentPropsWithRef<'textarea'>) {
+  return (
+    <textarea
+      {...props}
+      className={className ? `nw-text-field ${className}` : 'nw-text-field'}
+    />
+  );
+}
+
+export const TextField = Object.assign(TextInput, { Area: TextAreaInput });
 
 export const Buttons = ({ children }: { children: ReactNode }) => (
   <div className="nw-buttons">{children}</div>
@@ -81,22 +145,31 @@ export const Fact = ({ name, value }: { name: string; value: ReactNode }) => (
 
 const fieldWrapper = { className: 'nw-field-wrapper' };
 
-export function Field({ size, ...props }: ComponentPropsWithRef<'input'>) {
+export function Field({
+  className,
+  size,
+  ...props
+}: ComponentPropsWithRef<'input'>) {
   return (
     <Input
       {...props}
+      classNames={{ input: className }}
       inputSize={size === undefined ? undefined : String(size)}
       wrapperProps={fieldWrapper}
     />
   );
 }
 
-export function TextArea(props: ComponentPropsWithRef<'textarea'>) {
-  return <Input component="textarea" {...props} wrapperProps={fieldWrapper} />;
-}
-
-export function SelectField(
-  props: Omit<ComponentPropsWithRef<'select'>, 'size'>,
-) {
-  return <Input component="select" {...props} wrapperProps={fieldWrapper} />;
+export function TextArea({
+  className,
+  ...props
+}: ComponentPropsWithRef<'textarea'>) {
+  return (
+    <Input
+      component="textarea"
+      {...props}
+      classNames={{ input: className }}
+      wrapperProps={fieldWrapper}
+    />
+  );
 }

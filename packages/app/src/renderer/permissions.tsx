@@ -1,5 +1,4 @@
-import { UnstyledButton } from '@mantine/core';
-import { Button, Chevron } from '@nightwatch/components';
+import { Button, Chevron, Switch } from '@nightwatch/components';
 import type { Access, PermissionPage } from '@nightwatch/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { call, useView } from './store.ts';
@@ -26,20 +25,20 @@ function Choice(props: {
   return (
     <div className="access-choice" role="group" aria-label={label}>
       {levels.map(access => (
-        <UnstyledButton
+        <Button
           type="button"
           key={access}
           data-access={access}
-          disabled={disabled}
+          aria-disabled={disabled}
           aria-pressed={
             now.includes(access) ? (same ? 'true' : 'mixed') : 'false'
           }
           onClick={() => {
-            onPick(access);
+            if (!disabled) onPick(access);
           }}
         >
           {names[access]}
-        </UnstyledButton>
+        </Button>
       ))}
     </div>
   );
@@ -101,14 +100,12 @@ export function Permissions({ agentId }: { agentId: string }) {
             <strong>{connection.name}</strong>
             <small className="nw-grow">{connection.note}</small>
             {connection.canSwitch && (
-              <UnstyledButton
-                type="button"
-                role="switch"
-                className="knob"
+              <Switch
                 aria-label={connection.name}
-                aria-checked={connection.on}
-                disabled={busy}
+                checked={connection.on}
+                aria-disabled={busy}
                 onClick={() => {
+                  if (busy) return;
                   change(() =>
                     call('switchConnection', {
                       agentId,
@@ -125,7 +122,7 @@ export function Permissions({ agentId }: { agentId: string }) {
             return (
               <div className="access-group" key={id}>
                 <div className="access-row">
-                  <UnstyledButton
+                  <Button
                     type="button"
                     className="access-open"
                     aria-expanded={open === id}
@@ -136,7 +133,7 @@ export function Permissions({ agentId }: { agentId: string }) {
                     <Chevron open={open === id} />
                     <strong>{group.name}</strong>
                     <span>{summary(group)}</span>
-                  </UnstyledButton>
+                  </Button>
                   <Choice
                     label={`${connection.name}, ${group.name}`}
                     now={group.actions.map(({ access }) => access)}

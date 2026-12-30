@@ -3,6 +3,7 @@ import { Button, Moon } from '@nightwatch/components';
 import type { AppState, ModelRef } from '@nightwatch/shared';
 import { useState, type ReactNode } from 'react';
 import { GeminiKey, gigabytes, useModels } from './models.tsx';
+import { OvernightCapacity } from './overnight-capacity.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -22,6 +23,7 @@ export function ChooseModel({ state }: { state: AppState }) {
   const [pasting, setPasting] = useState(false);
   const { busy, problem, act } = useAction();
   const groups = list?.groups ?? [];
+  const stopped = groups.filter(group => group.canStart && !group.cloud);
   const cloud = (provider: Way) =>
     groups.find(group => group.provider === provider);
 
@@ -195,15 +197,21 @@ export function ChooseModel({ state }: { state: AppState }) {
       </Page>
     );
   return (
-    <Page>
-      <div>
-        <Moon size={26} />
-        <h1>Where should your agents think?</h1>
-        <p>Nightwatch works while you’re away. You can change this later.</p>
-      </div>
+    <Page
+      intro={
+        <header className="choose-intro">
+          <Moon size={26} />
+          <h1>Where should your agents think?</h1>
+          <p>Nightwatch works while you’re away. You can change this later.</p>
+        </header>
+      }
+      preview={list ? <OvernightCapacity {...list} /> : null}
+    >
       <div className="choices">
         {ways
-          .filter(each => each.way !== 'have' || found > 0)
+          .filter(
+            each => each.way !== 'have' || found > 0 || stopped.length > 0,
+          )
           .map(each => {
             const open = each.way === way;
             const models = open ? rows[each.way] : undefined;
@@ -251,6 +259,23 @@ export function ChooseModel({ state }: { state: AppState }) {
                     ))}
                   </div>
                 )}
+                {open &&
+                  each.way === 'have' &&
+                  stopped.map(({ provider, name }) => (
+                    <Button
+                      key={provider}
+                      kind="quiet"
+                      disabled={busy}
+                      onClick={() => {
+                        act(async () => {
+                          await call('startModelServer', { provider });
+                          await look();
+                        });
+                      }}
+                    >
+                      Start {name}
+                    </Button>
+                  ))}
               </div>
             );
           })}
@@ -288,9 +313,27 @@ export function ChooseModel({ state }: { state: AppState }) {
   );
 }
 
-const Page = ({ children }: { children: ReactNode }) => (
+const Page = ({
+  children,
+  intro,
+  preview,
+}: {
+  children: ReactNode;
+  intro?: ReactNode;
+  preview?: ReactNode;
+}) => (
   <div className="app-empty">
     <div className="titlebar" />
-    <main className="choose">{children}</main>
+    {preview === undefined ? (
+      <main className="choose">{children}</main>
+    ) : (
+      <main className="choose choose-with-capacity">
+        <div className="choose-layout">
+          {intro}
+          <div className="choose-flow">{children}</div>
+          <div className="choose-preview">{preview}</div>
+        </div>
+      </main>
+    )}
   </div>
 );

@@ -8,11 +8,16 @@ import {
 } from '@earendil-works/pi-ai';
 import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth';
 import { googleProvider } from '@earendil-works/pi-ai/providers/google';
+import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
 import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
-import type { ModelChoice, ModelGroup } from '@nightwatch/shared';
+import type { ModelChoice, ModelGroup, ModelRef } from '@nightwatch/shared';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
+import * as v from 'valibot';
+import { systemClock, type Clock } from '../clock.ts';
 import type { Secrets } from '../keychain.ts';
+import { openAiSearch } from '../web/openai-search.ts';
 import type { OpenModel, Place } from './source.ts';
 
 const exec = promisify(execFile);
@@ -21,8 +26,12 @@ registerBunOAuthFlows();
 
 type Cloud = 'chatgpt' | 'gemini';
 /** Pi's names for them. */
-const piId = { chatgpt: 'openai-codex', gemini: 'google' } as const;
+const piId = { chatgpt: 'openai', gemini: 'google' } as const;
+const legacyChatGpt = 'openai-codex';
 const names = { chatgpt: 'ChatGPT', gemini: 'Gemini' } as const;
+const planModels = v.object({
+  models: v.array(v.object({ slug: v.string(), visibility: v.string() })),
+});
 
 /** Pi's credential store, kept in the Keychain. One change at a time. */
 export class KeychainCredentials implements CredentialStore {
@@ -44,7 +53,7 @@ export class KeychainCredentials implements CredentialStore {
 
   async list() {
     const found = await Promise.all(
-      Object.values(piId).map(async providerId => {
+      [...Object.values(piId), legacyChatGpt].map(async providerId => {
         const credential = await this.read(providerId);
         return credential && { providerId, type: credential.type };
       }),
@@ -103,8 +112,8 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
         .sort(newestFirst)
         .map(({ id, name }) => choice(id, name, '')),
     ];
-  const usual = usualChatGpt(models);
   const sorted = [...models].sort(newestFirst);
+  const usual = usualChatGpt(sorted);
   const newest = version(sorted[0]?.name ?? '');
   const featured = ['Astra', 'Sol', 'Terra', 'Luna']
     .map(family => sorted.find(({ name }) => name.endsWith(` ${family}`)))
@@ -116,7 +125,9 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
     const { id, name, cost, reasoning, thinkingLevelMap } = model;
     const recommended = id === usual?.id;
     const note = recommended
-      ? 'Recommended, moves to each newer Sol'
+      ? / Sol$/.test(name)
+        ? 'Recommended, moves to each newer Sol'
+        : 'Recommended'
       : Number(version(name).split('.')[0]) < Number(newest.split('.')[0])
         ? 'Older'
         : cost.output >= 40
@@ -140,19 +151,27 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
 
 /** Where everyone starts: the newest Sol. */
 const usualChatGpt = (models: Model<never>[]) =>
-  models.filter(({ name }) => / Sol$/.test(name)).sort(newestFirst)[0];
+  models.filter(({ name }) => / Sol$/.test(name)).sort(newestFirst)[0] ??
+  [...models].sort(newestFirst)[0];
 
 export class CloudModels {
   #models;
+  #secrets: Secrets;
   #openPage: (url: string) => Promise<unknown>;
   #checkKey: (key: string) => Promise<void>;
+  #request: typeof fetch;
+  #clock: Clock;
+  #planCatalog?: { until: number; models: Promise<Model<never>[]> };
 
   constructor(options: {
     secrets: Secrets;
     openPage?: (url: string) => Promise<unknown>;
     checkKey?: (key: string) => Promise<void>;
     providers?: Provider[];
+    request?: typeof fetch;
+    clock?: Clock;
   }) {
+    this.#secrets = options.secrets;
     this.#models = createModels({
       credentials: new KeychainCredentials(options.secrets),
       // Keys in the environment belong to other programs.
@@ -163,23 +182,98 @@ export class CloudModels {
     });
     for (const provider of options.providers ?? [
       openaiCodexProvider(),
+      openaiProvider(),
       googleProvider(),
     ])
       this.#models.setProvider(provider);
     this.#openPage = options.openPage ?? (url => exec('open', [url]));
     this.#checkKey = options.checkKey ?? checkGeminiKey;
+    this.#request = options.request ?? fetch;
+    this.#clock = options.clock ?? systemClock;
   }
 
-  #signedIn = async (cloud: Cloud) =>
-    Boolean(await this.#models.checkAuth(piId[cloud]).catch(() => undefined));
+  #signedIn = async (provider: string) =>
+    Boolean(await this.#models.checkAuth(provider).catch(() => undefined));
 
-  #catalog = (cloud: Cloud) =>
-    [...this.#models.getModels(piId[cloud])] as Model<never>[];
+  #catalog = (provider: string) =>
+    [...this.#models.getModels(provider)] as Model<never>[];
+
+  // Existing model connections can continue using Codex while the user grants
+  // Nightwatch separate permission to use their plan through the public API.
+  async #providerFor(cloud: Cloud) {
+    return cloud === 'chatgpt' && (await this.#signedIn(legacyChatGpt))
+      ? legacyChatGpt
+      : piId[cloud];
+  }
+
+  chatGptSearchReady = () => this.#signedIn(piId.chatgpt);
+
+  async #modelsOnPlan(token: string) {
+    if (this.#planCatalog && this.#planCatalog.until > this.#clock.now())
+      return this.#planCatalog.models;
+    const models = this.#request('https://api.openai.com/v1/models', {
+      redirect: 'error',
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    }).then(async response => {
+      if (!response.ok)
+        throw new Error('ChatGPT didn’t return its available models.');
+      const { models } = v.parse(planModels, await response.json());
+      const visible = new Set(
+        models
+          .filter(model => model.visibility === 'list')
+          .map(model => model.slug),
+      );
+      return this.#catalog(piId.chatgpt).filter(model => visible.has(model.id));
+    });
+    const catalog = { until: this.#clock.now() + 5 * 60_000, models };
+    this.#planCatalog = catalog;
+    try {
+      return await models;
+    } catch (error) {
+      if (this.#planCatalog === catalog) this.#planCatalog = undefined;
+      throw error;
+    }
+  }
+
+  async #available(provider: string, signedIn: boolean) {
+    if (provider === piId.chatgpt && signedIn) {
+      const auth = await this.#models.getAuth(provider).catch(() => undefined);
+      if (auth?.auth.apiKey) {
+        const models = await this.#modelsOnPlan(auth.auth.apiKey).catch(
+          () => undefined,
+        );
+        if (models) return models;
+      }
+    }
+    return this.#catalog(provider);
+  }
+
+  async searchWithChatGpt(ref: ModelRef, words: string) {
+    const auth = await this.#models
+      .getAuth(piId.chatgpt)
+      .catch(() => undefined);
+    if (!auth?.auth.apiKey)
+      throw new Error(
+        'Connect ChatGPT in Settings → Web search to use OpenAI search.',
+      );
+    const catalog = await this.#modelsOnPlan(auth.auth.apiKey).catch(() => {
+      throw new Error(
+        'Couldn’t load the models on your ChatGPT plan. Try again or reconnect in Settings → Web search.',
+      );
+    });
+    const model =
+      catalog.find(({ id }) => id === ref.id) ?? usualChatGpt(catalog);
+    if (!model)
+      throw new Error('No ChatGPT model is available for web search.');
+    return openAiSearch(words, model.id, auth.auth.apiKey, this.#request);
+  }
 
   place(cloud: Cloud): Place {
     return {
       list: async (): Promise<ModelGroup> => {
-        const signedIn = await this.#signedIn(cloud);
+        const provider = await this.#providerFor(cloud);
+        const signedIn = await this.#signedIn(provider);
         return {
           provider: cloud,
           name: names[cloud],
@@ -191,20 +285,21 @@ export class CloudModels {
               : 'Your API key',
           cloud: true,
           signedIn,
-          models: choices(cloud, this.#catalog(cloud)),
+          models: choices(cloud, await this.#available(provider, signedIn)),
         };
       },
       open: async (id): Promise<OpenModel> => {
-        if (!(await this.#signedIn(cloud)))
+        const providerId = await this.#providerFor(cloud);
+        if (!(await this.#signedIn(providerId)))
           throw new Error(
             cloud === 'chatgpt'
               ? 'Sign in to ChatGPT again.'
               : 'Add your Gemini key again.',
           );
-        const catalog = this.#catalog(cloud);
+        const catalog = await this.#available(providerId, true);
         const real = id === 'best' ? usualChatGpt(catalog)?.id : id;
         const model = catalog.find(each => each.id === real);
-        const provider = this.#models.getProvider(piId[cloud]);
+        const provider = this.#models.getProvider(providerId);
         if (!model || !provider)
           throw new Error(`${names[cloud]} no longer has that model.`);
         return {
@@ -216,7 +311,7 @@ export class CloudModels {
             auth: {
               apiKey: {
                 name: names[cloud],
-                resolve: () => this.#models.getAuth(piId[cloud]),
+                resolve: () => this.#models.getAuth(providerId),
               },
             },
           },
@@ -226,6 +321,9 @@ export class CloudModels {
   }
 
   async signInToChatGpt(signal: AbortSignal) {
+    const savedDevice = await this.#secrets.read('openai-device');
+    const device = savedDevice ?? randomUUID();
+    if (!savedDevice) await this.#secrets.write('openai-device', device);
     const never = (given: AbortSignal | undefined) =>
       new Promise<string>((_resolve, reject) => {
         const stop = () => {
@@ -250,7 +348,7 @@ export class CloudModels {
             if (event.type === 'auth_url') void this.#openPage(event.url);
           },
         },
-        { agentName: 'nightwatch' },
+        { agentName: 'Nightwatch', getDeviceId: () => device },
       )
       .catch((error: unknown) => {
         // OpenAI's own answer can hold parts of a token, so it isn't shown.
@@ -261,6 +359,7 @@ export class CloudModels {
           { cause: error instanceof Error ? error.name : undefined },
         );
       });
+    this.#planCatalog = undefined;
   }
 
   async addGeminiKey(key: string) {
@@ -271,7 +370,13 @@ export class CloudModels {
     });
   }
 
-  signOut = (cloud: Cloud) => this.#models.logout(piId[cloud]);
+  async signOut(cloud: Cloud) {
+    await this.#models.logout(piId[cloud]);
+    if (cloud === 'chatgpt') {
+      this.#planCatalog = undefined;
+      await this.#models.logout(legacyChatGpt);
+    }
+  }
 }
 
 async function checkGeminiKey(key: string) {

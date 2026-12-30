@@ -1,6 +1,6 @@
 import { UnstyledButton } from '@mantine/core';
 import {
-  TextArea,
+  TextField,
   AgentIcon,
   ArrowUp,
   Button,
@@ -18,12 +18,14 @@ import {
   plural,
   stillMattersTitle,
   type AppState,
+  type ChatCauseDetails,
   type ChatEntry,
   type HeldAction,
 } from '@nightwatch/shared';
 import {
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -43,6 +45,7 @@ import { modelInWords, useModels } from './models.tsx';
 import { call, useConversation } from './store.ts';
 import { dayAndTime, ShownTimes, timesIn } from './times.ts';
 import { useAction } from './use-action.ts';
+import { SettingsTabs } from './settings-tabs.tsx';
 
 const none: ChatEntry[] = [];
 const pages = ['general', 'instructions', 'permissions', 'memory'] as const;
@@ -74,14 +77,17 @@ export function Chat({
   tab,
   onTab,
   onSettings,
+  viewTabs,
 }: {
   agentId: string;
   tab: Tab;
   onTab: (tab: Tab) => void;
   state: AppState;
   onSettings: () => void;
+  viewTabs?: string;
 }) {
   const conversation = useConversation(agentId);
+  const settingsTabs = useId();
   const isMain = agentId === 'main';
   const settingUp = state.setup.stage !== 'done';
   const input = useRef<HTMLTextAreaElement>(null);
@@ -140,7 +146,7 @@ export function Chat({
   const times = timesIn(shown, conversation?.digests ?? []);
   const blocks = inBlocks(shown, conversation?.digests ?? []);
   // The newest list is open and has the keys, until the user picks another.
-  const [using, setUsing] = useState<string>();
+  const [using, setUsing] = useState<{ list: string; history: boolean }>();
   const waits = (items: HeldAction[]) =>
     items.some(({ status }) => status === 'pending');
   const lists = [
@@ -154,7 +160,16 @@ export function Chat({
     ),
     ...(!isMain && waits(rest) ? ['list'] : []),
   ];
-  const active = using && lists.includes(using) ? using : lists.at(-1);
+  const hasList = (list: string) => {
+    if (list === 'list') return rest.length > 0;
+    if (list === 'found') return found.length > 0;
+    return shown.some(entry => entry.kind === 'results' && entry.id === list);
+  };
+  const active =
+    using &&
+    (lists.includes(using.list) || (using.history && hasList(using.list)))
+      ? using.list
+      : lists.at(-1);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const talked = entries.some(({ kind }) => kind === 'user');
@@ -197,46 +212,78 @@ export function Chat({
     <>
       <div
         className="scroll"
+        role={viewTabs ? 'tabpanel' : undefined}
+        id={
+          viewTabs
+            ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-panel`
+            : undefined
+        }
+        aria-labelledby={
+          viewTabs
+            ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-tab`
+            : undefined
+        }
         ref={scroller}
         onScroll={({ currentTarget: at }) => {
           atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
         }}
       >
-        <div className="column">
+        <div
+          className={
+            tab === 'chat'
+              ? 'column'
+              : 'column agent-settings settings-controls'
+          }
+        >
           {tab !== 'chat' && (
-            <div
-              className="tabs subtabs"
-              role="tablist"
-              aria-label={`Settings for ${name}`}
-            >
+            <>
+              <SettingsTabs
+                id={settingsTabs}
+                label={`Settings for ${name}`}
+                pages={pages}
+                selected={tab}
+                onSelect={onTab}
+                nested
+              />
               {pages.map(page => (
-                <UnstyledButton
-                  type="button"
-                  role="tab"
+                <div
                   key={page}
-                  aria-selected={tab === page}
-                  onClick={() => {
-                    onTab(page);
-                  }}
+                  className="agent-settings-panel"
+                  id={`${settingsTabs}-${page}-panel`}
+                  role="tabpanel"
+                  aria-labelledby={`${settingsTabs}-${page}-tab`}
+                  hidden={tab !== page}
                 >
-                  {page.charAt(0).toUpperCase() + page.slice(1)}
-                </UnstyledButton>
+                  {tab === page && (
+                    <>
+                      {page === 'general' && (
+                        <General
+                          agentId={agentId}
+                          onArchived={() => onTab('chat')}
+                        />
+                      )}
+                      {page === 'instructions' && (
+                        <Instructions agentId={agentId} />
+                      )}
+                      {page === 'permissions' && (
+                        <Permissions agentId={agentId} />
+                      )}
+                      {page === 'memory' && <Memory agentId={agentId} />}
+                    </>
+                  )}
+                </div>
               ))}
-            </div>
+            </>
           )}
-          {tab === 'general' && (
-            <General
-              agentId={agentId}
-              onArchived={() => {
-                onTab('chat');
-              }}
-            />
-          )}
-          {tab === 'instructions' && <Instructions agentId={agentId} />}
-          {tab === 'permissions' && <Permissions agentId={agentId} />}
-          {tab === 'memory' && <Memory agentId={agentId} />}
           {tab === 'chat' && (
-            <ActiveList value={{ active, use: setUsing }}>
+            <ActiveList
+              value={{
+                active,
+                use: (list, history) => {
+                  setUsing({ list, history });
+                },
+              }}
+            >
               <ShownTimes value={busy ? { ...times, last: null } : times}>
                 {isMain && !settingUp && <Problems state={state} />}
                 {isMain ? (
@@ -330,6 +377,7 @@ export function Chat({
       <Composer
         inputRef={input}
         agentId={agentId}
+        inSettings={tab !== 'chat'}
         busy={busy}
         disabled={isMain && state.setup.stage === 'connect'}
         send={
@@ -640,7 +688,8 @@ function TodaysList({
   const [open, setOpen] = useState(true);
   const openAgent = useContext(OpenAgent);
   const left = items.filter(({ status }) => status === 'pending').length;
-  if (folded)
+  if (folded) {
+    const handled = items.filter(({ status }) => status !== 'pending');
     return (
       <div className="folded">
         <UnstyledButton
@@ -682,8 +731,22 @@ function TodaysList({
               })}
           </div>
         )}
+        {open && handled.length > 0 && (
+          <ReviewItems
+            sections={[
+              {
+                title: null,
+                items: inSections(handled, state).flatMap(
+                  section => section.items,
+                ),
+              },
+            ]}
+            state={state}
+          />
+        )}
       </div>
     );
+  }
   const { back } = state;
   const sections = inSections(items, state);
   const needed = (
@@ -870,14 +933,39 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
       );
     case 'agent':
       return <AgentText text={entry.text} title={dayAndTime(entry.at)} />;
+    case 'agent-message': {
+      const known = [...state.agents, ...state.archived];
+      const agent = entry.causeAgent
+        ? known.find(({ id }) => id === entry.causeAgent)
+        : known.find(({ name }) => name === entry.agentName);
+      const outgoing = entry.direction === 'outgoing';
+      return (
+        <details
+          className="agent-message"
+          title={entry.at ? dayAndTime(entry.at) : undefined}
+        >
+          <summary>
+            <span className="chat-agent-label">
+              {outgoing && 'Sent to '}
+              <span className="chat-agent-name">
+                <AgentIcon icon={agent?.icon ?? ''} size={16} />
+                <span>{entry.agentName}</span>
+              </span>
+              {!outgoing && ' sent a message'}
+            </span>
+          </summary>
+          <blockquote className="agent-message-body">{entry.text}</blockquote>
+        </details>
+      );
+    }
     case 'work':
-      return <WorkLog work={entry} active={active} />;
+      return <WorkLog work={entry} active={active} state={state} />;
     case 'page':
       return <PageCard pageId={entry.pageId} />;
     case 'receipt':
       return <Receipt ids={entry.changes} />;
     case 'note':
-      return <div className="cause">{entry.text}</div>;
+      return <ChatCause text={entry.text} details={entry} state={state} />;
     case 'error':
       return (
         <p className="nw-problem" role="alert">
@@ -889,6 +977,40 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
   }
 }
 
+function ChatCause({
+  text,
+  details,
+  state,
+}: {
+  text: string;
+  details: ChatCauseDetails;
+  state: AppState;
+}) {
+  const agent = [...state.agents, ...state.archived].find(
+    ({ id }) => id === details.causeAgent,
+  );
+  const prefix =
+    agent && text.endsWith(agent.name) ? text.slice(0, -agent.name.length) : '';
+  return (
+    <div className="cause">
+      {agent ? (
+        <span className="chat-agent-label">
+          {prefix}
+          <span className="chat-agent-name">
+            <AgentIcon icon={agent.icon} size={16} />
+            <span>{text.slice(prefix.length)}</span>
+          </span>
+        </span>
+      ) : (
+        text
+      )}
+      {details.causeDetails && (
+        <div className="cause-details">{details.causeDetails}</div>
+      )}
+    </div>
+  );
+}
+
 function lasted(work: Work): string {
   const seconds = Math.round(((work.endedAt ?? 0) - work.startedAt) / 1000);
   if (seconds < 60) return plural(Math.max(seconds, 1), 'second');
@@ -896,7 +1018,15 @@ function lasted(work: Work): string {
 }
 
 /** Everything an agent did, one line at a time, down to the exact call. */
-function WorkLog({ work, active }: { work: Work; active: boolean }) {
+function WorkLog({
+  work,
+  active,
+  state,
+}: {
+  work: Work;
+  active: boolean;
+  state: AppState;
+}) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<string | null>(null);
   const facts = [
@@ -905,7 +1035,9 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
   ];
   return (
     <div className="work">
-      {work.cause && <div className="cause">{work.cause}</div>}
+      {work.cause && (
+        <ChatCause text={work.cause} details={work} state={state} />
+      )}
       <UnstyledButton
         type="button"
         className="work-head"
@@ -951,6 +1083,7 @@ function WorkLog({ work, active }: { work: Work; active: boolean }) {
 function Composer(props: {
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   agentId: string;
+  inSettings: boolean;
   busy: boolean;
   disabled: boolean;
   send: (text: string) => Promise<unknown>;
@@ -962,6 +1095,7 @@ function Composer(props: {
   const {
     inputRef,
     agentId,
+    inSettings,
     busy,
     disabled,
     send: deliver,
@@ -974,6 +1108,7 @@ function Composer(props: {
   const { problem, act } = useAction();
   const effortChange = useAction();
   const { model } = state;
+  const modelLabel = modelInWords(model);
   const { list } = useModels(state, model?.provider === 'chatgpt');
   const levels = list?.groups
     .find(group => group.provider === model?.provider)
@@ -994,7 +1129,7 @@ function Composer(props: {
   return (
     <div className="composer-row">
       <form
-        className="composer"
+        className={inSettings ? 'composer settings-controls' : 'composer'}
         onSubmit={event => {
           event.preventDefault();
           send();
@@ -1005,7 +1140,7 @@ function Composer(props: {
             {issue}
           </p>
         )}
-        <TextArea
+        <TextField.Area
           ref={inputRef}
           aria-label="Message"
           placeholder={placeholder}
@@ -1029,9 +1164,15 @@ function Composer(props: {
         />
         <div className="composer-end">
           <div className="composer-models">
-            <UnstyledButton type="button" disabled={!onModel} onClick={onModel}>
-              {modelInWords(model)} {onModel && <Chevron open={false} />}
-            </UnstyledButton>
+            <Button
+              type="button"
+              title={modelLabel}
+              disabled={!onModel}
+              onClick={onModel}
+            >
+              <span className="nw-line">{modelLabel}</span>
+              {onModel && <Chevron open={false} />}
+            </Button>
             {model && levels?.length ? (
               <EffortPicker
                 key={`${model.provider}/${model.id}`}
@@ -1039,6 +1180,7 @@ function Composer(props: {
                 effort={model.effort}
                 disabled={effortChange.busy}
                 inChat
+                settings={inSettings}
                 onChange={effort => {
                   effortChange.act(() =>
                     call('chooseModel', {
@@ -1054,14 +1196,15 @@ function Composer(props: {
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>
           ) : (
-            <UnstyledButton
+            <Button
+              kind="main"
               type="submit"
               className="send"
               aria-label="Send"
               disabled={disabled || effortChange.busy}
             >
               <ArrowUp />
-            </UnstyledButton>
+            </Button>
           )}
         </div>
       </form>

@@ -64,6 +64,25 @@ export type ModelFile = v.InferOutput<typeof ModelFileSchema>;
 export const NavModeSchema = v.picklist(['list', 'constellations']);
 export type NavMode = v.InferOutput<typeof NavModeSchema>;
 
+export const SearchProviderSchema = v.picklist([
+  'duckduckgo',
+  'parallel',
+  'exa',
+]);
+export type SearchProvider = v.InferOutput<typeof SearchProviderSchema>;
+export const CloudSearchProviderSchema = v.union([
+  v.literal('model'),
+  SearchProviderSchema,
+]);
+export type CloudSearchProvider = v.InferOutput<
+  typeof CloudSearchProviderSchema
+>;
+export const searchProviderNames: Record<SearchProvider, string> = {
+  duckduckgo: 'DuckDuckGo',
+  parallel: 'Parallel',
+  exa: 'Exa',
+};
+
 /** settings.json */
 export const SettingsSchema = v.object({
   /** Null until the user has chosen one during setup. */
@@ -72,6 +91,18 @@ export const SettingsSchema = v.object({
   models: v.optional(v.array(ModelFileSchema), []),
   /** Another server that speaks OpenAI's API, such as http://127.0.0.1:8080. */
   modelServer: v.optional(v.nullable(v.pipe(v.string(), v.url())), null),
+  autoStartModelServer: v.optional(v.boolean(), true),
+  /** Search for local models, or for a cloud model without built-in search. */
+  searchProvider: v.optional(SearchProviderSchema, 'duckduckgo'),
+  cloudSearchProvider: v.optional(CloudSearchProviderSchema, 'model'),
+  /** Optional launch program for the matching custom server on this Mac. */
+  modelServerStartup: v.optional(
+    v.object({
+      address: v.pipe(v.string(), v.url()),
+      command: v.pipe(v.string(), v.startsWith('/')),
+      args: v.optional(v.array(v.string()), []),
+    }),
+  ),
   schedule: v.optional(
     v.object({
       idleMinutes: v.optional(

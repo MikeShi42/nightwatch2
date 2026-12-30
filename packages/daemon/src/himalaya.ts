@@ -7,7 +7,12 @@ import { promisify } from 'node:util';
 import * as v from 'valibot';
 import type { GoogleAccount } from './daemon.ts';
 import { program } from './google.ts';
-import { pressUnsubscribe, unsubscribeFrom } from './unsubscribe.ts';
+import {
+  pressUnsubscribe,
+  verifiedUnsubscribe,
+  type ResolveDkimKey,
+  type UnsubscribeCheck,
+} from './unsubscribe.ts';
 import type { MailAddress, MailClient, MailSummary } from './mail.ts';
 
 const exec = promisify(execFile);
@@ -96,9 +101,10 @@ const person = (from: {
 export function himalaya(
   { account, configPath }: Pick<GoogleAccount, 'account' | 'configPath'>,
   binary = program('himalaya'),
+  resolveDkimKey?: ResolveDkimKey,
 ): MailClient {
   // Its output can hold private mail, so errors never repeat it.
-  async function command(args: string[], json = true): Promise<string> {
+  async function command(args: string[], json = true): Promise<Buffer> {
     try {
       const { stdout } = await exec(
         binary,
@@ -107,6 +113,7 @@ export function himalaya(
           ...['--log-level', 'off', '--config', configPath, ...args],
         ],
         {
+          encoding: 'buffer',
           timeout: 30_000,
           maxBuffer: 16 * 1024 * 1024,
           env: { ...process.env, RUST_LOG: 'off' },
@@ -124,16 +131,18 @@ export function himalaya(
     v.parse(
       EnvelopesSchema,
       JSON.parse(
-        await command([
-          ...['envelope', 'search', '--mailbox', mailbox],
-          ...['--page', String(page), '--page-size', String(PAGE)],
-          ...['--', query],
-        ]),
+        (
+          await command([
+            ...['envelope', 'search', '--mailbox', mailbox],
+            ...['--page', String(page), '--page-size', String(PAGE)],
+            ...['--', query],
+          ])
+        ).toString('utf8'),
       ),
     ).envelopes;
 
   const temporary = async <T>(
-    text: string,
+    text: string | Buffer,
     use: (path: string) => Promise<T>,
   ): Promise<T> => {
     const folder = await mkdtemp(join(tmpdir(), 'nightwatch-'));
@@ -159,7 +168,7 @@ export function himalaya(
       body,
       id,
     );
-  const deliver = (raw: string) =>
+  const deliver = (raw: Buffer) =>
     temporary(raw, async path => {
       await command(['message', 'send', '--', path]).catch(() => {
         // It may have failed after Gmail took it, so nobody should just retry.
@@ -204,11 +213,13 @@ export function himalaya(
           found.filter(({ date }) => !(Date.parse(date) < since));
     },
 
-    async read(id) {
+    async read(id, options) {
       const message = v.parse(
         MessageSchema,
         JSON.parse(
-          await command(['message', 'read', '--mailbox', 'inbox', '--', id]),
+          (
+            await command(['message', 'read', '--mailbox', 'inbox', '--', id])
+          ).toString('utf8'),
         ),
       );
       const headers = message.parts[0]?.headers ?? [];
@@ -226,23 +237,39 @@ export function himalaya(
         v.object({ Text: v.string() }),
         value('subject'),
       );
+      const messageId = v.safeParse(
+        v.object({ Text: v.pipe(v.string(), v.regex(/^[^<>\s]+$/)) }),
+        value('message_id'),
+      );
       const [from] = people('from');
       if (!from) throw new Error('That email is no longer in the inbox.');
+      let unsubscribe: UnsubscribeCheck | null = null;
+      if (options?.verifyUnsubscribe) {
+        if (headers.some(({ name }) => name === 'list_unsubscribe')) {
+          const raw = await command(
+            ['message', 'read', '--mailbox', 'inbox', '--raw', '--', id],
+            false,
+          ).catch(() => null);
+          unsubscribe = raw
+            ? await verifiedUnsubscribe(raw, from.email, resolveDkimKey).catch(
+                (): UnsubscribeCheck => ({ reason: 'verification-error' }),
+              )
+            : { reason: 'raw-read-error' };
+        } else {
+          unsubscribe = { reason: 'missing-header' };
+        }
+      }
       return {
         id,
         from,
+        ...(messageId.success ? { messageId: messageId.output.Text } : {}),
         subject: subject.success ? subject.output.Text.slice(0, 500) : '',
         date: dateOf(value('date')),
         text: textOf(message),
         // Longer than any real email, and an end to what the app has to draw.
         html: htmlOf(message).slice(0, 2_000_000) || null,
         replyTo: people('reply_to')[0] ?? from,
-        unsubscribe: unsubscribeFrom(
-          people('list_unsubscribe').map(({ email }) => email),
-          /List-Unsubscribe=One-Click/i.test(
-            JSON.stringify(value('list_unsubscribe_post') ?? ''),
-          ),
-        ),
+        unsubscribe,
       };
     },
 

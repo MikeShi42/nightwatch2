@@ -1,4 +1,4 @@
-import type { Email } from '@nightwatch/shared';
+import type { Email, ReviewEmail } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { call } from './store.ts';
 
@@ -15,11 +15,39 @@ const showWhole = (frame: HTMLIFrameElement | null) => {
   frame?.scrollIntoView({ block: 'nearest' });
 };
 
+function gmailLink(
+  { messageId, subject, from }: ReviewEmail,
+  address?: string,
+) {
+  const phrase = (text: string) => text.replace(/["\s]+/g, ' ').trim();
+  const title = subject === '(No subject)' ? '' : phrase(subject);
+  const sender = phrase(from);
+  const query = messageId
+    ? `rfc822msgid:${messageId}`
+    : title
+      ? `subject:"${title}"`
+      : sender
+        ? `from:"${sender}"`
+        : '';
+  const account = address ? `?authuser=${encodeURIComponent(address)}` : '';
+  return `https://mail.google.com/mail/${account}${query ? `#search/${encodeURIComponent(query)}` : '#all'}`;
+}
+
 /** An email as its sender made it, or its plain text when that's all there is. */
-export function EmailView({ id, text }: { id: string; text: string }) {
+export function EmailView({
+  source,
+  archived,
+  address,
+}: {
+  source: ReviewEmail;
+  archived: boolean;
+  address: string | undefined;
+}) {
+  const { id, preview } = source;
   const [email, setEmail] = useState<Email | null>(null);
   const [gone, setGone] = useState(false);
   useEffect(() => {
+    if (archived) return;
     let left = false;
     void call('email', { id }).then(
       found => {
@@ -33,31 +61,40 @@ export function EmailView({ id, text }: { id: string; text: string }) {
     return () => {
       left = true;
     };
-  }, [id]);
-  if (!email?.html)
-    return (
-      <div className="nw-text">
-        {email?.text ??
-          (text ||
-            (gone ? 'This email isn’t in your inbox anymore.' : 'Opening'))}
-      </div>
-    );
+  }, [archived, id]);
+  const text =
+    email?.text ??
+    (preview ||
+      (archived ? '' : gone ? 'Email preview is unavailable.' : 'Opening'));
   return (
-    <>
-      <iframe
-        className="email"
-        title={`Email: ${email.subject}`}
-        sandbox=""
-        referrerPolicy="no-referrer"
-        srcDoc={page(email.html)}
-        // Opened near the bottom, most of it would be out of sight.
-        ref={showWhole}
-      />
-      {/<img[^>]+src\s*=\s*["']?\s*(https?:)?\/\//i.test(email.html) && (
-        <small className="nw-muted">
-          Pictures are blocked, so the sender can’t tell you opened it.
-        </small>
+    <div className="email-view">
+      {email?.html ? (
+        <iframe
+          className="email"
+          title={`Email: ${email.subject}`}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          srcDoc={page(email.html)}
+          // Opened near the bottom, most of it would be out of sight.
+          ref={showWhole}
+        />
+      ) : (
+        text && <div className="nw-text">{text}</div>
       )}
-    </>
+      {email?.html &&
+        /<img[^>]+src\s*=\s*["']?\s*(https?:)?\/\//i.test(email.html) && (
+          <small className="nw-muted">
+            Pictures are blocked, so the sender can’t tell you opened it.
+          </small>
+        )}
+      <a
+        className="nw-link"
+        href={gmailLink(source, address)}
+        target="_blank"
+        rel="noreferrer"
+      >
+        Find in Gmail
+      </a>
+    </div>
   );
 }

@@ -3,7 +3,7 @@ import { Field, TextArea, Button, Buttons } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
-import { EmailRows } from './emails.tsx';
+import { EmailRows, type DrawEmail } from './emails.tsx';
 import { Changes, EventMove, FiledBody } from './filed.tsx';
 import { AgentIcon, Chevron } from './icons.tsx';
 
@@ -30,7 +30,7 @@ export interface ReviewItemProps {
   /** Draws what an agent wrote. */
   drawText?: ((text: string) => ReactNode) | undefined;
   /** Draws an email as its sender made it. */
-  drawEmail?: (id: string, text: string) => ReactNode;
+  drawEmail?: DrawEmail;
   drawPage?: ((pageId: string) => ReactNode) | undefined;
   onOpenPage?: ((pageId: string) => void) | undefined;
   /** The answer to whether it needs asking next time. */
@@ -62,6 +62,8 @@ export function resultText(held: HeldAction): string {
       return done ? `${done} done, ${failed} didn’t work` : 'Didn’t work';
     case 'expired':
       return 'No longer matters';
+    case 'replaced':
+      return 'Replaced';
     default:
       if (held.items.length === 1) return held.verb.past;
       return `${done} ${held.verb.past.toLowerCase()}`;
@@ -83,9 +85,11 @@ export function ReviewItem(props: ReviewItemProps) {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
   const waiting = held.status === 'pending';
-  const shown = open && (waiting || held.status === 'failed');
-  const long = held.status === 'pending' && held.reason.length > LONG_REASON;
-  const why = shown && long && <p className="nw-why">{held.reason}</p>;
+  const long = held.reason.length > LONG_REASON;
+  const why = held.reason && (!waiting || long) && (
+    <p className="nw-why">{held.reason}</p>
+  );
+  const archived = held.status === 'done' && held.answer === 'Archived';
   const chosen = held.items.filter(item => !left.has(item.key));
   const [only] = held.items;
   const single = held.component !== 'batch' && held.items.length < 2 && only;
@@ -109,22 +113,26 @@ export function ReviewItem(props: ReviewItemProps) {
     setLeft(next);
   };
   return (
-    <div className="nw-item" data-open={shown} data-status={held.status}>
+    <div className="nw-item" data-open={open} data-status={held.status}>
       <UnstyledButton
         type="button"
         className="nw-item-row"
-        aria-expanded={shown}
+        aria-expanded={open}
         onClick={onToggle}
       >
         <AgentIcon icon={icon} />
         <span className="nw-item-title">{held.title}</span>
-        {!(shown && long) && (
+        {!(open && waiting && long) && (
           <span className="nw-item-result">{resultText(held)}</span>
         )}
+        <Chevron open={open} />
       </UnstyledButton>
-      {shown && held.action === 'filed' && (
+      {open && held.action === 'filed' && (
         <div className="nw-item-body">
           {why}
+          {held.answerButton && (
+            <p className="nw-why">You chose “{held.answerButton}”.</p>
+          )}
           <FiledBody
             held={held}
             busy={busy}
@@ -145,12 +153,12 @@ export function ReviewItem(props: ReviewItemProps) {
           )}
         </div>
       )}
-      {shown && held.action !== 'filed' && (
+      {open && held.action !== 'filed' && (
         <form
           className="nw-item-body"
           onSubmit={event => {
             event.preventDefault();
-            if (count)
+            if (waiting && !busy && count)
               onApprove({ include: chosen.map(item => item.key), edits });
           }}
         >
@@ -164,8 +172,10 @@ export function ReviewItem(props: ReviewItemProps) {
             <Message
               item={only}
               toPerson={held.connection === 'gmail'}
-              text={edits[only.key] ?? only.body}
-              editing={editing === only.key}
+              text={waiting ? (edits[only.key] ?? only.body) : only.body}
+              editing={waiting && editing === only.key}
+              draft={!waiting && only.status !== 'done'}
+              archived={archived}
               drawEmail={drawEmail}
               onChange={text => {
                 edit(only.key, text);
@@ -339,14 +349,14 @@ function NextTime(props: {
 }
 
 function Editor(props: {
-  item: HeldItem;
+  label: string;
   text: string;
   onChange: (text: string) => void;
 }) {
   return (
     <TextArea
       className="nw-editor"
-      aria-label={`Message to ${props.item.label}`}
+      aria-label={props.label}
       value={props.text}
       rows={5}
       autoFocus
@@ -365,25 +375,40 @@ export function Message(props: {
   onChange: (text: string) => void;
   /** Whether it goes to someone, or changes something in Nightwatch. */
   toPerson: boolean;
+  draft: boolean;
+  archived: boolean;
   drawEmail?: ReviewItemProps['drawEmail'];
 }) {
-  const { item, text, editing, toPerson } = props;
+  const { item, text, editing, toPerson, draft, archived } = props;
   return (
     <>
       {item.answers && (
         <EmailRows
           emails={[
-            { id: item.answers, from: item.label, subject: item.detail },
+            item.source ?? {
+              id: item.answers,
+              from: item.label,
+              subject: item.detail,
+            },
           ]}
           drawEmail={props.drawEmail}
+          archived={archived}
         />
       )}
       <div className="nw-well nw-message">
         <div className="nw-muted">
-          {toPerson ? `To ${item.label}` : item.detail}
+          {toPerson
+            ? `${draft ? 'Draft to' : 'To'} ${item.label}`
+            : item.detail}
         </div>
         {editing ? (
-          <Editor {...props} />
+          <Editor
+            label={
+              toPerson ? `Message to ${item.label}` : item.detail || item.label
+            }
+            text={text}
+            onChange={props.onChange}
+          />
         ) : item.before === undefined ? (
           <div className="nw-text">{text}</div>
         ) : (
@@ -409,10 +434,12 @@ export function Batch(props: {
 }) {
   const { held, left, edits, editing, onTick, onChange, onEdit, drawEmail } =
     props;
+  const waiting = held.status === 'pending';
   const [viewing, setViewing] = useState<string | null>(null);
   return (
     <div
       className="nw-well nw-batch"
+      data-reviewing={waiting}
       role="group"
       aria-label={
         held.connection === 'calendar'
@@ -424,19 +451,30 @@ export function Batch(props: {
     >
       {held.items.map(item => {
         const open = viewing === item.key;
-        const text = edits[item.key] ?? item.body;
+        const text = waiting ? (edits[item.key] ?? item.body) : item.body;
+        const result =
+          item.status === 'done'
+            ? held.verb.past
+            : item.status === 'failed'
+              ? 'Didn’t work'
+              : item.status === 'skipped'
+                ? 'Skipped'
+                : held.status === 'uncertain'
+                  ? 'Outcome unknown'
+                  : '';
         return (
           <div key={item.key} className="nw-batch-item">
             <div className="nw-batch-row">
-              <Field
-                type="checkbox"
-                aria-label={`Include ${item.label}`}
-                checked={!left.has(item.key)}
-                disabled={held.status !== 'pending'}
-                onChange={() => {
-                  onTick(item.key);
-                }}
-              />
+              {waiting && (
+                <Field
+                  type="checkbox"
+                  aria-label={`Include ${item.label}`}
+                  checked={!left.has(item.key)}
+                  onChange={() => {
+                    onTick(item.key);
+                  }}
+                />
+              )}
               <UnstyledButton
                 type="button"
                 aria-expanded={open}
@@ -451,37 +489,55 @@ export function Batch(props: {
                     {text === item.body ? '' : ', edited'}
                   </span>
                 </span>
+                {!waiting && result && (
+                  <span className="nw-muted">{result}</span>
+                )}
                 <Chevron open={open} />
               </UnstyledButton>
             </div>
             {open && (
               <div className="nw-batch-text">
-                {editing === item.key ? (
+                {waiting && editing === item.key ? (
                   <Editor
-                    item={item}
+                    label={`Message to ${item.label}`}
                     text={text}
                     onChange={next => {
                       onChange(item.key, next);
                     }}
                   />
                 ) : item.email && drawEmail ? (
-                  drawEmail(item.email, text)
+                  drawEmail(
+                    item.source ?? {
+                      id: item.email,
+                      from:
+                        held.action === 'gmail.archive'
+                          ? item.detail
+                          : item.label,
+                      subject:
+                        held.action === 'gmail.archive' ? item.label : '',
+                      preview: text,
+                    },
+                    held.action === 'gmail.archive' && item.status === 'done',
+                  )
                 ) : (
                   <div className="nw-text">{text}</div>
                 )}
                 {item.answers && (
                   <EmailRows
                     emails={[
-                      {
+                      item.source ?? {
                         id: item.answers,
                         from: item.label,
                         subject: item.detail,
                       },
                     ]}
                     drawEmail={drawEmail}
+                    archived={
+                      held.status === 'done' && held.answer === 'Archived'
+                    }
                   />
                 )}
-                {item.editable && held.status === 'pending' && (
+                {item.editable && waiting && (
                   <UnstyledButton
                     type="button"
                     className="nw-link"

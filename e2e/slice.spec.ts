@@ -42,7 +42,7 @@ async function throughNight(night: Harness) {
 
 test('from first open to a first approved action', async ({ night, open }) => {
   const page = await open();
-  await expect(page.getByRole('heading')).toHaveText(
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Where should your agents think?',
   );
   await page.getByRole('button', { name: /Use a model you already/ }).click();
@@ -189,6 +189,25 @@ test('look, edit and approve, with the keyboard', async ({ night, open }) => {
     'Nothing else needs you',
   );
   expect(night.mail.archived.map(({ id }) => id)).toEqual(['3']);
+  await page
+    .getByRole('button', { name: /^Reply to Priya about Thursday/ })
+    .click();
+  await expect(page.getByText('See you then.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Send reply' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /^Archive 2 emails/ }).click();
+  await expect(
+    page.getByRole('button', { name: /Your weekly digest.*Skipped/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('checkbox', { name: 'Include Your weekly digest' }),
+  ).toHaveCount(0);
+  await page
+    .getByRole('button', { name: /Delivered: your package.*Archived/ })
+    .click();
+  await expect(
+    page.getByText('Left at the front door at 2:14 pm.'),
+  ).toBeVisible();
 });
 
 test('work goes on with the app closed, and approvals survive a restart', async ({
@@ -296,15 +315,23 @@ test('once Main is asked something else, open items move to their agent', async 
   await night.daemon.idle();
   night.clock.advanceTo('2026-12-28T22:02:00-08:00');
   const page = await open();
+  const archiveRow = page.getByRole('button', { name: /^Archive 2 emails/ });
+  await archiveRow.click();
+  await page.getByRole('button', { name: 'Archive 2', exact: true }).click();
+  await expect(archiveRow).toContainText('2 archived');
   await page.getByLabel('Message').fill('What’s on Thursday?');
   await page.getByLabel('Message').press('Enter');
+  const moveToMailroom = page.getByRole('button', {
+    name: 'Reply to Priya about Thursday Now in Mailroom',
+  });
+  await expect(moveToMailroom).toBeVisible();
+  await archiveRow.click();
+  await expect(
+    page.getByRole('button', { name: /Your weekly digest.*Archived/ }),
+  ).toBeVisible();
   const dot = page.getByRole('img', { name: 'Something to read' });
   await expect(dot).toBeVisible();
-  await page
-    .getByRole('button', {
-      name: 'Reply to Priya about Thursday Now in Mailroom',
-    })
-    .click();
+  await moveToMailroom.click();
   await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
   await expect(dot).toBeHidden();
 });

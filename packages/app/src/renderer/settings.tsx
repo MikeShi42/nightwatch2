@@ -1,7 +1,11 @@
-import { UnstyledButton } from '@mantine/core';
-import { SelectField, Button } from '@nightwatch/components';
-import type { AppState } from '@nightwatch/shared';
-import { useState, type ReactNode } from 'react';
+import { Menu, Button, Switch, TextField } from '@nightwatch/components';
+import {
+  searchProviderNames,
+  type AppState,
+  type CloudSearchProvider,
+  type SearchProvider,
+} from '@nightwatch/shared';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ModelPicker } from './model-picker.tsx';
 import { RecentChanges } from './recent-changes.tsx';
 import { Tokens } from './tokens.tsx';
@@ -26,40 +30,254 @@ const Row = ({
   </div>
 );
 
+function ExaKey({ saved }: { saved: boolean }) {
+  const [editing, setEditing] = useState(false);
+  const [key, setKey] = useState('');
+  const { busy, problem, act } = useAction();
+  const field = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+
+  useEffect(() => {
+    if (editing) field.current?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      button.current?.focus();
+    }
+  }, [editing]);
+
+  const close = () => {
+    returnFocus.current = true;
+    setKey('');
+    setEditing(false);
+  };
+  const save = (next: string | null) => {
+    act(async () => {
+      await call('setExaKey', { key: next });
+      close();
+    });
+  };
+
+  return (
+    <>
+      <Row
+        title="Exa API key"
+        note={saved ? 'API key saved' : 'Use an API key from your Exa account.'}
+      >
+        {!editing && (
+          <Button ref={button} onClick={() => setEditing(true)}>
+            {saved ? 'Change Exa API key' : 'Add Exa API key'}
+          </Button>
+        )}
+      </Row>
+      {editing && (
+        <form
+          className="setting"
+          onSubmit={event => {
+            event.preventDefault();
+            if (!busy && key.trim()) save(key.trim());
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Escape' && !busy) {
+              event.stopPropagation();
+              close();
+            }
+          }}
+        >
+          <TextField
+            ref={field}
+            aria-label="Exa API key"
+            type="password"
+            autoComplete="off"
+            value={key}
+            onChange={event => setKey(event.target.value)}
+          />
+          <Button type="submit" kind="main" disabled={busy || !key.trim()}>
+            Save
+          </Button>
+          <Button disabled={busy} onClick={close}>
+            Cancel
+          </Button>
+          {saved && (
+            <Button disabled={busy} onClick={() => save(null)}>
+              Remove key
+            </Button>
+          )}
+        </form>
+      )}
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
+  );
+}
+
+function WebSearchSettings({
+  state,
+  change,
+}: {
+  state: AppState;
+  change: (next: Partial<AppState['settings']>) => void;
+}) {
+  const heading = useId();
+  const chatGptButton = useRef<HTMLButtonElement>(null);
+  const cancelSignIn = useRef<HTMLButtonElement>(null);
+  const signingInHere = useRef(false);
+  const { act, problem } = useAction();
+  const { cloudSearchProvider, searchProvider } = state.settings;
+  const usesOpenAi =
+    state.model?.provider === 'chatgpt' && cloudSearchProvider === 'model';
+  const providers = Object.entries(searchProviderNames).map(([id, name]) => (
+    <option key={id} value={id}>
+      {name}
+    </option>
+  ));
+  const chatGptProblem = state.problems.find(({ id }) => id === 'chatgpt');
+  useEffect(() => {
+    if (!signingInHere.current) return;
+    if (state.signingIn) cancelSignIn.current?.focus();
+    else {
+      signingInHere.current = false;
+      chatGptButton.current?.focus();
+    }
+  }, [state.signingIn]);
+  return (
+    <section aria-labelledby={heading}>
+      <h2 id={heading}>Web search</h2>
+      <Row
+        title="Cloud model search"
+        note={
+          cloudSearchProvider === 'model'
+            ? 'Uses the local search provider for cloud models without built-in search.'
+            : undefined
+        }
+      >
+        <Menu
+          aria-label="Cloud model search"
+          value={cloudSearchProvider}
+          onChange={event =>
+            change({
+              cloudSearchProvider: event.target.value as CloudSearchProvider,
+            })
+          }
+        >
+          <option value="model">Built-in when available</option>
+          {providers}
+        </Menu>
+      </Row>
+      <Row
+        title="Local model search"
+        note="Search queries go to the selected service."
+      >
+        <Menu
+          aria-label="Local model search"
+          value={searchProvider}
+          onChange={event =>
+            change({ searchProvider: event.target.value as SearchProvider })
+          }
+        >
+          {providers}
+        </Menu>
+      </Row>
+      {usesOpenAi && (
+        <>
+          <Row
+            title="OpenAI"
+            note={
+              state.signingIn
+                ? 'Finish signing in in your browser.'
+                : state.chatGptSearchReady
+                  ? 'Uses your ChatGPT plan.'
+                  : 'Authorize OpenAI to use your ChatGPT plan for search.'
+            }
+          >
+            {state.signingIn ? (
+              <Button
+                ref={cancelSignIn}
+                onClick={() => act(() => call('cancelSignIn'))}
+              >
+                Cancel sign-in
+              </Button>
+            ) : (
+              <Button
+                ref={chatGptButton}
+                onClick={() => {
+                  signingInHere.current = true;
+                  act(() => call('signInToChatGpt'));
+                }}
+              >
+                {state.chatGptSearchReady
+                  ? 'Reconnect ChatGPT'
+                  : 'Connect ChatGPT for search'}
+              </Button>
+            )}
+          </Row>
+          {(problem || chatGptProblem) && (
+            <p className="nw-problem" role="alert">
+              {problem || chatGptProblem?.detail}
+            </p>
+          )}
+        </>
+      )}
+      {(searchProvider === 'exa' || cloudSearchProvider === 'exa') && (
+        <ExaKey saved={state.exaKeySaved} />
+      )}
+    </section>
+  );
+}
+
 export function Settings({ state }: { state: AppState }) {
   const { settings } = state;
+  const heading = useRef<HTMLHeadingElement>(null);
   const [resetting, setResetting] = useState(false);
   const { busy, problem, act } = useAction();
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   const change = (next: Partial<AppState['settings']>) => {
     act(() => call('updateSettings', next));
   };
   const flip = (
     name: string,
-    key: 'onlyWhenPluggedIn' | 'keepAwake' | 'startAtLogin',
+    key:
+      | 'onlyWhenPluggedIn'
+      | 'keepAwake'
+      | 'startAtLogin'
+      | 'autoStartModelServer',
   ) => (
-    <UnstyledButton
-      type="button"
-      role="switch"
+    <Switch
       aria-label={name}
-      aria-checked={settings[key]}
-      className="switch"
+      checked={settings[key]}
+      aria-disabled={busy}
       onClick={() => {
-        change({ [key]: !settings[key] });
+        if (!busy) change({ [key]: !settings[key] });
       }}
-    >
-      {settings[key] ? 'On' : 'Off'}
-    </UnstyledButton>
+    />
   );
   return (
     <div className="scroll">
-      <div className="column settings">
-        <h1>Settings</h1>
+      <div className="column settings settings-controls">
+        <h1 ref={heading} tabIndex={-1}>
+          Settings
+        </h1>
         {problem && (
           <p className="nw-problem" role="alert">
             {problem}
           </p>
         )}
         <ModelPicker state={state} />
+        <Row
+          title="Start local model servers automatically"
+          note="Starts the selected model’s server when Nightwatch needs it."
+        >
+          {flip(
+            'Start local model servers automatically',
+            'autoStartModelServer',
+          )}
+        </Row>
+        <WebSearchSettings state={state} change={change} />
         <Tokens />
         <section>
           <h2>Scheduled work</h2>
@@ -68,7 +286,7 @@ export function Settings({ state }: { state: AppState }) {
             using your Mac.
           </p>
           <Row title="Start after your Mac is idle for">
-            <SelectField
+            <Menu
               aria-label="Start after your Mac is idle for"
               value={settings.idleMinutes}
               onChange={event => {
@@ -82,7 +300,7 @@ export function Settings({ state }: { state: AppState }) {
                     {minutes === 1 ? '1 minute' : `${minutes} minutes`}
                   </option>
                 ))}
-            </SelectField>
+            </Menu>
           </Row>
           <Row title="Only when plugged in">
             {flip('Only when plugged in', 'onlyWhenPluggedIn')}

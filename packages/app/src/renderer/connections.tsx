@@ -1,5 +1,12 @@
 import { UnstyledButton } from '@mantine/core';
-import { Field, AgentIcon, Button, Chevron } from '@nightwatch/components';
+import {
+  Field,
+  TextField,
+  AgentIcon,
+  Button,
+  Chevron,
+  Switch,
+} from '@nightwatch/components';
 import type { Account, AppState } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { accounts } from './accounts.tsx';
@@ -60,10 +67,10 @@ export function Connections({ state }: { state: AppState }) {
   );
   return (
     <div className="scroll">
-      <div className="column connections">
+      <div className="column connections settings-controls">
         <div className="connections-head">
           <h1>Connections</h1>
-          <Field
+          <TextField
             type="search"
             aria-label="Search connections"
             placeholder="Search"
@@ -147,14 +154,12 @@ function Connected(props: {
               <div className="access-row" key={agent.id}>
                 <AgentIcon icon={agent.icon} size={18} />
                 <span className="nw-grow">{agent.name}</span>
-                <UnstyledButton
-                  type="button"
-                  role="switch"
-                  className="knob"
+                <Switch
                   aria-label={`${agent.name} can use ${name}`}
-                  aria-checked={on}
-                  disabled={busy}
+                  checked={on}
+                  aria-disabled={busy}
                   onClick={() => {
+                    if (busy) return;
                     act(() =>
                       call('switchConnection', {
                         agentId: agent.id,
@@ -234,7 +239,7 @@ function ToConnect(props: {
               );
           }}
         >
-          <Field
+          <TextField
             type="email"
             aria-label="Your Gmail address"
             placeholder="Your Gmail address"
@@ -379,7 +384,7 @@ function AddServer({
           });
         }}
       >
-        <Field
+        <TextField
           aria-label="MCP server address"
           placeholder="Paste an MCP server address"
           value={address}
@@ -390,7 +395,7 @@ function AddServer({
           }}
         />
         {needsKey && (
-          <Field
+          <TextField
             type="password"
             aria-label="Key for this server"
             placeholder="Key"

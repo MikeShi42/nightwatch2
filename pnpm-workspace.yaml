@@ -4,3 +4,5 @@ allowBuilds:
   esbuild: true
   electron: true
   protobufjs: false
+patchedDependencies:
+  mailauth@8.2.5: patches/mailauth@8.2.5.patch

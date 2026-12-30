@@ -1,11 +1,13 @@
-import { SelectField } from '@nightwatch/components';
+import { Menu } from '@nightwatch/components';
 import {
   formatTokens,
+  totalTokens,
   type TokenCount,
   type TokenUse,
 } from '@nightwatch/shared';
 import { useEffect, useState } from 'react';
 import { call, useView } from './store.ts';
+import { UsageChart } from './token-history.tsx';
 
 const periods = [
   { name: 'Today', days: 1 },
@@ -13,10 +15,8 @@ const periods = [
   { name: 'Last 30 days', days: 30 },
   { name: 'All time', days: null },
 ];
-const all = ({ input, cached, output }: TokenCount) => input + cached + output;
-
 function Count({ name, use }: { name: string; use: TokenCount }) {
-  const total = all(use);
+  const total = totalTokens(use);
   return (
     <div className="setting" role="listitem" aria-label={name}>
       <span className="nw-grow">
@@ -40,24 +40,34 @@ function Count({ name, use }: { name: string; use: TokenCount }) {
 export function Tokens() {
   const { state } = useView();
   const [days, setDays] = useState<number | null>(7);
-  const [use, setUse] = useState<TokenUse | null>(null);
+  const [result, setResult] = useState<{
+    days: number | null;
+    use: TokenUse;
+  }>();
+  const use = result?.days === days ? result.use : undefined;
   useEffect(() => {
-    let left = false;
-    void call('usage', { days }).then(
-      found => {
-        if (!left) setUse(found);
-      },
-      () => undefined,
-    );
+    let request = 0;
+    const refresh = () => {
+      const id = ++request;
+      void call('usage', { days, byDay: true }).then(
+        found => {
+          if (id === request) setResult({ days, use: found });
+        },
+        () => undefined,
+      );
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
     return () => {
-      left = true;
+      request++;
+      window.clearInterval(timer);
     };
   }, [days, state]);
   return (
     <section>
       <div className="tokens-head">
         <h2>Tokens used</h2>
-        <SelectField
+        <Menu
           aria-label="Tokens used in"
           value={String(days)}
           onChange={({ target }) => {
@@ -69,8 +79,9 @@ export function Tokens() {
               {name}
             </option>
           ))}
-        </SelectField>
+        </Menu>
       </div>
+      {use?.history && <UsageChart key={String(days)} history={use.history} />}
       {use && !use.providers.length && <p>Nothing yet.</p>}
       {use && use.providers.length > 0 && (
         <>

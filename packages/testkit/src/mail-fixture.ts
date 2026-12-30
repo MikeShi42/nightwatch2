@@ -9,16 +9,24 @@ const headers = (fields: Record<string, string>) =>
     .join('\r\n');
 
 /** A mailbox in a folder and a mail server that delivers to nobody. */
-export async function mailFixture({ refuse = false } = {}) {
+export async function mailFixture({
+  refuse = false,
+  signDigest,
+}: {
+  refuse?: boolean;
+  signDigest?: (raw: string) => Promise<string>;
+} = {}) {
   const root = await mkdtemp(join(tmpdir(), 'nw-mail-'));
   for (const box of ['INBOX', 'All Mail', 'Drafts', 'Sent'])
     for (const part of ['cur', 'new', 'tmp'])
       await mkdir(join(root, 'mail', box, part), { recursive: true });
-  const put = (box: string, name: string, head: string, body: string) =>
-    writeFile(
+  const put = async (box: string, name: string, head: string, body: string) => {
+    const raw = `${head}\r\n\r\n${body}`;
+    await writeFile(
       join(root, 'mail', box, 'cur', `${name}:2,S`),
-      `${head}\r\n\r\n${body}`,
+      name === 'digest' && signDigest ? await signDigest(raw) : raw,
     );
+  };
   await put(
     'INBOX',
     'review',

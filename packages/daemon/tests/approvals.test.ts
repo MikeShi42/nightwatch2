@@ -22,7 +22,7 @@ async function runInbox(
   return h.pending();
 }
 
-test('a reply waits for a yes while the agent carries on', async () => {
+test('a reply waits for a yes while the agent does independent work', async () => {
   await using h = await startHarness();
   const [held] = await runInbox(
     h,
@@ -37,8 +37,11 @@ test('a reply waits for a yes while the agent carries on', async () => {
     items: [{ label: 'Priya Raman', body: 'Thursday at 2:00 works for me.' }],
   });
   expect(h.mail.sent).toEqual([]);
-  // It was told to keep going, and did.
-  expect(h.model.turns.at(-2)?.seen).toContain('Waiting for the user');
+  const pending = h.model.turns.at(-2)?.seen;
+  expect(pending).toContain('The held action has not happened yet.');
+  expect(pending).toContain(
+    'Continue only with steps that can succeed without it.',
+  );
   expect(h.model.turns.at(-1)?.seen).toContain('4 files were updated');
 });
 
@@ -86,6 +89,7 @@ test('the agent hears about a decision, without a turn for each one', async () =
     'Done.',
   );
   const before = h.model.turns.length;
+  h.model.script('Mailroom', 'Both are taken care of.');
   for (const { id, items } of held)
     await h.api.approve({
       heldId: id,
@@ -96,6 +100,14 @@ test('the agent hears about a decision, without a turn for each one', async () =
   await h.daemon.idle();
   expect(h.model.turns).toHaveLength(before + 1);
   expect(h.model.turns.at(-1)?.seen).toMatch(/approved[^]*approved/);
+  const { entries } = await h.api.conversation({ agentId: 'inbox' });
+  expect(entries).toContainEqual(
+    expect.objectContaining({
+      kind: 'note',
+      text: '2 review decisions',
+      causeDetails: held.map(item => `Approved · ${item.title}`).join('\n'),
+    }),
+  );
 });
 
 test('only the ticked emails are archived', async () => {
@@ -122,6 +134,19 @@ test('saying no does nothing', async () => {
   await h.api.decline({ heldId: held?.id ?? '' });
   expect(h.mail.sent).toEqual([]);
   expect(await h.pending()).toEqual([]);
+  h.model.script('Mailroom', 'I’ll leave it for now.');
+  h.clock.advance(31_000);
+  await h.daemon.idle();
+  expect(h.model.heard('Mailroom').at(-1)).toContain(
+    'Leave dependent steps paused if a prerequisite failed, was declined, or is still unconfirmed.',
+  );
+  const { entries } = await h.api.conversation({ agentId: 'inbox' });
+  expect(entries).toContainEqual(
+    expect.objectContaining({
+      kind: 'note',
+      text: 'Not now · Reply to Priya about Thursday',
+    }),
+  );
 });
 
 test('a second run adds to the same item instead of piling up', async () => {

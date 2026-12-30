@@ -1,5 +1,5 @@
 import { startHarness, type Harness } from '@nightwatch/testkit';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { formValues } from '../src/web/tools.ts';
 
 /** A deal watcher, set up as a user would. */
@@ -63,6 +63,143 @@ test('an agent searches and reads, a part at a time, loading each page once', as
   expect(first?.detail).toContain('Price: 219 USD for Tent');
   expect(first?.detail).toContain('part 1 of 2');
   expect(second?.detail).toContain('Sizes: https://tents.example/sizes');
+});
+
+test('local search uses the selected provider and keeps its Exa key in secrets', async () => {
+  await using h = await dealWatch();
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      new Response(
+        'data: ' +
+          JSON.stringify({
+            id: 1,
+            result: {
+              structuredContent: {
+                results: [
+                  {
+                    title: 'A tent',
+                    url: 'https://shop.example/tent',
+                    excerpts: ['Two people.'],
+                  },
+                ],
+              },
+            },
+          }) +
+          '\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      ),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        results: [
+          {
+            title: 'A tent',
+            url: 'https://shop.example/tent',
+            highlights: ['Light and dry.'],
+          },
+        ],
+      }),
+    );
+  h.options.search = { secrets: h.options.servers.secrets, request };
+  const search = [{ call: 'search_web', args: { words: 'tents' } }];
+
+  await h.api.updateSettings({ searchProvider: 'parallel' });
+  await run(h, search, [open('https://shop.example/tent')], 'Done.');
+  expect(h.web.opened).toEqual(['https://shop.example/tent']);
+  const [parallelUrl, parallelInit] = request.mock.calls[0] ?? [];
+  expect(parallelUrl).toBe('https://search.parallel.ai/mcp');
+  expect(parallelInit?.body).toContain('"search_queries":["tents"]');
+
+  await h.api.updateSettings({ searchProvider: 'exa' });
+  await run(h, search, 'Done.');
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(
+    (await steps(h)).some(({ detail }) =>
+      detail.includes('Add an Exa API key'),
+    ),
+  ).toBe(true);
+
+  await h.api.setExaKey({ key: 'fixture-exa-key' });
+  await h.restart();
+  expect(h.api.state()).toMatchObject({
+    settings: { searchProvider: 'exa' },
+    exaKeySaved: true,
+  });
+  expect(h.secrets.get('exa')).toBe('fixture-exa-key');
+  expect(JSON.stringify(h.api.state())).not.toContain('fixture-exa-key');
+  await run(h, search, 'Done.');
+  const [exaUrl, exaInit] = request.mock.calls[1] ?? [];
+  expect(exaUrl).toBe('https://api.exa.ai/search');
+  expect(new Headers(exaInit?.headers).get('x-api-key')).toBe(
+    'fixture-exa-key',
+  );
+  expect(exaInit?.body).toContain('"query":"tents"');
+  expect(
+    (await steps(h)).some(({ detail }) => detail.includes('Light and dry.')),
+  ).toBe(true);
+  expect(h.web.searched).toEqual([]);
+  await h.api.setExaKey({ key: null });
+  expect(h.api.state().exaKeySaved).toBe(false);
+  expect(h.secrets.has('exa')).toBe(false);
+});
+
+test('ChatGPT uses OpenAI search only when the agent has permission', async () => {
+  await using h = await dealWatch();
+  const hosted = vi.spyOn(h.model, 'searchWithChatGpt').mockResolvedValue([
+    {
+      title: 'A tent',
+      url: 'https://shop.example/tent',
+      text: 'Two people.',
+    },
+  ]);
+  await h.api.updateSettings({ searchProvider: 'parallel' });
+  await h.api.signInToChatGpt();
+  h.model.signIn.resolve();
+  await h.daemon.idle();
+  await h.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  const search = [{ call: 'search_web', args: { words: 'tents' } }];
+  await h.api.setAccess({
+    agentId: 'deal-watch',
+    connection: 'web',
+    actions: ['search'],
+    access: 'ask',
+  });
+  await run(h, search, 'Done.');
+  expect(hosted).not.toHaveBeenCalled();
+  expect((await h.pending()).map(item => item.connection)).toContain('web');
+  await h.api.setAccess({
+    agentId: 'deal-watch',
+    connection: 'web',
+    actions: ['search'],
+    access: 'allow',
+  });
+  await run(h, search, [open('https://shop.example/tent')], 'Done.');
+  expect(hosted).toHaveBeenCalledExactlyOnceWith(
+    { provider: 'chatgpt', id: 'best' },
+    'tents',
+  );
+  expect(h.web.opened).toEqual(['https://shop.example/tent']);
+  expect(h.web.searched).toEqual([]);
+  expect(h.api.state().settings.searchProvider).toBe('parallel');
+
+  await h.api.updateSettings({ cloudSearchProvider: 'duckduckgo' });
+  await run(h, search, 'Done.');
+  expect(h.web.searched).toEqual(['tents']);
+  expect(hosted).toHaveBeenCalledTimes(1);
+  await h.restart();
+  expect(h.api.state().settings).toMatchObject({
+    searchProvider: 'parallel',
+    cloudSearchProvider: 'duckduckgo',
+  });
+});
+
+test('built-in mode uses local search for a cloud model without built-in search', async () => {
+  await using h = await dealWatch();
+  await h.api.addGeminiKey({ key: 'good-fixture-key' });
+  await h.api.chooseModel({ provider: 'gemini', id: 'gemini-flash-latest' });
+  await run(h, [{ call: 'search_web', args: { words: 'tents' } }], 'Done.');
+  expect(h.web.searched).toEqual(['tents']);
 });
 
 test('an agent can’t open an address it made up', async () => {

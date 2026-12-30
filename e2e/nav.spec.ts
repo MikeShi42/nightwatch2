@@ -7,6 +7,30 @@ test.beforeEach(async ({ night }) => {
   await night.api.finishSetup();
 });
 
+test('Command-B toggles the sidebar without moving focus from chat', async ({
+  open,
+}) => {
+  const page = await open();
+  const nav = page.getByRole('navigation', { name: 'Agents' });
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.press('b');
+  await expect(message).toHaveValue('b');
+  await expect(nav).toBeVisible();
+
+  await page.keyboard.press('Meta+b');
+  await expect(nav).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: 'Show sidebar' }),
+  ).toBeVisible();
+  await expect(message).toBeFocused();
+
+  await page.keyboard.press('Meta+b');
+  await expect(nav).toBeVisible();
+  await expect(nav.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
+  await expect(message).toBeFocused();
+  await expect(message).toHaveValue('b');
+});
+
 test('switches modes with the same agent button and reveals lines on hover and focus', async ({
   night,
   open,

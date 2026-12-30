@@ -7,7 +7,12 @@ import { download } from './download.ts';
 import { ask } from './http.ts';
 import { localProvider } from './local-provider.ts';
 import { ModelServer } from './model-server.ts';
-import type { ModelSettings, OpenModel, Place } from './source.ts';
+import type {
+  ModelSettings,
+  ModelStartup,
+  OpenModel,
+  Place,
+} from './source.ts';
 
 interface Suggested extends ModelFile {
   note: string;
@@ -153,7 +158,7 @@ export class Llama {
             };
           }),
         }),
-      open: id => this.#open(id, settings),
+      open: (id, startup) => this.#open(id, settings, startup),
     };
   }
 
@@ -173,7 +178,11 @@ export class Llama {
     });
   }
 
-  async #open(id: string, settings: ModelSettings): Promise<OpenModel> {
+  async #open(
+    id: string,
+    settings: ModelSettings,
+    startup?: ModelStartup,
+  ): Promise<OpenModel> {
     const model = this.#find(id, settings);
     const path = this.#path(model);
     const { label } = model;
@@ -208,7 +217,9 @@ export class Llama {
       };
     }
     const { server } = this.#running;
-    const { url, key } = await server.address();
+    const { url, key } = await server.address(
+      startup?.manual || startup?.automatic(),
+    );
     const props = await ask(label, `${url}/props`, PropsSchema, {
       headers: { Authorization: `Bearer ${key}` },
     });
@@ -221,7 +232,7 @@ export class Llama {
         id,
         label,
         contextWindow: props.default_generation_settings.n_ctx,
-        address: () => server.address(),
+        address: () => server.address(startup?.automatic()),
       }),
     };
   }

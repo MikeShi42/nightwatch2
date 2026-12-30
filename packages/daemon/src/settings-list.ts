@@ -1,8 +1,13 @@
 import * as v from 'valibot';
 import {
   NavModeSchema,
+  CloudSearchProviderSchema,
+  SearchProviderSchema,
   plural,
+  searchProviderNames,
   type NavMode,
+  type CloudSearchProvider,
+  type SearchProvider,
   type Settings,
 } from '@nightwatch/shared';
 
@@ -95,6 +100,57 @@ export const settingsList: Record<string, Setting<unknown>> = {
     about: 'on or off',
     parse: toSwitch,
     words: onOff,
+  }),
+  autoStartModelServer: setting<boolean>({
+    title: 'Start local model servers automatically',
+    about: 'on or off',
+    read: settings => settings.autoStartModelServer,
+    write: (settings, autoStartModelServer) => ({
+      ...settings,
+      autoStartModelServer,
+    }),
+    parse: toSwitch,
+    words: onOff,
+  }),
+  searchProvider: setting<SearchProvider>({
+    title: 'Local model search',
+    about:
+      'DuckDuckGo, Parallel, or Exa. Also used when a cloud model has no built-in search.',
+    read: settings => settings.searchProvider,
+    write: (settings, searchProvider) => ({ ...settings, searchProvider }),
+    parse(text) {
+      const provider = v.safeParse(
+        SearchProviderSchema,
+        text.trim().toLowerCase(),
+      );
+      if (!provider.success)
+        throw new Error('Say DuckDuckGo, Parallel, or Exa.');
+      return provider.output;
+    },
+    words: value => searchProviderNames[value],
+  }),
+  cloudSearchProvider: setting<CloudSearchProvider>({
+    title: 'Cloud model search',
+    about:
+      'model for built-in search when available, or DuckDuckGo, Parallel, or Exa',
+    read: settings => settings.cloudSearchProvider,
+    write: (settings, cloudSearchProvider) => ({
+      ...settings,
+      cloudSearchProvider,
+    }),
+    parse(text) {
+      const provider = v.safeParse(
+        CloudSearchProviderSchema,
+        text.trim().toLowerCase(),
+      );
+      if (!provider.success)
+        throw new Error('Say model, DuckDuckGo, Parallel, or Exa.');
+      return provider.output;
+    },
+    words: value =>
+      value === 'model'
+        ? 'Built-in when available'
+        : searchProviderNames[value],
   }),
   quietAfterDays: list('quietAfterDays', {
     title: 'If you don’t answer',

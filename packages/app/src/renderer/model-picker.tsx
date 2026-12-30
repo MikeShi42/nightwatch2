@@ -1,7 +1,6 @@
-import { UnstyledButton } from '@mantine/core';
-import { Field, Button } from '@nightwatch/components';
+import { TextField, Button } from '@nightwatch/components';
 import type { AppState, ModelGroup, ModelRef } from '@nightwatch/shared';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { EffortPicker } from './effort-picker.tsx';
 import { GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
 import { call } from './store.ts';
@@ -10,6 +9,7 @@ import { useAction } from './use-action.ts';
 /** Rows shown before "Show all". */
 const FEW = 3;
 export function ModelPicker({ state }: { state: AppState }) {
+  const pickerId = useId();
   const { list, look } = useModels(state);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -26,9 +26,13 @@ export function ModelPicker({ state }: { state: AppState }) {
   const flip = (name: string) => {
     if (!find) setOpen({ ...open, [name]: !isOpen(name) });
   };
-  const use = (ref: ModelRef) => {
+  const pick = (ref: ModelRef, selecting = '') => {
     if (busy) return;
-    setLoading(`${ref.provider}/${ref.id}`);
+    if (current && current.provider !== ref.provider) {
+      // Keep the previous provider open if it was open by default.
+      setOpen(groups => ({ [current.provider]: true, ...groups }));
+    }
+    setLoading(selecting);
     act(() =>
       call('chooseModel', ref).finally(() => {
         setLoading('');
@@ -45,51 +49,67 @@ export function ModelPicker({ state }: { state: AppState }) {
           )
         : group.models,
     }))
-    .filter(({ found }) => !find || found.length);
+    .filter(
+      ({ found, canStart, name }) =>
+        !find ||
+        found.length ||
+        (canStart && name.toLowerCase().includes(find)),
+    );
 
   const row = (group: ModelGroup, model: ModelGroup['models'][number]) => {
     const key = `${group.provider}/${model.id}`;
+    const name = `${pickerId}-${group.provider}`;
+    const description = `${name}-${encodeURIComponent(model.id)}`;
     const coming = group.provider === 'nightwatch' && download?.id === model.id;
+    const starting = loading === key && !group.cloud;
+    // Downloads leave the current model in use until they're ready.
+    const checked = loading ? loading === key : isCurrent(group, model.id);
+    const select = () => {
+      pick(
+        {
+          provider: group.provider,
+          id: model.id,
+          effort: isCurrent(group, model.id) ? current?.effort : undefined,
+        },
+        model.ready === 'yes' ? key : undefined,
+      );
+    };
     return (
-      <UnstyledButton
-        type="button"
-        key={key}
-        role="radio"
-        className="picker-model"
-        // The press shows at once, and goes back if it doesn't work.
-        aria-checked={loading ? loading === key : isCurrent(group, model.id)}
-        disabled={model.ready === 'too big'}
-        onClick={() => {
-          use({
-            provider: group.provider,
-            id: model.id,
-            effort: isCurrent(group, model.id) ? current?.effort : undefined,
-          });
-        }}
-      >
-        <span className="ring" />
-        <span className="nw-grow">{model.label}</span>
-        <span className="picker-note">
-          {loading === key && model.ready === 'yes' && !group.cloud ? (
+      <div className="picker-row picker-model" key={key}>
+        <label className="picker-choice nw-grow">
+          <input
+            type="radio"
+            name={name}
+            className="picker-radio"
+            aria-describedby={description}
+            checked={checked}
+            disabled={model.ready === 'too big'}
+            onChange={select}
+            onClick={() => {
+              if (checked) select();
+            }}
+          />
+          <span>{model.label}</span>
+        </label>
+        {starting ? (
+          <span className="picker-note picker-loading" id={description}>
+            <span>{sizeNote(model)}</span>
             <span className="late">Loading</span>
-          ) : coming ? (
-            'Downloading'
-          ) : (
-            sizeNote(model)
-          )}
-        </span>
-      </UnstyledButton>
+          </span>
+        ) : (
+          <span className="picker-note" id={description}>
+            {coming ? 'Downloading' : sizeNote(model)}
+          </span>
+        )}
+      </div>
     );
   };
   const quiet = (label: string, go: () => void) => (
-    <UnstyledButton
-      type="button"
-      className="picker-more"
-      disabled={busy}
-      onClick={go}
-    >
-      {label}
-    </UnstyledButton>
+    <div className="picker-row picker-more">
+      <Button className="picker-action" disabled={busy} onClick={go}>
+        {label}
+      </Button>
+    </div>
   );
 
   const inside = (group: ModelGroup & { found: ModelGroup['models'] }) => {
@@ -140,6 +160,13 @@ export function ModelPicker({ state }: { state: AppState }) {
     const visible = find || expanded ? group.found : short;
     return (
       <>
+        {group.canStart &&
+          quiet(`Start ${group.name}`, () => {
+            act(async () => {
+              await call('startModelServer', { provider });
+              await look();
+            });
+          })}
         <div role="radiogroup" aria-label={group.name}>
           {visible.map(model => row(group, model))}
         </div>
@@ -163,7 +190,7 @@ export function ModelPicker({ state }: { state: AppState }) {
               effort={current.effort}
               disabled={busy}
               onChange={effort => {
-                use({ provider, id: selected.id, effort });
+                pick({ provider, id: selected.id, effort });
               }}
             />
           </div>
@@ -287,7 +314,7 @@ export function ModelPicker({ state }: { state: AppState }) {
         <h2>Model</h2>
         <span>Used for everything</span>
       </div>
-      <Field
+      <TextField
         type="search"
         aria-label="Search models"
         placeholder="Search models"
@@ -319,10 +346,16 @@ const Option = ({
   action: string;
   onPick: () => void;
 }) => (
-  <UnstyledButton type="button" className="picker-model" onClick={onPick}>
+  <div className="picker-row picker-model">
     <span className="nw-grow">{title}</span>
-    <span className="picker-note">{action}</span>
-  </UnstyledButton>
+    <Button
+      className="picker-action"
+      aria-label={`${title}: ${action}`}
+      onClick={onPick}
+    >
+      {action}
+    </Button>
+  </div>
 );
 
 const Group = ({
@@ -337,26 +370,35 @@ const Group = ({
   open: boolean;
   onFlip: () => void;
   children: ReactNode;
-}) => (
-  <div>
-    <UnstyledButton
-      type="button"
-      className="picker-group"
-      aria-expanded={open}
-      onClick={onFlip}
-    >
-      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-        <path
-          d="M5 3L9 7L5 11"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          transform={open ? 'rotate(90 7 7)' : undefined}
-        />
-      </svg>
-      <span className="nw-grow">{name}</span>
-      <span className="picker-note">{note}</span>
-    </UnstyledButton>
-    {open && children}
-  </div>
-);
+}) => {
+  const description = useId();
+  return (
+    <div>
+      <div className="picker-row picker-group">
+        <Button
+          className="picker-action"
+          aria-expanded={open}
+          aria-describedby={note ? description : undefined}
+          onClick={onFlip}
+        >
+          <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+            <path
+              d="M5 3L9 7L5 11"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              transform={open ? 'rotate(90 7 7)' : undefined}
+            />
+          </svg>
+          <span>{name}</span>
+        </Button>
+        {note && (
+          <span className="picker-note" id={description}>
+            {note}
+          </span>
+        )}
+      </div>
+      {open && children}
+    </div>
+  );
+};

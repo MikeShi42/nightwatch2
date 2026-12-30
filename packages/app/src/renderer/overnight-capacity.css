@@ -1,0 +1,155 @@
+.overnight-capacity {
+  color: var(--muted);
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.overnight-capacity h2 {
+  margin: 0;
+  padding-bottom: 13px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+.overnight-summary {
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.overnight-summary > div {
+  padding: 15px 0 17px;
+}
+.overnight-summary > div + div {
+  border-top: 1px solid var(--line);
+}
+.overnight-summary dd {
+  margin: 6px 0 0;
+}
+.overnight-summary strong {
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.overnight-summary p {
+  margin-top: 6px;
+}
+.overnight-reference {
+  margin: 13px 0 0;
+}
+.overnight-method {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.overnight-method summary {
+  width: fit-content;
+  color: var(--soft);
+  cursor: pointer;
+}
+.overnight-method p {
+  margin-top: 9px;
+}
+.overnight-method a {
+  color: var(--soft);
+  text-underline-offset: 2px;
+}
+.overnight-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  align-items: end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.overnight-inputs label,
+.overnight-manual,
+.overnight-api-mix label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.overnight-inputs label,
+.overnight-manual label,
+.overnight-api-mix label {
+  color: var(--text);
+}
+.overnight-manual {
+  margin-top: 9px;
+}
+.overnight-method select,
+.overnight-method input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 7px;
+}
+.overnight-method [aria-invalid='true'] {
+  border-color: var(--ask);
+}
+.overnight-duration {
+  position: relative;
+}
+.overnight-duration input {
+  appearance: textfield;
+  padding-right: 23px;
+}
+.overnight-duration input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.overnight-duration > span {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--muted);
+  pointer-events: none;
+}
+.overnight-manual small {
+  font-size: inherit;
+}
+.overnight-api-mix {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+  margin: 10px 0 0;
+  padding: 0;
+  border: 0;
+}
+.overnight-api-mix legend {
+  padding: 0;
+  margin-bottom: 4px;
+  color: var(--text);
+}
+.overnight-api-breakdown {
+  width: 100%;
+  margin-top: 10px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.overnight-api-breakdown th,
+.overnight-api-breakdown td {
+  padding: 3px 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.overnight-api-breakdown th:first-child {
+  padding-right: 6px;
+  text-align: left;
+}
+.overnight-api-breakdown tbody th {
+  font-weight: 400;
+}
+.overnight-api-breakdown thead {
+  border-bottom: 1px solid var(--line);
+}
+.overnight-api-breakdown tfoot {
+  border-top: 1px solid var(--line);
+}
+.overnight-api-breakdown thead,
+.overnight-api-breakdown tfoot {
+  color: var(--text);
+}

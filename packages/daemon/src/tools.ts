@@ -4,6 +4,7 @@ import type {
   Constellation,
   NewTime,
   Permissions,
+  ReviewEmail,
 } from '@nightwatch/shared';
 import * as v from 'valibot';
 import {
@@ -16,7 +17,7 @@ import {
   type Catalog,
 } from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
-import type { Filed } from './filed.ts';
+import { filedOnList, type Filed } from './filed.ts';
 import type { Files } from './files.ts';
 import type { AgentData } from './made/data.ts';
 import type { Made } from './made/made.ts';
@@ -25,10 +26,15 @@ import { settingsTools } from './settings-tools.ts';
 import { listTools, nextStepsTool, suggestTool } from './list-tools.ts';
 import { clip, tool, waiting, type AnyTool } from './tool.ts';
 import type { CalendarClient, CalendarEvent } from './calendar.ts';
-import type { MailClient } from './mail.ts';
+import type { MailClient, MailMessage } from './mail.ts';
 import type { OwnServers } from './servers.ts';
 import type { Store } from './store.ts';
-import { placeOf, type Unsubscribe } from './unsubscribe.ts';
+import {
+  bodyUnsubscribeLink,
+  placeOf,
+  type Unsubscribe,
+  type UnsubscribeIssue,
+} from './unsubscribe.ts';
 import type { KnownAddresses } from './web/known.ts';
 import type { Pages } from './web/pages.ts';
 import {
@@ -54,6 +60,17 @@ const reason = v.optional(
     v.description('One short line on why now. Example: You’re free at 2:00'),
   ),
 );
+
+function reviewEmail(message: MailMessage): ReviewEmail {
+  const { id, from, subject, messageId, text } = message;
+  return {
+    id,
+    from: from.name || from.email,
+    subject,
+    ...(messageId ? { messageId } : {}),
+    preview: clip(text, 600),
+  };
+}
 
 /** What a run has seen, so its progress is measured and not claimed. */
 export interface RunWatch {
@@ -295,12 +312,7 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
             throw new Error('You can’t read email, so leave emails out.');
           const found = [];
           for (const id of ids) {
-            const { from, subject } = await mail().read(id);
-            found.push({
-              id,
-              from: from.name || from.email,
-              subject: subject || '(No subject)',
-            });
+            found.push(reviewEmail(await mail().read(id)));
             run()?.read.add(id);
           }
           progress();
@@ -381,7 +393,13 @@ export function carriers(
 ): Record<string, Carry> {
   return {
     'gmail.archive': ({ id }) => mail().archive(String(id)),
-    'gmail.unsubscribe': ({ way }) => mail().unsubscribe(way as Unsubscribe),
+    'gmail.unsubscribe': ({ way, verified }) => {
+      if (verified !== true)
+        throw new Error(
+          'This unsubscribe request predates signature checking. Ask the agent to review it again.',
+        );
+      return mail().unsubscribe(way as Unsubscribe);
+    },
     'gmail.reply': ({ id, to }, body) =>
       mail().reply({ id: String(id), to: String(to), body }),
     'gmail.send': ({ to, subject }, body) =>
@@ -580,6 +598,7 @@ function archiveTool(context: ToolContext) {
           detail: m.from.name || m.from.email,
           body: clip(m.text, 600),
           email: m.id,
+          source: reviewEmail(m),
           editable: false,
           args: { id: m.id },
           people: [m.from.email],
@@ -590,47 +609,89 @@ function archiveTool(context: ToolContext) {
   });
 }
 
+const unsubscribeReasons: Record<UnsubscribeIssue, string> = {
+  'missing-header': 'missing List-Unsubscribe header',
+  'invalid-headers': 'invalid unsubscribe headers',
+  'unsupported-method': 'unsupported unsubscribe method',
+  'invalid-sender': 'sender mismatch',
+  'unverified-sender': 'sender signature unverified',
+  'unsigned-headers': 'unsubscribe headers not signed',
+  'raw-read-error': 'original email unavailable',
+  'verification-error': 'signature verification failed',
+};
+
 function unsubscribeTool(context: ToolContext) {
-  const { agentId, mail, approvals } = context;
+  const { agentId, mail, approvals, filed } = context;
   return tool({
     name: 'unsubscribe_email',
     description:
-      'Leave the mailing lists some emails came from. Pass one id from each sender, all in one call. It says which can’t be left this way. It doesn’t archive them.',
+      'Unsubscribe from mailing lists. Pass one email ID per sender. Explain skipped emails plainly by sender. Manual links must be opened by the user. Don’t report those as unsubscribed.',
     input: v.object({ ids, reason }),
     async run({ ids: wanted, reason: why }) {
-      const cannot: string[] = [];
+      const mailbox = mail();
+      const outcomes: string[] = [];
       const hold = new Map<string, HoldItem>();
       let went = 0;
       for (const id of new Set(wanted)) {
-        const m = await mail()
-          .read(id)
-          .catch(() => null);
-        if (!m?.unsubscribe) {
-          cannot.push(id);
+        let m: MailMessage;
+        try {
+          m = await mailbox.read(id, { verifyUnsubscribe: true });
+        } catch {
+          outcomes.push(`Skipped ${id}: Gmail read failed.`);
           continue;
         }
+        const result = m.unsubscribe;
+        if (!result || 'reason' in result) {
+          const url = result?.manualUrl ?? bodyUnsubscribeLink(m.html, m.text);
+          if (url) {
+            if (
+              accessTo(permissionsOf(context), 'gmail.unsubscribe') === 'deny'
+            )
+              return refusal(context, 'gmail.unsubscribe');
+            const status = filed.file({
+              agentId,
+              component: 'update',
+              needsYou: true,
+              topic: `manual-unsubscribe:${m.from.email.toLowerCase()}`,
+              title: `Unsubscribe from ${clip(m.from.name || m.from.email, 80)}`,
+              reason: 'Open the page to unsubscribe yourself.',
+              link: { label: 'Open unsubscribe page', url },
+              emails: [reviewEmail(m)],
+            });
+            outcomes.push(
+              status === filedOnList
+                ? `Manual ${id}: user must open the link on their list.`
+                : `Manual ${id}: ${status}`,
+            );
+          } else {
+            const reason = result
+              ? unsubscribeReasons[result.reason]
+              : 'unsubscribe check unavailable';
+            outcomes.push(`Skipped ${id}: ${reason}.`);
+          }
+          continue;
+        }
+        const { way } = result;
         const access = await decide(context, 'gmail.unsubscribe', [
           m.from.email,
         ]);
         if (access === 'deny') return refusal(context, 'gmail.unsubscribe');
         if (access === 'allow') {
-          await mail().unsubscribe(m.unsubscribe);
+          await mailbox.unsubscribe(way);
           went += 1;
           continue;
         }
-        const place = placeOf(m.unsubscribe);
+        const place = placeOf(way);
         hold.set(m.from.email, {
           key: m.from.email,
           action: 'gmail.unsubscribe',
           label: m.from.name || m.from.email,
-          detail:
-            m.unsubscribe.how === 'press'
-              ? `Tells ${place}`
-              : `Emails ${place}`,
+          detail: way.how === 'press' ? `Tells ${place}` : `Emails ${place}`,
           body: clip(m.text, 600),
           email: id,
+          source: reviewEmail(m),
           editable: false,
-          args: { way: m.unsubscribe },
+          args: { way, verified: true },
           people: [m.from.email],
         });
       }
@@ -651,13 +712,12 @@ function unsubscribeTool(context: ToolContext) {
           items: [...hold.values()],
         });
       return [
-        went && `Unsubscribed from ${went}.`,
-        hold.size && waiting,
-        cannot.length &&
-          `Can’t be left this way: ${cannot.join(', ')}. Leave those.`,
+        went && `Unsubscribed: ${went}.`,
+        hold.size && `Waiting for the user to approve: ${hold.size}.`,
+        ...outcomes,
       ]
         .filter(Boolean)
-        .join(' ');
+        .join('\n');
     },
   });
 }
@@ -710,6 +770,7 @@ function replyTool(context: ToolContext) {
             detail: message.subject,
             subject: `Re: ${message.subject}`,
             answers: id,
+            source: reviewEmail(message),
             body,
             editable: true,
             args: { id, to: to.email },
@@ -1137,7 +1198,7 @@ const runTools = ({ startRun }: ToolContext) => [
   tool({
     name: 'run_agent',
     description:
-      'Start an agent’s work now. Its result reaches you later as a new message, so don’t wait for it.',
+      'Start an agent’s work now with its saved instructions. Results arrive later as a new message.',
     input: v.object({ agent: v.pipe(v.string(), v.description('Its id')) }),
     run: ({ agent }) => startRun(agent),
   }),
@@ -1152,7 +1213,7 @@ const instructionsTool = ({
   tool({
     name: 'edit_instructions',
     description:
-      'Change an agent’s instructions. Pass the complete new text, keeping what should stay.',
+      'Change an agent’s instructions. Pass the complete text with only the requested changes. Include approval rules only when they are specific to the user’s workflow. Nightwatch supplies its own permissions and approval rules.',
     input: v.object({
       agent: v.pipe(v.string(), v.description('Its id')),
       instructions: v.pipe(v.string(), v.minLength(1)),

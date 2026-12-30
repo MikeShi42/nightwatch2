@@ -16,7 +16,6 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -26,7 +25,8 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
+import { ServerLaunch } from '../src/models/server-launch.ts';
 
 async function serve(listener: RequestListener) {
   const server = createServer(listener);
@@ -152,6 +152,63 @@ test('a server elsewhere is marked as leaving this Mac', async () => {
   expect(serverAddress('127.0.0.1:8080/v1/')).toBe('http://127.0.0.1:8080');
   for (const bad of ['file:///etc/passwd', 'not an address', 'http://a:b@c'])
     expect(() => serverAddress(bad)).toThrow('Enter an address');
+});
+
+test('a stopped local server starts on demand and restarts when the preference is on', async () => {
+  const { url, stop } = await serve(
+    answer({ '/v1/models': { data: [{ id: 'mine' }] } }),
+  );
+  const data = folder();
+  const starts = join(data, 'starts');
+  writeFileSync(starts, '');
+  const launch = new ServerLaunch({
+    name: 'Test server',
+    log: join(data, 'model-server.log'),
+    program: () => ({
+      command: process.execPath,
+      args: [
+        '-e',
+        String.raw`const [port, starts] = process.argv.slice(1);
+require('node:http').createServer((request, response) => {
+  if (request.url === '/quit') process.exit(1);
+  response.end(JSON.stringify({ data: [{ id: 'mine' }] }));
+}).listen(Number(port), '127.0.0.1', () => {
+  require('node:fs').appendFileSync(starts, 'start\n');
+});`,
+        new URL(url).port,
+        starts,
+      ],
+    }),
+  });
+  onTestFinished(() => launch.close());
+  const place = otherServer(url, launch);
+  let automatic = false;
+  const startup = { automatic: () => automatic };
+  expect(await place.list()).toMatchObject({ models: [{ id: 'mine' }] });
+  await expect(otherServer(`${url}/wrong`, launch).start?.()).rejects.toThrow(
+    'answered with an error (404)',
+  );
+  expect(readFileSync(starts, 'utf8')).toBe('');
+  await stop();
+
+  expect(await place.list()).toMatchObject({ canStart: true, models: [] });
+  await expect(place.open('mine', startup)).rejects.toThrow('isn’t running');
+  expect(readFileSync(starts, 'utf8')).toBe('');
+  const { provider } = await place.open('mine', { ...startup, manual: true });
+  const reach = () =>
+    provider.auth.apiKey?.resolve({
+      ctx: {
+        env: () => Promise.resolve(undefined),
+        fileExists: () => Promise.resolve(false),
+      },
+      signal: new AbortController().signal,
+    });
+  expect(readFileSync(starts, 'utf8')).toBe('start\n');
+  await fetch(`${url}/quit`).catch(() => undefined);
+  await expect(reach()).rejects.toThrow('isn’t running');
+  automatic = true;
+  await Promise.all([reach(), reach()]);
+  expect(readFileSync(starts, 'utf8')).toBe('start\nstart\n');
 });
 
 const bytes = Buffer.from('0123456789'.repeat(1000));
@@ -280,7 +337,14 @@ test('a downloaded model runs behind its own key and restarts after a crash', as
   });
   expect(await listed()).toBe('yes');
 
-  const { provider } = await llama.place(settings).open('mine');
+  let automatic = false;
+  const startup = { automatic: () => automatic };
+  await expect(llama.place(settings).open('mine', startup)).rejects.toThrow(
+    'Select the model in Settings to start it.',
+  );
+  const { provider } = await llama
+    .place(settings)
+    .open('mine', { ...startup, manual: true });
   const reach = async () => {
     const found = await provider.auth.apiKey?.resolve({
       ctx: {
@@ -298,6 +362,8 @@ test('a downloaded model runs behind its own key and restarts after a crash', as
   ) as { pid: number };
   await fetch(new URL('/quit', first.url)).catch(() => undefined);
   // The exit is noticed a moment later, so ask until there's a new one.
+  await expect.poll(() => reach().catch(() => undefined)).toBeUndefined();
+  automatic = true;
   await expect.poll(async () => (await reach()).key).not.toBe(first.key);
   const second = await reach();
   expect(
@@ -354,16 +420,36 @@ test('a model added by name gets the file that suits a Mac, pinned', async () =>
   await expect(llama.find('../../etc')).rejects.toThrow('Hugging Face name');
 });
 
-test('splash models are listed without starting splash', async () => {
-  const models = folder();
-  mkdirSync(join(models, 'unsloth/Qwen4-35B-A3B-MLX-4bit'), {
-    recursive: true,
-  });
-  mkdirSync(join(models, '.resolved/abc'), { recursive: true });
-  const splash = new Splash({ data: folder(), program: '/bin/false', models });
+test('splash list supplies model IDs and sizes without serving a model', async () => {
+  const data = folder();
+  const program = join(data, 'splash');
+  writeFileSync(
+    program,
+    `#!/bin/sh
+[ "$1" = list ] || exit 1
+cat <<'EOF'
+unsloth/Qwen4-35B-A3B-MLX-4bit  36.25 GB  ee9d21074442
+unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M  31.00 GB  ee9d21074442, 0123456789ab
+unsloth/Missing-GGUF  0.00 GB  0123456789ab files missing
+EOF
+`,
+    { mode: 0o755 },
+  );
+  const splash = new Splash({ data, program });
   expect(await splash.list()).toMatchObject({
-    note: 'Not running, starts when needed',
-    models: [{ id: 'unsloth/Qwen4-35B-A3B-MLX-4bit', label: 'Qwen4 35B A3B' }],
+    note: 'Not running',
+    models: [
+      {
+        id: 'unsloth/Qwen4-35B-A3B-MLX-4bit',
+        label: 'Qwen4 35B A3B',
+        size: 36.25e9,
+      },
+      {
+        id: 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M',
+        label: 'Qwen4 35B A3B (UD-Q4_K_M)',
+        size: 31e9,
+      },
+    ],
   });
 });
 
@@ -436,4 +522,109 @@ test('ChatGPT starts on the newest Sol, never on Astra', async () => {
   expect(models[1]?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
   // The same model isn't there twice.
   expect(models.filter(({ label }) => label === 'GPT-6.2 Sol')).toHaveLength(1);
+  const cloud = new CloudModels({ secrets });
+  expect(await cloud.chatGptSearchReady()).toBe(false);
+  await expect(
+    cloud.searchWithChatGpt({ provider: 'chatgpt', id: 'best' }, 'tents'),
+  ).rejects.toThrow('Connect ChatGPT');
+});
+
+test('OpenAI web search uses the authorized plan model and returns hosted citations', async () => {
+  const { kept, secrets } = memorySecrets();
+  kept.set(
+    'openai',
+    JSON.stringify({
+      type: 'oauth',
+      access: 'fixture-token',
+      refresh: 'fixture-refresh',
+      clientId: 'fixture-client',
+      scopes: ['chatgpt.tokens.use.direct'],
+      expires: 4e12,
+    }),
+  );
+  const event = {
+    type: 'response.completed',
+    response: {
+      output: [
+        {
+          type: 'web_search_call',
+          status: 'completed',
+          action: {
+            sources: [
+              { url: 'https://shop.example/tent' },
+              { url: 'https://reviews.example/tent' },
+            ],
+          },
+        },
+        {
+          type: 'message',
+          content: [
+            {
+              type: 'output_text',
+              text: 'A two-person tent. [source]',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  title: 'Tent shop',
+                  url: 'https://shop.example/tent',
+                  start_index: 19,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        models: [
+          { slug: 'gpt-6.2-sol', visibility: 'list' },
+          { slug: 'gpt-6.2-astra', visibility: 'hide' },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(event)}\n\n`))
+    .mockResolvedValueOnce(
+      new Response(
+        `data: ${JSON.stringify({ ...event, response: { output: event.response.output.slice(1) } })}\n\n`,
+      ),
+    );
+  const cloud = new CloudModels({ secrets, request });
+  expect(await cloud.chatGptSearchReady()).toBe(true);
+  const chosen = await cloud.place('chatgpt').open('best');
+  expect(chosen.id).toBe('gpt-6.2-sol');
+  expect(chosen.provider.id).toBe('openai');
+  const ref = { provider: 'chatgpt', id: 'best' } as const;
+  expect(await cloud.searchWithChatGpt(ref, 'tent')).toEqual([
+    {
+      title: 'Tent shop',
+      url: 'https://shop.example/tent',
+      text: 'A two-person tent.',
+    },
+    {
+      title: 'https://reviews.example/tent',
+      url: 'https://reviews.example/tent',
+      text: '',
+    },
+  ]);
+  const [url, init] = request.mock.calls[1] ?? [];
+  expect(url).toBe('https://api.openai.com/v1/responses');
+  expect(new Headers(init?.headers).get('authorization')).toBe(
+    'Bearer fixture-token',
+  );
+  const payload: unknown =
+    typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+  expect(payload).toMatchObject({
+    model: 'gpt-6.2-sol',
+    tools: [{ type: 'web_search' }],
+    tool_choice: 'required',
+    store: false,
+    stream: true,
+  });
+  await expect(cloud.searchWithChatGpt(ref, 'tent')).rejects.toThrow(
+    'didn’t complete a web search',
+  );
 });

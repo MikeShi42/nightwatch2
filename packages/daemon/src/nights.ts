@@ -101,6 +101,8 @@ export function timeInWords(entry: Time, now: number): string {
 }
 
 export const dayOf = dayId;
+export const daysAgo = (now: number, days: number) =>
+  dayOf(at(new Date(now), '00:00', -days));
 export const startOfYesterday = (now: number) => at(new Date(now), '00:00', -1);
 
 export const clockTime = (time: number) =>

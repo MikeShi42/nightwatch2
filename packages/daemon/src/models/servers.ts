@@ -5,6 +5,7 @@ import * as v from 'valibot';
 import { ask, postJson } from './http.ts';
 import { localProvider } from './local-provider.ts';
 import { modelLabel } from './ollama.ts';
+import { modelConnection, type ServerLaunch } from './server-launch.ts';
 import type { Place } from './source.ts';
 
 const maybe = <T extends v.GenericSchema>(schema: T) =>
@@ -51,7 +52,7 @@ export function omlxAddress(settings = join(homedir(), '.omlx/settings.json')) {
   }
 }
 
-export function omlx(url = omlxAddress()): Place {
+export function omlx(url = omlxAddress(), launcher?: ServerLaunch): Place {
   const installed = async () =>
     (await ask('oMLX', `${url}/v1/models`, ModelsSchema)).data.filter(
       model =>
@@ -59,17 +60,20 @@ export function omlx(url = omlxAddress()): Place {
         model.owned_by === 'omlx' &&
         ['llm', 'vlm', null].includes(model.model_type),
     );
+  const connection = modelConnection(url, installed, launcher);
   return {
+    start: connection.start,
     async list() {
-      const models = await installed().catch(() => []);
-      if (!models.length) return null;
+      const { models, canStart } = await connection.list();
+      if (!models?.length && !canStart) return null;
       return {
         provider: 'omlx',
         name: 'oMLX',
-        note: 'Running',
+        note: canStart ? 'Not running' : 'Running',
         cloud: false,
         signedIn: true,
-        models: models.map(({ id }) => ({
+        canStart,
+        models: (models ?? []).map(({ id }) => ({
           id,
           label: plainLabel(id),
           note: '',
@@ -78,10 +82,12 @@ export function omlx(url = omlxAddress()): Place {
         })),
       };
     },
-    async open(id) {
+    async open(id, startup) {
       const label = plainLabel(id);
-      const found = (await installed()).find(model => model.id === id);
-      if (!found) throw new Error(`${label} is no longer in oMLX.`);
+      const isModel = (model: { id: string }) => model.id === id;
+      const missing = `${label} is no longer in oMLX.`;
+      const found = (await connection.open(startup)).find(isModel);
+      if (!found) throw new Error(missing);
       return {
         id,
         label,
@@ -91,7 +97,7 @@ export function omlx(url = omlxAddress()): Place {
           id,
           label,
           contextWindow: found.max_model_len ?? 32_768,
-          address: () => Promise.resolve({ url, key: 'local' }),
+          address: connection.address(startup, isModel, missing),
           params: { chat_template_kwargs: { enable_thinking: false } },
         }),
       };
@@ -99,7 +105,10 @@ export function omlx(url = omlxAddress()): Place {
   };
 }
 
-export function lmStudio(url = 'http://127.0.0.1:1234'): Place {
+export function lmStudio(
+  url = 'http://127.0.0.1:1234',
+  launcher?: ServerLaunch,
+): Place {
   const installed = async () =>
     (
       await ask('LM Studio', `${url}/api/v0/models`, LmStudioSchema)
@@ -107,17 +116,20 @@ export function lmStudio(url = 'http://127.0.0.1:1234'): Place {
       ({ type, capabilities }) =>
         ['llm', 'vlm'].includes(type) && capabilities?.includes('tool_use'),
     );
+  const connection = modelConnection(url, installed, launcher);
   return {
+    start: connection.start,
     async list() {
-      const models = await installed().catch(() => []);
-      if (!models.length) return null;
+      const { models, canStart } = await connection.list();
+      if (!models?.length && !canStart) return null;
       return {
         provider: 'lmstudio',
         name: 'LM Studio',
-        note: 'Running',
+        note: canStart ? 'Not running' : 'Running',
         cloud: false,
         signedIn: true,
-        models: models.map(({ id }) => ({
+        canStart,
+        models: (models ?? []).map(({ id }) => ({
           id,
           label: plainLabel(id),
           note: '',
@@ -126,10 +138,12 @@ export function lmStudio(url = 'http://127.0.0.1:1234'): Place {
         })),
       };
     },
-    async open(id) {
+    async open(id, startup) {
       const label = plainLabel(id);
-      if (!(await installed()).some(model => model.id === id))
-        throw new Error(`${label} is no longer in LM Studio.`);
+      const isModel = (model: { id: string }) => model.id === id;
+      const missing = `${label} is no longer in LM Studio.`;
+      if (!(await connection.open(startup)).some(isModel))
+        throw new Error(missing);
       // It loads a model at the first request, and only then says how much fits.
       await ask(
         'LM Studio',
@@ -144,7 +158,7 @@ export function lmStudio(url = 'http://127.0.0.1:1234'): Place {
           180_000,
         ),
       );
-      const loaded = (await installed()).find(model => model.id === id);
+      const loaded = (await installed()).find(isModel);
       return {
         id,
         label,
@@ -154,7 +168,7 @@ export function lmStudio(url = 'http://127.0.0.1:1234'): Place {
           id,
           label,
           contextWindow: loaded?.loaded_context_length ?? 4096,
-          address: () => Promise.resolve({ url, key: 'local' }),
+          address: connection.address(startup, isModel, missing),
         }),
       };
     },
@@ -174,17 +188,23 @@ export function serverAddress(address: string): string {
   return (url.origin + url.pathname).replace(/\/(v1\/?)?$/, '');
 }
 
-const thisMac = (address: string) =>
+export const thisMac = (address: string) =>
   ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(address).hostname);
 
-export function otherServer(url: string): Place {
+export function otherServer(url: string, launcher?: ServerLaunch): Place {
   const { host } = new URL(url);
   const local = thisMac(url);
   const installed = async () =>
     (await ask(host, `${url}/v1/models`, ModelsSchema)).data;
+  const connection = modelConnection(
+    url,
+    installed,
+    local ? launcher : undefined,
+  );
   return {
+    start: connection.start,
     async list() {
-      const models = await installed().catch(() => null);
+      const { models, canStart } = await connection.list();
       return {
         provider: 'server',
         name: host,
@@ -195,6 +215,7 @@ export function otherServer(url: string): Place {
             : 'What agents read is sent there',
         cloud: !local,
         signedIn: true,
+        canStart,
         models: (models ?? []).map(({ id }) => ({
           id,
           label: plainLabel(id),
@@ -204,10 +225,12 @@ export function otherServer(url: string): Place {
         })),
       };
     },
-    async open(id) {
+    async open(id, startup) {
       const label = plainLabel(id);
-      const found = (await installed()).find(model => model.id === id);
-      if (!found) throw new Error(`${host} no longer has ${label}.`);
+      const isModel = (model: { id: string }) => model.id === id;
+      const missing = `${host} no longer has ${label}.`;
+      const found = (await connection.open(startup)).find(isModel);
+      if (!found) throw new Error(missing);
       return {
         id,
         label,
@@ -221,7 +244,7 @@ export function otherServer(url: string): Place {
             found.context_length ??
             found.meta?.n_ctx ??
             32_768,
-          address: () => Promise.resolve({ url, key: 'local' }),
+          address: connection.address(startup, isModel, missing),
         }),
       };
     },
