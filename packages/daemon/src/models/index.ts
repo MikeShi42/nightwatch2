@@ -160,8 +160,6 @@ export function realModels(options: RealModelOptions): ModelSource {
     },
     download: (id, settings, how) => llama.download(id, settings, how),
     signInToChatGpt: signal => cloud.signInToChatGpt(signal),
-    chatGptSearchReady: () => cloud.chatGptSearchReady(),
-    searchWithChatGpt: (ref, words) => cloud.searchWithChatGpt(ref, words),
     addGeminiKey: key => cloud.addGeminiKey(key),
     signOut: provider => cloud.signOut(provider),
     find: repo => llama.find(repo),

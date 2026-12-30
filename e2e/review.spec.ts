@@ -163,6 +163,59 @@ test('back after nine days, to a short list and what was let go', async ({
   );
 });
 
+test('update links show the full label and indicate they open a browser', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const label =
+    'View the round-trip economy fares from San Francisco to Shanghai on Cathay Pacific';
+  const url = 'https://flights.example/shanghai';
+  night.model.script(
+    'Mailroom',
+    [
+      {
+        call: 'tell_user',
+        args: {
+          title: 'Shanghai fare benchmark',
+          reason: 'The fare dropped this morning',
+          topic: 'Shanghai flights',
+          link: { label, url },
+        },
+      },
+      {
+        call: 'tell_user',
+        args: {
+          title: 'Earlier fare benchmark',
+          reason: 'A saved comparison',
+          topic: 'Earlier flights',
+          link: { label: 'Cathay’s Shanghai fare listin…', url },
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 480 });
+  const link = page.getByRole('link', { name: label, exact: true });
+  await expect(link).toHaveAttribute('href', url);
+  await expect(link).toHaveAttribute('target', '_blank');
+  await expect(link).toHaveAccessibleDescription('Opens in your browser');
+  await expect(link.locator('svg')).toBeVisible();
+  expect(
+    await link.evaluate(element => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+
+  await page.getByRole('button', { name: /^Earlier fare benchmark/ }).click();
+  await expect(
+    page.getByRole('link', { name: 'Open in browser' }),
+  ).toHaveAttribute('href', url);
+});
+
 test('a next step sends those very words', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup();

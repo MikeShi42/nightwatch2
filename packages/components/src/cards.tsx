@@ -3,7 +3,7 @@ import { Field, TextArea, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import {
   plural,
-  type AgentDetail,
+  type AgentCardDetails,
   type Change,
   type RunProgress,
 } from '@nightwatch/shared';
@@ -53,8 +53,8 @@ const sentence = (words: string[]) => {
 /** What an agent is for, and what it may do. */
 export function AgentCard(props: {
   icon: AgentIconValue;
-  agent: AgentDetail;
-  onSave: (instructions: string) => void;
+  agent: AgentCardDetails;
+  onSave?: (instructions: string) => void;
   /** Goes to its chat, when this isn't it. */
   onOpen?: (() => void) | undefined;
 }) {
@@ -81,53 +81,60 @@ export function AgentCard(props: {
         )
       }
     >
-      <Well>
-        {agent.runs && <Fact name="Runs" value={agent.runs} />}
-        {agent.allowed.length > 0 && (
-          <Fact name="On its own" value={sentence(agent.allowed)} />
-        )}
-        {agent.asks.length > 0 && (
-          <Fact name="Asks first" value={sentence(agent.asks)} />
-        )}
-        {agent.denied.length > 0 && (
-          <Fact name="Never" value={sentence(agent.denied)} />
-        )}
-      </Well>
-      <div className="nw-buttons">
-        {draft === null ? (
-          <>
-            {onOpen && <Button onClick={onOpen}>Open {agent.name}</Button>}
-            <Button
-              onClick={() => {
-                setDraft(agent.instructions);
-              }}
-            >
-              Edit
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              kind="main"
-              disabled={!draft.trim()}
-              onClick={() => {
-                onSave(draft);
-                setDraft(null);
-              }}
-            >
-              Save
-            </Button>
-            <Button
-              kind="quiet"
-              onClick={() => {
-                setDraft(null);
-              }}
-            >
-              Cancel
-            </Button>
-          </>
-        )}
-      </div>
+      {agent.runs ||
+      agent.allowed.length ||
+      agent.asks.length ||
+      agent.denied.length ? (
+        <Well>
+          {agent.runs && <Fact name="Runs" value={agent.runs} />}
+          {agent.allowed.length > 0 && (
+            <Fact name="On its own" value={sentence(agent.allowed)} />
+          )}
+          {agent.asks.length > 0 && (
+            <Fact name="Asks first" value={sentence(agent.asks)} />
+          )}
+          {agent.denied.length > 0 && (
+            <Fact name="Never" value={sentence(agent.denied)} />
+          )}
+        </Well>
+      ) : null}
+      {onSave && (
+        <div className="nw-buttons">
+          {draft === null ? (
+            <>
+              {onOpen && <Button onClick={onOpen}>Open {agent.name}</Button>}
+              <Button
+                onClick={() => {
+                  setDraft(agent.instructions);
+                }}
+              >
+                Edit
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                kind="main"
+                disabled={!draft.trim()}
+                onClick={() => {
+                  onSave(draft);
+                  setDraft(null);
+                }}
+              >
+                Save
+              </Button>
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  setDraft(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

@@ -13,9 +13,27 @@ const exec = promisify(execFile);
 
 const ServedSchema = v.object({
   data: v.array(
-    v.object({ id: v.string(), max_model_len: v.optional(v.number()) }),
+    v.object({
+      id: v.string(),
+      owned_by: v.optional(v.string()),
+      max_model_len: v.optional(v.number()),
+    }),
   ),
 });
+
+async function externalSplash(id?: string) {
+  const port = Number(process.env.SPLASH_PORT ?? 8000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return;
+  const url = `http://127.0.0.1:${port}`;
+  const served = await ask('Splash', `${url}/v1/models`, ServedSchema, {
+    signal: AbortSignal.timeout(id === undefined ? 1000 : 5000),
+  }).catch(() => null);
+  const model = served?.data.find(
+    model =>
+      model.owned_by === 'splash' && (id === undefined || model.id === id),
+  );
+  if (model) return { url, key: 'local', model };
+}
 
 /** Splash 1.9.3 lists the model ID, decimal GB and installed commit(s). */
 function installedModels(output: string) {
@@ -29,7 +47,7 @@ function installedModels(output: string) {
   });
 }
 
-/** Models installed in Splash. It has no app to keep open, so we start it. */
+/** Use an existing Splash model when possible. Only manage our own fallback. */
 export class Splash implements Place {
   #data: string;
   #program: string | undefined;
@@ -60,7 +78,7 @@ export class Splash implements Place {
       provider: 'splash' as const,
       name: 'Splash',
       note: models
-        ? this.#running?.server.running
+        ? this.#running?.server.running || (await externalSplash())
           ? 'Running'
           : 'Not running'
         : 'Couldn’t list models. Splash 1.9.3 or later is required.',
@@ -114,12 +132,26 @@ export class Splash implements Place {
       };
     }
     const { server } = this.#running;
-    const { url, key } = await server.address(
-      startup?.manual || startup?.automatic(),
-    );
-    const { data } = await ask('Splash', `${url}/v1/models`, ServedSchema, {
-      headers: { Authorization: `Bearer ${key}` },
-    });
+    const address = async (manual = false) => {
+      // Verify the model again before each request. A different server or
+      // model can take over the same port between agent runs.
+      if (!server.running) {
+        const external = await externalSplash(id);
+        if (this.#running?.server !== server)
+          throw new Error('The model was switched off.');
+        if (external) return external;
+      }
+      const managed = await server.address(manual || startup?.automatic());
+      return { ...managed, model: undefined };
+    };
+    const target = await address(startup?.manual);
+    const model =
+      target.model ??
+      (
+        await ask('Splash', `${target.url}/v1/models`, ServedSchema, {
+          headers: { Authorization: `Bearer ${target.key}` },
+        })
+      ).data[0];
     return {
       id,
       label,
@@ -128,8 +160,9 @@ export class Splash implements Place {
         name: 'Splash',
         id,
         label,
-        contextWindow: data[0]?.max_model_len ?? 32_768,
-        address: () => server.address(startup?.automatic()),
+        // A later request may need the private server's 32K context.
+        contextWindow: Math.min(model?.max_model_len ?? 32_768, 32_768),
+        address,
       }),
     };
   };

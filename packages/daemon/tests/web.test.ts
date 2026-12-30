@@ -146,13 +146,55 @@ test('local search uses the selected provider and keeps its Exa key in secrets',
 
 test('ChatGPT uses OpenAI search only when the agent has permission', async () => {
   await using h = await dealWatch();
-  const hosted = vi.spyOn(h.model, 'searchWithChatGpt').mockResolvedValue([
-    {
-      title: 'A tent',
-      url: 'https://shop.example/tent',
-      text: 'Two people.',
-    },
-  ]);
+  const requests: unknown[] = [];
+  h.model.inspectRequest = async (options, model) => {
+    const payload = await options?.onPayload?.(
+      {
+        tools: [{ type: 'function', name: 'open_page' }],
+        include: ['reasoning.encrypted_content'],
+      },
+      model,
+    );
+    if (!payload || !JSON.stringify(payload).includes('web_search')) return;
+    requests.push(payload);
+    const id = `resp_${requests.length}`;
+    await options?.onProviderStreamEvent?.(
+      {
+        type: 'response.completed',
+        response: {
+          id,
+          output: [
+            {
+              type: 'web_search_call',
+              id: 'ws_' + id,
+              status: 'completed',
+              action: {
+                query: 'tents',
+                sources: [{ url: 'https://shop.example/tent' }],
+              },
+            },
+            {
+              type: 'message',
+              content: [
+                {
+                  type: 'output_text',
+                  text: 'https://invented.example/',
+                  annotations: [
+                    {
+                      type: 'url_citation',
+                      url: 'https://reviews.example/tent',
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+      model,
+    );
+    return id;
+  };
   await h.api.updateSettings({ searchProvider: 'parallel' });
   await h.api.signInToChatGpt();
   h.model.signIn.resolve();
@@ -166,27 +208,77 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
     access: 'ask',
   });
   await run(h, search, 'Done.');
-  expect(hosted).not.toHaveBeenCalled();
-  expect((await h.pending()).map(item => item.connection)).toContain('web');
+  expect(requests).toEqual([]);
+  const [held] = await h.pending();
+  expect(held?.connection).toBe('web');
+  await h.api.approve({
+    heldId: held?.id ?? '',
+    include: held?.items.map(item => item.key) ?? [],
+    edits: {},
+  });
+  h.clock.advance(31_000);
+  await h.daemon.idle();
+  await run(h, 'Granted.');
+  expect(requests.length).toBeGreaterThan(0);
+  requests.length = 0;
+  await h.api.setAccess({
+    agentId: 'deal-watch',
+    connection: 'web',
+    actions: ['search'],
+    access: 'deny',
+  });
+  await run(h, 'Denied.');
+  expect(requests).toEqual([]);
+  expect(h.model.turns.at(-1)?.tools).not.toContain('search_web');
   await h.api.setAccess({
     agentId: 'deal-watch',
     connection: 'web',
     actions: ['search'],
     access: 'allow',
   });
-  await run(h, search, [open('https://shop.example/tent')], 'Done.');
-  expect(hosted).toHaveBeenCalledExactlyOnceWith(
-    { provider: 'chatgpt', id: 'best' },
-    'tents',
+  h.web.page('https://reviews.example/tent', 'Review');
+  await run(
+    h,
+    [
+      open('https://shop.example/tent'),
+      open('https://reviews.example/tent'),
+      open('https://invented.example/'),
+    ],
+    'Done.',
   );
-  expect(h.web.opened).toEqual(['https://shop.example/tent']);
+  const chat = await h.api.conversation({ agentId: 'deal-watch' });
+  expect(
+    chat.entries.some(
+      entry =>
+        entry.kind === 'agent' &&
+        entry.text.includes('Done.') &&
+        entry.text.includes('https://reviews.example/tent'),
+    ),
+  ).toBe(true);
+  expect(requests[0]).toMatchObject({
+    tools: [{ type: 'function', name: 'open_page' }, { type: 'web_search' }],
+    include: ['reasoning.encrypted_content', 'web_search_call.action.sources'],
+  });
+  expect(h.model.turns.at(-1)?.tools).not.toContain('search_web');
+  expect(
+    (await steps(h)).some(
+      step =>
+        step.detail.includes('https://shop.example/tent') &&
+        step.title.includes('tents'),
+    ),
+  ).toBe(true);
+  requests.length = 0;
+  expect(h.web.opened).toEqual([
+    'https://shop.example/tent',
+    'https://reviews.example/tent',
+  ]);
   expect(h.web.searched).toEqual([]);
   expect(h.api.state().settings.searchProvider).toBe('parallel');
 
   await h.api.updateSettings({ cloudSearchProvider: 'duckduckgo' });
   await run(h, search, 'Done.');
   expect(h.web.searched).toEqual(['tents']);
-  expect(hosted).toHaveBeenCalledTimes(1);
+  expect(requests).toEqual([]);
   await h.restart();
   expect(h.api.state().settings).toMatchObject({
     searchProvider: 'parallel',

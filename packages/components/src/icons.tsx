@@ -263,6 +263,11 @@ export const LinkIcon = () => (
     <path d="M6 10L10 6M7.5 4.5l1-1a2.8 2.8 0 0 1 4 4l-1 1M8.5 11.5l-1 1a2.8 2.8 0 0 1-4-4l1-1" />
   </Line>
 );
+export const ExternalLinkIcon = () => (
+  <Line>
+    <path d="M9 3h4v4M13 3 7 9M7 4H3v9h9V9" />
+  </Line>
+);
 export const SlidersIcon = () => (
   <Line>
     <path d="M2 5h6M12 5h2M2 11h2M8 11h6" />

@@ -167,15 +167,6 @@ interface ActiveRun {
   tokensBefore: number;
 }
 
-/** What the app needs of a held action, without the daemon's own notes. */
-function shown(held: HeldRecord): HeldAction {
-  const copy: HeldAction & Partial<HeldRecord> = { ...held };
-  delete copy.args;
-  delete copy.told;
-  delete copy.results;
-  return copy;
-}
-
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
@@ -184,7 +175,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const searchSecrets = options.search?.secrets ?? options.servers.secrets;
   let exaKey = await searchSecrets.read('exa');
   let savingExaKey = Promise.resolve();
-  let chatGptSearchReady = await options.models.chatGptSearchReady();
   const files = new Files(options.home);
   const store = new Store(join(options.data, 'nightwatch.sqlite'));
   const conversations = join(options.data, 'conversations');
@@ -278,7 +268,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         model?.provider === 'chatgpt' || model?.provider === 'gemini';
       const preferred = cloud ? cloudSearchProvider : searchProvider;
       if (preferred === 'model' && model?.provider === 'chatgpt')
-        return options.models.searchWithChatGpt(model, words);
+        throw new Error('Use built-in web search directly in your next reply.');
       switch (preferred === 'model' ? searchProvider : preferred) {
         case 'duckduckgo':
           return options.web.search(words);
@@ -474,6 +464,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     store,
     clock,
     useProvider: agents.useProvider,
+    recordSearch(agentId, id, activity, urls) {
+      if (closed) return;
+      known.learn(...urls);
+      store.set(`search:${agentId}:${id}`, activity);
+      const watch = active.get(agentId)?.watch;
+      if (watch && activity.steps.some(step => !step.failed))
+        watch.trouble = null;
+    },
     changed,
     track: work => {
       inBackground(work);
@@ -523,7 +521,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     clock,
     carry: carriers(mail, calendar, pages, setInstructions, {
       create({ request, permissions }) {
-        addAgent(request as AgentRequest, permissions as Permissions);
+        return addAgent(request as AgentRequest, permissions as Permissions);
       },
       addTime: (agentId, time) => void addTime(agentId, time),
       removeTime: (agentId, timeId) => void removeTime(agentId, timeId),
@@ -826,6 +824,57 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     );
   }
 
+  function cardAccess(permissions: Permissions) {
+    // The card is about the user's accounts. Housekeeping would bury that.
+    const accounts = Object.fromEntries(
+      Object.entries(permissions).filter(
+        ([connection]) => connection !== 'agents' && connection !== 'itself',
+      ),
+    );
+    const access = catalog.describe(accounts);
+    return { allowed: access.allow, asks: access.ask, denied: access.deny };
+  }
+
+  function scheduleLabel(entry: Time) {
+    return entry.kind === 'nightly'
+      ? `Overnight, before ${hour(entry.before)}`
+      : timeInWords(entry, clock.now());
+  }
+
+  /** What the app needs of a held action, without the daemon's own notes. */
+  function shown(held: HeldRecord): HeldAction {
+    const copy: HeldAction & Partial<HeldRecord> = { ...held };
+    delete copy.args;
+    delete copy.told;
+    delete copy.results;
+    // Older approvals also retain the original request, even if their body was plain text.
+    if (held.action === 'agents.create') {
+      copy.items = held.items.map(item => {
+        const args = held.args[item.key];
+        const request = args?.request as AgentRequest | undefined;
+        const permissions = args?.permissions as Permissions | undefined;
+        if (!request || !permissions) return item;
+        const createdAgentId = held.results?.[item.key];
+        return {
+          ...item,
+          proposedAgent: {
+            icon: request.constellation ?? 'star',
+            name: request.name,
+            instructions: request.instructions,
+            runs: request.time
+              ? scheduleLabel(
+                  v.parse(TimeSchema, { ...request.time, id: 'new' }),
+                )
+              : '',
+            ...cardAccess(permissions),
+          },
+          ...(createdAgentId ? { createdAgentId } : {}),
+        };
+      });
+    }
+    return copy;
+  }
+
   /** Saves a new agent. Its conversation starts the first time it is used. */
   function addAgent(request: AgentRequest, permissions: Permissions): string {
     const used = files.agentIds().map(id => files.agent(id).icon);
@@ -868,7 +917,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const id = addAgent(request, permissions);
       return `Created. Its id is ${id}. Suggest that the user tries it once.`;
     }
-    const can = catalog.describe(permissions);
+    // Validate before saving the request, since the preview will read it on every restart.
+    if (request.time) v.parse(TimeSchema, { ...request.time, id: 'new' });
     approvals.hold({
       agentId: by,
       connection: 'agents',
@@ -886,15 +936,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           action,
           label: request.name,
           detail: 'New agent',
-          body: [
-            request.instructions,
-            request.time &&
-              `Runs: ${timeInWords(v.parse(TimeSchema, { ...request.time, id: 'new' }), clock.now())}`,
-            `On its own: ${can.allow.join(', ')}`,
-            `Asks first: ${can.ask.join(', ')}`,
-          ]
-            .filter(Boolean)
-            .join('\n\n'),
+          body: request.instructions,
           editable: false,
           args: { request, permissions },
         },
@@ -1009,7 +1051,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   let listSince = store.get<ReviewList | null>('list', null)?.createdAt ?? 0;
 
   const conversation = (agentId: string) => {
-    const { entries, ...rest } = toConversation(agentId, agents.view(agentId));
+    const { entries, ...rest } = toConversation(
+      agentId,
+      agents.view(agentId),
+      id => store.get(`search:${agentId}:${id}`, undefined),
+    );
     const shown = digests.view(agentId);
     const digestOf = new Map(
       shown.flatMap(({ id, updates }) =>
@@ -1626,7 +1672,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       missed: store.get<MissedNight | null>('missed', null),
       lastNight: lastNight(),
       problems: files.problems(),
-      chatGptSearchReady,
       exaKeySaved: Boolean(exaKey),
       settings: {
         ...settings.schedule,
@@ -1755,20 +1800,18 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }),
     signInToChatGpt: later(() => {
       desk.signInToChatGpt(async () => {
-        chatGptSearchReady = await options.models.chatGptSearchReady();
         // In setup, signing in was the choice.
         if (stage() === 'model')
           await chooseModel({ provider: 'chatgpt', id: 'best' });
+        else if (files.settings().model?.provider === 'chatgpt')
+          await desk.ready();
       });
     }),
     cancelSignIn: later(() => {
       desk.cancelSignIn();
     }),
     addGeminiKey: later(({ key }) => desk.addGeminiKey(key)),
-    signOutOfModel: later(async ({ provider }) => {
-      await desk.signOut(provider);
-      if (provider === 'chatgpt') chatGptSearchReady = false;
-    }),
+    signOutOfModel: later(({ provider }) => desk.signOut(provider)),
     setExaKey: later(({ key }) => {
       const save = savingExaKey.then(async () => {
         await searchSecrets.write('exa', key ?? undefined);
@@ -1958,26 +2001,13 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }),
     agent: reading(({ agentId }): AgentDetail => {
       needAgent(agentId);
-      // The card is about the user's accounts. Housekeeping would bury that.
-      const accounts = Object.fromEntries(
-        Object.entries(files.permissions(agentId)).filter(
-          ([connection]) => connection !== 'agents' && connection !== 'itself',
-        ),
-      );
-      const access = catalog.describe(accounts);
       const schedule = files.schedule(agentId);
       return {
         id: agentId,
         name: files.agent(agentId).name,
         instructions: files.instructions(agentId),
         memory: files.memory(agentId),
-        runs: schedule.runs
-          .map(entry =>
-            entry.kind === 'nightly'
-              ? `Overnight, before ${hour(entry.before)}`
-              : timeInWords(entry, clock.now()),
-          )
-          .join(', '),
+        runs: schedule.runs.map(scheduleLabel).join(', '),
         times: schedule.runs.map(entry => ({
           id: entry.id,
           when: timeInWords(entry, clock.now()),
@@ -1986,9 +2016,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         whenBusy: schedule.whenBusy,
         paused: schedule.paused,
         until: files.agent(agentId).until,
-        allowed: access.allow,
-        asks: access.ask,
-        denied: access.deny,
+        ...cardAccess(files.permissions(agentId)),
         built: made.all(agentId).map(thing => {
           const now = made.current(agentId, thing.kind, thing.name)?.id;
           return {

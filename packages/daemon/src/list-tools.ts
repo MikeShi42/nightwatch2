@@ -63,7 +63,12 @@ export const listTools = (
       ),
       link: v.optional(
         v.object({
-          label: short(30, 'Such as: Open the listing'),
+          label: v.pipe(
+            v.string(),
+            v.trim(),
+            v.minLength(1),
+            v.description('A short action label, such as: Open the listing'),
+          ),
           url: v.pipe(v.string(), v.url(), v.startsWith('https://')),
         }),
       ),

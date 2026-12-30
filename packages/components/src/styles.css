@@ -447,6 +447,19 @@ a.nw-button {
   align-items: center;
   text-decoration: none;
 }
+.nw-update-link {
+  box-sizing: border-box;
+  max-width: 100%;
+  gap: 6px;
+  padding-block: 6px;
+}
+.nw-update-link > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nw-update-link > svg {
+  flex: none;
+}
 .nw-host {
   align-self: center;
   font-size: 13px;

@@ -435,6 +435,12 @@ EOF
 `,
     { mode: 0o755 },
   );
+  const model = { id: 'unsloth/Qwen4-35B-A3B-MLX-4bit', owned_by: 'other' };
+  const { url } = await serve(answer({ '/v1/models': { data: [model] } }));
+  vi.stubEnv('SPLASH_PORT', new URL(url).port);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const splash = new Splash({ data, program });
   expect(await splash.list()).toMatchObject({
     note: 'Not running',
@@ -451,6 +457,68 @@ EOF
       },
     ],
   });
+  model.owned_by = 'splash';
+  expect(await splash.list()).toMatchObject({ note: 'Running' });
+});
+
+test('Splash reuses only the selected model and leaves the external server running', async () => {
+  const data = folder();
+  const program = join(data, 'splash');
+  const id = 'owner/model:4bit';
+  writeFileSync(
+    program,
+    `#!${process.execPath}
+if (process.argv[2] === 'list') {
+  console.log('${id}  4.00 GB  0123456789ab');
+} else {
+  const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
+  require('node:http').createServer((request, response) => {
+    if (request.url !== '/ready' && request.headers.authorization !== 'Bearer ' + process.env.SPLASH_API_KEY)
+      response.statusCode = 401;
+    response.end(JSON.stringify({ data: [{ id: '${id}' }] }));
+  }).listen(port, '127.0.0.1');
+}
+`,
+    { mode: 0o755 },
+  );
+  const model = { id, owned_by: 'splash', max_model_len: 32768 };
+  const { url } = await serve(answer({ '/v1/models': { data: [model] } }));
+  vi.stubEnv('SPLASH_PORT', new URL(url).port);
+  const splash = new Splash({ data, program });
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await splash.close();
+  });
+  let automatic = false;
+  const startup = { automatic: () => automatic };
+  const { provider } = await splash.open(id, startup);
+  const reach = async () =>
+    (
+      await provider.auth.apiKey?.resolve({
+        ctx: {
+          env: () => Promise.resolve(undefined),
+          fileExists: () => Promise.resolve(false),
+        },
+        signal: new AbortController().signal,
+      })
+    )?.auth;
+  expect(await reach()).toMatchObject({
+    baseUrl: url + '/v1',
+    apiKey: 'local',
+  });
+  await splash.open(id, { ...startup, manual: true });
+  expect(existsSync(join(data, 'splash.json'))).toBe(false);
+  model.owned_by = 'other';
+  await expect(reach()).rejects.toThrow('isn’t running');
+  model.owned_by = 'splash';
+  model.id = 'owner/model:8bit';
+  await expect(reach()).rejects.toThrow('isn’t running');
+  automatic = true;
+  const fallback = await reach();
+  expect(fallback?.baseUrl).not.toBe(url + '/v1');
+  expect(existsSync(join(data, 'splash.json'))).toBe(true);
+  await splash.close();
+  expect((await fetch(url + '/v1/models')).ok).toBe(true);
 });
 
 function memorySecrets() {
@@ -500,7 +568,7 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
   expect(kept.size).toBe(0);
 });
 
-test('ChatGPT starts on the newest Sol, never on Astra', async () => {
+test('a saved Codex credential requires signing in to ChatGPT again', async () => {
   const { kept, secrets } = memorySecrets();
   kept.set(
     'openai-codex',
@@ -512,24 +580,13 @@ test('ChatGPT starts on the newest Sol, never on Astra', async () => {
       accountId: 'x',
     }),
   );
-  const place = new CloudModels({ secrets }).place('chatgpt');
-  expect((await place.open('best')).label).toBe('ChatGPT, GPT-6.2 Sol');
-  const models = (await place.list())?.models ?? [];
-  expect(
-    models.filter(model => model.featured).map(model => model.label),
-  ).toEqual(['GPT-6.2 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra', 'GPT-6 Luna']);
-  expect(models[1]).toMatchObject({ id: 'best', label: 'GPT-6.2 Sol' });
-  expect(models[1]?.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
-  // The same model isn't there twice.
-  expect(models.filter(({ label }) => label === 'GPT-6.2 Sol')).toHaveLength(1);
   const cloud = new CloudModels({ secrets });
-  expect(await cloud.chatGptSearchReady()).toBe(false);
-  await expect(
-    cloud.searchWithChatGpt({ provider: 'chatgpt', id: 'best' }, 'tents'),
-  ).rejects.toThrow('Connect ChatGPT');
+  const place = cloud.place('chatgpt');
+  expect(await place.list()).toMatchObject({ signedIn: false });
+  await expect(place.open('best')).rejects.toThrow('Sign in to ChatGPT');
 });
 
-test('OpenAI web search uses the authorized plan model and returns hosted citations', async () => {
+test('ChatGPT selects a visible plan model and clears credentials on sign-out', async () => {
   const { kept, secrets } = memorySecrets();
   kept.set(
     'openai',
@@ -542,89 +599,24 @@ test('OpenAI web search uses the authorized plan model and returns hosted citati
       expires: 4e12,
     }),
   );
-  const event = {
-    type: 'response.completed',
-    response: {
-      output: [
-        {
-          type: 'web_search_call',
-          status: 'completed',
-          action: {
-            sources: [
-              { url: 'https://shop.example/tent' },
-              { url: 'https://reviews.example/tent' },
-            ],
-          },
-        },
-        {
-          type: 'message',
-          content: [
-            {
-              type: 'output_text',
-              text: 'A two-person tent. [source]',
-              annotations: [
-                {
-                  type: 'url_citation',
-                  title: 'Tent shop',
-                  url: 'https://shop.example/tent',
-                  start_index: 19,
-                },
-              ],
-            },
-          ],
-        },
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      models: [
+        { slug: 'gpt-6.2-sol', visibility: 'list' },
+        { slug: 'gpt-6.2-astra', visibility: 'hide' },
       ],
-    },
-  };
-  const request = vi
-    .fn<typeof fetch>()
-    .mockResolvedValueOnce(
-      Response.json({
-        models: [
-          { slug: 'gpt-6.2-sol', visibility: 'list' },
-          { slug: 'gpt-6.2-astra', visibility: 'hide' },
-        ],
-      }),
-    )
-    .mockResolvedValueOnce(new Response(`data: ${JSON.stringify(event)}\n\n`))
-    .mockResolvedValueOnce(
-      new Response(
-        `data: ${JSON.stringify({ ...event, response: { output: event.response.output.slice(1) } })}\n\n`,
-      ),
-    );
+    }),
+  );
   const cloud = new CloudModels({ secrets, request });
-  expect(await cloud.chatGptSearchReady()).toBe(true);
+  expect(await cloud.place('chatgpt').list()).toMatchObject({ signedIn: true });
   const chosen = await cloud.place('chatgpt').open('best');
   expect(chosen.id).toBe('gpt-6.2-sol');
   expect(chosen.provider.id).toBe('openai');
-  const ref = { provider: 'chatgpt', id: 'best' } as const;
-  expect(await cloud.searchWithChatGpt(ref, 'tent')).toEqual([
-    {
-      title: 'Tent shop',
-      url: 'https://shop.example/tent',
-      text: 'A two-person tent.',
-    },
-    {
-      title: 'https://reviews.example/tent',
-      url: 'https://reviews.example/tent',
-      text: '',
-    },
-  ]);
-  const [url, init] = request.mock.calls[1] ?? [];
-  expect(url).toBe('https://api.openai.com/v1/responses');
-  expect(new Headers(init?.headers).get('authorization')).toBe(
-    'Bearer fixture-token',
-  );
-  const payload: unknown =
-    typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-  expect(payload).toMatchObject({
-    model: 'gpt-6.2-sol',
-    tools: [{ type: 'web_search' }],
-    tool_choice: 'required',
-    store: false,
-    stream: true,
+  const write = vi.spyOn(secrets, 'write');
+  await cloud.signOut('chatgpt');
+  expect(write.mock.calls).toEqual([['openai', undefined]]);
+  expect(kept.size).toBe(0);
+  expect(await cloud.place('chatgpt').list()).toMatchObject({
+    signedIn: false,
   });
-  await expect(cloud.searchWithChatGpt(ref, 'tent')).rejects.toThrow(
-    'didn’t complete a web search',
-  );
 });

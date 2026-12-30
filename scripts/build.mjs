@@ -43,6 +43,22 @@ await Promise.all([
     outdir: out,
     outExtension: { '.js': '.mjs' },
     chunkNames: 'daemon/[name]-[hash]',
+    plugins: [
+      {
+        name: 'nightwatch-model-providers',
+        setup(build) {
+          // The daemon registers its own providers with Flue.
+          build.onResolve(
+            { filter: /^@earendil-works\/pi-ai\/providers\/all$/ },
+            args => ({ path: args.path, namespace: 'nightwatch-models' }),
+          );
+          build.onLoad(
+            { filter: /.*/, namespace: 'nightwatch-models' },
+            () => ({ contents: 'export const builtinProviders = () => [];' }),
+          );
+        },
+      },
+    ],
     // Some packages inside still call require().
     banner: {
       js: "import { createRequire as nwRequire } from 'node:module'; const require = nwRequire(import.meta.url);",

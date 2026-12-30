@@ -4,6 +4,7 @@ import type { AgentIconValue } from '@nightwatch/shared';
 import type { HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows, type DrawEmail } from './emails.tsx';
+import { ExternalLinkIcon } from './icons.tsx';
 
 interface FiledProps {
   held: HeldAction;
@@ -66,11 +67,10 @@ function Update(props: FiledProps) {
         <Buttons>
           {link && (
             <a
-              className={
-                answerable ? 'nw-button nw-main' : 'nw-button nw-plain'
-              }
+              className={`nw-button nw-update-link ${answerable ? 'nw-main' : 'nw-plain'}`}
               href={link.url}
               title={link.url}
+              aria-description="Opens in your browser"
               target="_blank"
               rel="noreferrer"
               data-approve={answerable || undefined}
@@ -82,7 +82,10 @@ function Update(props: FiledProps) {
                   : undefined
               }
             >
-              {link.label}
+              <span>
+                {link.label.endsWith('…') ? 'Open in browser' : link.label}
+              </span>
+              <ExternalLinkIcon />
             </a>
           )}
           {answerable && other && (

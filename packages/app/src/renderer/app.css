@@ -833,6 +833,38 @@ strong {
 .settings {
   gap: 24px;
 }
+.app-settings {
+  max-width: 820px;
+  padding: 30px clamp(20px, 4vw, 36px) 40px;
+}
+.app-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+.app-settings .setting {
+  padding-block: 15px;
+  gap: 24px;
+  line-height: 1.45;
+}
+.app-settings .setting small {
+  margin-top: 4px;
+}
+.app-settings section > h2 {
+  margin-bottom: 12px;
+}
+.app-settings section > p {
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+.app-settings .picker-row,
+.app-settings .picker-effort {
+  min-height: 52px;
+  padding-block: 8px;
+}
+.app-settings .picker-title h3 {
+  padding-block: 18px 12px;
+}
 .settings-controls h2 {
   color: #fff;
   font-size: 16px;
@@ -1255,17 +1287,9 @@ strong {
 .picker-group .picker-note {
   font-size: 13px;
 }
-.picker-wait,
 .picker .one-line {
   border-top: 1px solid var(--line);
   padding-left: 26px;
-}
-.picker-wait {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  font-size: 14px;
-  color: var(--soft);
 }
 .picker-none {
   padding: 12px 0;

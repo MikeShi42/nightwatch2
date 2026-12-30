@@ -1,4 +1,5 @@
-import { ReviewItem, type Decision } from '@nightwatch/components';
+import { NewAgentCard } from './new-agent-card.tsx';
+import { AgentCard, ReviewItem, type Decision } from '@nightwatch/components';
 import type { AppState, HeldAction } from '@nightwatch/shared';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { AgentText } from './agent-text.tsx';
@@ -165,6 +166,26 @@ export function ReviewItems({
       onAnswer={(text, button) => {
         answer(held, () =>
           call('answer', { heldId: held.id, answer: text, button }),
+        );
+      }}
+      drawAgent={({ proposedAgent, createdAgentId }) => {
+        if (
+          createdAgentId &&
+          state.agents.some(agent => agent.id === createdAgentId)
+        ) {
+          return (
+            <NewAgentCard
+              agentId={createdAgentId}
+              onOpen={() => {
+                openAgent(createdAgentId);
+              }}
+            />
+          );
+        }
+        return (
+          proposedAgent && (
+            <AgentCard icon={proposedAgent.icon} agent={proposedAgent} />
+          )
         );
       }}
       drawPage={pageId => <PagePreview pageId={pageId} />}

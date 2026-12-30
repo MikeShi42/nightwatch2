@@ -1,6 +1,13 @@
 import { TextField, Button } from '@nightwatch/components';
 import type { AppState, ModelGroup, ModelRef } from '@nightwatch/shared';
-import { useId, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { EffortPicker } from './effort-picker.tsx';
 import { GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
 import { call } from './store.ts';
@@ -18,6 +25,26 @@ export function ModelPicker({ state }: { state: AppState }) {
   const [loading, setLoading] = useState('');
   const { busy, problem, act } = useAction();
   const { model: current, download } = state;
+  const chatGptGroup = useRef<HTMLButtonElement>(null);
+  const chatGptSignIn = useRef<HTMLButtonElement>(null);
+  const chatGptAction = useRef<'sign-in' | 'sign-out' | null>(null);
+  const chatGptSignedIn = list?.groups.find(
+    ({ provider }) => provider === 'chatgpt',
+  )?.signedIn;
+  const issue =
+    problem ?? state.problems.find(({ id }) => id === 'chatgpt')?.detail;
+  useEffect(() => {
+    if (chatGptAction.current === 'sign-in' && chatGptSignedIn) {
+      chatGptAction.current = null;
+      chatGptGroup.current?.focus();
+    } else if (
+      chatGptAction.current === 'sign-out' &&
+      chatGptSignedIn === false
+    ) {
+      chatGptAction.current = null;
+      chatGptSignIn.current?.focus();
+    }
+  }, [chatGptSignedIn]);
   const find = query.trim().toLowerCase();
   const isCurrent = (group: ModelGroup, id: string) =>
     current?.provider === group.provider && current.id === id;
@@ -130,22 +157,29 @@ export function ModelPicker({ state }: { state: AppState }) {
             setAdding('key');
           })
         );
-      return state.signingIn ? (
-        <div className="picker-wait">
-          <span className="nw-grow">Finish signing in in your browser.</span>
+      return (
+        <div className="picker-row">
+          <span className="nw-grow settings-note">
+            {state.signingIn
+              ? 'Finish signing in in your browser.'
+              : 'Use your ChatGPT plan for models and search.'}
+          </span>
           <Button
-            kind="quiet"
+            ref={chatGptSignIn}
+            aria-disabled={busy && !state.signingIn}
             onClick={() => {
-              act(() => call('cancelSignIn'));
+              if (state.signingIn) {
+                chatGptAction.current = null;
+                act(() => call('cancelSignIn'));
+              } else if (!busy) {
+                chatGptAction.current = 'sign-in';
+                act(() => call('signInToChatGpt'));
+              }
             }}
           >
-            Cancel
+            {state.signingIn ? 'Cancel sign-in' : 'Sign in to ChatGPT'}
           </Button>
         </div>
-      ) : (
-        quiet('Sign in to ChatGPT', () => {
-          act(() => call('signInToChatGpt'));
-        })
       );
     }
     const { provider } = group;
@@ -195,10 +229,29 @@ export function ModelPicker({ state }: { state: AppState }) {
             />
           </div>
         ) : null}
-        {(provider === 'chatgpt' || provider === 'gemini') &&
+        {provider === 'chatgpt' && current?.provider !== provider && !find && (
+          <div className="picker-row">
+            <span className="nw-grow settings-note">
+              Also disconnects OpenAI search.
+            </span>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                chatGptAction.current = 'sign-out';
+                act(async () => {
+                  await call('signOutOfModel', { provider });
+                  await look();
+                });
+              }}
+            >
+              Sign out
+            </Button>
+          </div>
+        )}
+        {provider === 'gemini' &&
           current?.provider !== provider &&
           !find &&
-          quiet(provider === 'chatgpt' ? 'Sign out' : 'Remove your key', () => {
+          quiet('Remove your key', () => {
             act(async () => {
               await call('signOutOfModel', { provider });
               await look();
@@ -234,6 +287,7 @@ export function ModelPicker({ state }: { state: AppState }) {
         {mine.map(group => (
           <Group
             key={group.provider}
+            buttonRef={group.provider === 'chatgpt' ? chatGptGroup : undefined}
             name={group.name}
             note={
               !isOpen(group.provider) && group.provider === current?.provider
@@ -323,9 +377,9 @@ export function ModelPicker({ state }: { state: AppState }) {
           setQuery(event.target.value);
         }}
       />
-      {problem && (
+      {issue && (
         <p className="nw-problem" role="alert">
-          {problem}
+          {issue}
         </p>
       )}
       {find && !groups.length && (
@@ -359,12 +413,14 @@ const Option = ({
 );
 
 const Group = ({
+  buttonRef,
   name,
   note,
   open,
   onFlip,
   children,
 }: {
+  buttonRef?: Ref<HTMLButtonElement>;
   name: string;
   note: string;
   open: boolean;
@@ -376,6 +432,7 @@ const Group = ({
     <div>
       <div className="picker-row picker-group">
         <Button
+          ref={buttonRef}
           className="picker-action"
           aria-expanded={open}
           aria-describedby={note ? description : undefined}

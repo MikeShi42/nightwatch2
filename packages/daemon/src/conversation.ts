@@ -1,3 +1,4 @@
+import type { SearchActivity } from './web/openai-search.ts';
 import {
   conversationMessages,
   type ConversationView,
@@ -212,6 +213,7 @@ const failures: Record<string, string> = {
 export function toConversation(
   agentId: string,
   view: ConversationView | undefined,
+  search?: (id: string) => SearchActivity | undefined,
 ): Omit<Conversation, 'digests'> {
   if (!view) return { agentId, entries: [], busy: false, ideas: [], tokens: 0 };
   const entries: ChatEntry[] = [];
@@ -275,6 +277,26 @@ export function toConversation(
       const lists: string[] = [];
       const pages: string[] = [];
       const changes: number[] = [];
+      const addStep = (step: WorkStep) => {
+        if (!work) {
+          work = {
+            kind: 'work',
+            id: `work-${message.id}`,
+            cause: cause ?? null,
+            ...details,
+            steps: [],
+            tokens: 0,
+            startedAt: at,
+            endedAt: null,
+          };
+          entries.push(work);
+        }
+        work.steps.push(step);
+      };
+      const activity = message.message.responseId
+        ? search?.(message.message.responseId)
+        : undefined;
+      activity?.steps.forEach(addStep);
       for (const tool of message.tools) {
         if (tool.name === 'publish_list') {
           const listId = /list:(\S+)/.exec(resultText(tool))?.[1];
@@ -301,20 +323,7 @@ export function toConversation(
             ideas = tool.args.ideas.map(String);
           continue;
         }
-        if (!work) {
-          work = {
-            kind: 'work',
-            id: `work-${message.id}`,
-            cause: cause ?? null,
-            ...details,
-            steps: [],
-            tokens: 0,
-            startedAt: at,
-            endedAt: null,
-          };
-          entries.push(work);
-        }
-        work.steps.push(step(tool));
+        addStep(step(tool));
         if (
           tool.name === 'message_agent' &&
           typeof tool.args.text === 'string'
@@ -347,6 +356,8 @@ export function toConversation(
         .flatMap(part => (part.type === 'text' ? [part.text] : []))
         .join('')
         .trim();
+      const citations =
+        activity?.citations.filter(url => !text.includes(url)) ?? [];
       if (text && !listShown) {
         if (cause && !work)
           entries.push({
@@ -360,7 +371,7 @@ export function toConversation(
         entries.push({
           kind: 'agent',
           id: message.id,
-          text,
+          text: citations.length ? [text, ...citations].join('\n\n') : text,
           at,
           streaming: message.streaming,
         });

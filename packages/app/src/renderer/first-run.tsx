@@ -1,7 +1,6 @@
 import { UnstyledButton } from '@mantine/core';
 import {
   TextArea,
-  AgentCard,
   Button,
   Buttons,
   ProgressCard,
@@ -10,24 +9,18 @@ import {
   jobs,
   plural,
   type Account,
-  type AgentDetail,
   type AppState,
   type HeldAction,
   type Job,
 } from '@nightwatch/shared';
-import {
-  Fragment,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Fragment, useContext, useState, type ReactNode } from 'react';
 import { AgentText } from './agent-text.tsx';
 import { Accounts } from './accounts.tsx';
 import { MoreConnections } from './connections.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { inSections, ReviewItems } from './review-list.tsx';
-import { call, useView } from './store.ts';
+import { NewAgentCard } from './new-agent-card.tsx';
+import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
 /** Something the user thought of themselves. */
@@ -383,32 +376,5 @@ function ConnectStep({
         </Accounts>
       )}
     </>
-  );
-}
-
-export function NewAgentCard({
-  agentId,
-  onOpen,
-}: {
-  agentId: string;
-  /** Goes to its chat, when this isn't it. */
-  onOpen?: () => void;
-}) {
-  const { state } = useView();
-  const [agent, setAgent] = useState<AgentDetail | null>(null);
-  useEffect(() => {
-    void call('agent', { agentId }).then(setAgent, () => undefined);
-  }, [agentId, state]);
-  return (
-    agent && (
-      <AgentCard
-        icon={state?.agents.find(({ id }) => id === agentId)?.icon ?? ''}
-        agent={agent}
-        onOpen={onOpen}
-        onSave={text => {
-          void call('setInstructions', { agentId, text });
-        }}
-      />
-    )
   );
 }

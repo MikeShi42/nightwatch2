@@ -381,7 +381,7 @@ export function carriers(
   pages: Pages,
   setInstructions: (agentId: string, text: string) => void,
   own: {
-    create: (args: Record<string, unknown>) => void;
+    create: (args: Record<string, unknown>) => string;
     addTime: (agentId: string, time: NewTime) => void;
     removeTime: (agentId: string, timeId: string) => void;
     archiveAgent: (agentId: string) => void;
@@ -426,10 +426,7 @@ export function carriers(
       setInstructions(String(agentId), body);
       return Promise.resolve();
     },
-    'agents.create': args => {
-      own.create(args);
-      return Promise.resolve();
-    },
+    'agents.create': args => Promise.resolve(own.create(args)),
     'agents.add_time': ({ agentId, time }) => {
       own.addTime(String(agentId), time as NewTime);
       return Promise.resolve();

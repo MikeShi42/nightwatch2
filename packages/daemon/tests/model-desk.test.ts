@@ -128,6 +128,22 @@ test('signing in to ChatGPT happens in the browser and can be given up', async (
   );
 });
 
+test('signing in reloads a ChatGPT model already selected in Settings', async () => {
+  await using h = await startHarness();
+  const ref = { provider: 'chatgpt', id: 'best', effort: 'low' } as const;
+  await h.api.chooseModel(ref);
+  h.model.unavailable = 'Sign in to ChatGPT again.';
+  await h.restart();
+  await h.until(state => state.problems.some(({ id }) => id === 'model'));
+
+  h.model.unavailable = null;
+  await h.api.signInToChatGpt();
+  h.model.signIn.resolve();
+  await h.daemon.idle();
+  expect(h.api.state().problems).toEqual([]);
+  expect(h.api.state().model).toMatchObject(ref);
+});
+
 test('ChatGPT effort changes reach the same model on the next turn', async () => {
   await using h = await startHarness();
   const sol = { provider: 'chatgpt', id: 'best' } as const;

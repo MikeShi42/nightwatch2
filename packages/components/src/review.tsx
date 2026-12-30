@@ -31,6 +31,7 @@ export interface ReviewItemProps {
   drawText?: ((text: string) => ReactNode) | undefined;
   /** Draws an email as its sender made it. */
   drawEmail?: DrawEmail;
+  drawAgent?: (item: HeldItem) => ReactNode;
   drawPage?: ((pageId: string) => ReactNode) | undefined;
   onOpenPage?: ((pageId: string) => void) | undefined;
   /** The answer to whether it needs asking next time. */
@@ -168,6 +169,8 @@ export function ReviewItem(props: ReviewItemProps) {
               <EventMove event={held.event} />
               {only.detail && <div className="nw-note">{only.detail}</div>}
             </>
+          ) : single && only.proposedAgent && props.drawAgent ? (
+            props.drawAgent(only)
           ) : single ? (
             <Message
               item={only}

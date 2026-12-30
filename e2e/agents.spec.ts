@@ -178,6 +178,7 @@ test('Settings shows tokens by provider and by agent', async ({
   await night.daemon.idle();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'Usage' }).click();
   const provider = page.getByRole('list', { name: 'By provider' });
   await expect(
     provider.getByRole('listitem', { name: 'Ollama, Test model' }),
@@ -337,4 +338,59 @@ test('a run asked for in Main’s chat shows its progress and outcome there', as
   } finally {
     Date.now = real;
   }
+});
+
+test('chat previews agent permissions and opens the approved agent', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  night.model.script(
+    'Main',
+    [
+      {
+        call: 'create_agent',
+        args: {
+          name: 'House',
+          instructions: 'Get quotes for the fence.',
+          needs: ['gmail'],
+          temporary_until: '2026-12-29',
+          runs: { repeat: 'every_night', task: 'Check quotes' },
+        },
+      },
+    ],
+    'Asked.',
+  );
+  const page = await open();
+  await page
+    .getByRole('textbox', { name: 'Message' })
+    .fill('Make a temporary agent for house email');
+  await page.keyboard.press('Enter');
+  const row = page.getByRole('button', {
+    name: /Create an agent called House/,
+  });
+  await expect(row).toBeVisible();
+  const card = page.getByRole('region', { name: 'House', exact: true });
+  await expect(card).toContainText('Overnight, before 6 am');
+  for (const label of ['Runs', 'On its own', 'Asks first', 'Never'])
+    await expect(card.getByText(label, { exact: true })).toBeVisible();
+  await expect(card).not.toContainText(/message other agents/i);
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await page
+    .getByRole('button', { name: 'Create agent', exact: true })
+    .press('Enter');
+  await expect(row).toContainText('Created');
+  if ((await row.getAttribute('aria-expanded')) === 'false')
+    await row.press('Enter');
+  await card.getByRole('button', { name: 'Edit' }).press('Enter');
+  const editor = card.getByRole('textbox', { name: 'Instructions' });
+  await expect(editor).toBeFocused();
+  await editor.fill('Compare fence quotes.');
+  await card.getByRole('button', { name: 'Save' }).press('Enter');
+  await expect(card).toContainText('Compare fence quotes.');
+  await card.getByRole('button', { name: 'Open House' }).press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute(
+    'placeholder',
+    'Message House',
+  );
 });

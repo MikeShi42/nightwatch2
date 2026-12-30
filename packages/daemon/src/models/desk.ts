@@ -11,6 +11,8 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import type { Download, ModelList, ModelRef } from '@nightwatch/shared';
+import { accessTo } from '../actions.ts';
+import { hostedSearch, type SearchActivity } from '../web/openai-search.ts';
 import type { Clock } from '../clock.ts';
 import type { Files } from '../files.ts';
 import type { Store } from '../store.ts';
@@ -22,6 +24,12 @@ import type { ModelSettings, ModelSource } from './source.ts';
 /** How long to leave a broken connection before trying the download again. */
 const RETRY_AFTER = 5 * 60_000;
 
+type RecordSearch = (
+  agentId: string,
+  id: string,
+  activity: SearchActivity,
+  urls: string[],
+) => void;
 interface Wanted {
   ref: ModelRef;
   label: string;
@@ -51,6 +59,7 @@ const message = (error: unknown) =>
 /** Which model is in use, and everything it takes to change that. */
 export class ModelDesk {
   #source: ModelSource;
+  #recordSearch: RecordSearch;
   #files: Files;
   #store: Store;
   #clock: Clock;
@@ -76,6 +85,7 @@ export class ModelDesk {
 
   constructor(options: {
     source: ModelSource;
+    recordSearch: RecordSearch;
     files: Files;
     store: Store;
     clock: Clock;
@@ -87,6 +97,7 @@ export class ModelDesk {
     used: (use: ReplyUse) => void;
   }) {
     this.#source = options.source;
+    this.#recordSearch = options.recordSearch;
     this.#files = options.files;
     this.#store = options.store;
     this.#clock = options.clock;
@@ -560,10 +571,31 @@ export class ModelDesk {
           if (ref.effort === 'off') delete options.reasoning;
           else options.reasoning = ref.effort;
         }
-        return watch(
-          provider.streamSimple(model, context, options),
-          this.#speaker(context, options),
-        );
+        const agentId = this.#speaker(context, options);
+        if (
+          ref.provider === 'chatgpt' &&
+          this.#files.settings().cloudSearchProvider === 'model' &&
+          agentId
+        ) {
+          const access = accessTo(
+            this.#files.permissions(agentId),
+            'web.search',
+          );
+          if (
+            access === 'allow' ||
+            (access === 'ask' &&
+              this.#store.get(`grant:${agentId}:web.search`, 0) >
+                this.#clock.now())
+          ) {
+            ({ context, options } = hostedSearch(
+              context,
+              options,
+              (id, activity, urls) =>
+                this.#recordSearch(agentId, id, activity, urls),
+            ));
+          }
+        }
+        return watch(provider.streamSimple(model, context, options), agentId);
       },
     };
   }

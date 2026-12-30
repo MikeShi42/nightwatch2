@@ -3,7 +3,11 @@ import {
   fauxProvider,
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux';
-import type { Message } from '@earendil-works/pi-ai';
+import type {
+  Message,
+  SimpleStreamOptions,
+  Model,
+} from '@earendil-works/pi-ai';
 import type { ModelSource } from '@nightwatch/daemon';
 import type { ModelEffort, ModelGroup, ModelRef } from '@nightwatch/shared';
 
@@ -31,6 +35,10 @@ const others: Record<string, string> = {
  */
 export class ScriptedModel implements ModelSource {
   turns: Turn[] = [];
+  inspectRequest?: (
+    options: SimpleStreamOptions | undefined,
+    model: Model<string>,
+  ) => Promise<string | undefined>;
   #scripts = new Map<string, (Reply | Script)[]>();
   #gates: { reached: () => void; open: Promise<void> }[] = [];
   #faux = fauxProvider({
@@ -74,7 +82,7 @@ export class ScriptedModel implements ModelSource {
 
   #arm() {
     this.#faux.appendResponses([
-      async (context, options) => {
+      async (context, options, _state, model) => {
         this.#arm();
         const gate = this.#gates.shift();
         if (gate) {
@@ -87,6 +95,7 @@ export class ScriptedModel implements ModelSource {
           options?.signal?.addEventListener('abort', stop, { once: true });
           await Promise.race([gate.open, stopped.promise]);
         }
+        const responseId = await this.inspectRequest?.(options, model);
         const turn = { ...describe(context), effort: options?.reasoning };
         this.turns.push(turn);
         const agent = [...this.#scripts.keys()].find(name =>
@@ -96,10 +105,10 @@ export class ScriptedModel implements ModelSource {
         const reply =
           typeof next === 'function' ? await next(turn) : (next ?? 'OK.');
         return typeof reply === 'string'
-          ? fauxAssistantMessage(reply)
+          ? fauxAssistantMessage(reply, responseId ? { responseId } : {})
           : fauxAssistantMessage(
               reply.map(({ call, args }) => fauxToolCall(call, args ?? {})),
-              { stopReason: 'toolUse' },
+              { stopReason: 'toolUse', ...(responseId ? { responseId } : {}) },
             );
       },
     ]);
@@ -209,10 +218,6 @@ export class ScriptedModel implements ModelSource {
     });
     return this.signIn.promise.then(() => void this.signedIn.add('chatgpt'));
   };
-
-  chatGptSearchReady = () => Promise.resolve(this.signedIn.has('chatgpt'));
-  searchWithChatGpt: ModelSource['searchWithChatGpt'] = () =>
-    Promise.resolve([]);
 
   addGeminiKey = (key: string) => {
     if (!key.startsWith('good'))

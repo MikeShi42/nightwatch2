@@ -336,6 +336,7 @@ test('what another program changed is in Settings, and can be undone', async ({
   other.close();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'General' }).click();
   const change = page.getByRole('group', { name: 'Mailroom’s instructions' });
   await expect(change).toContainText('by another program');
   await change.getByRole('button', { name: /Undo/ }).click();

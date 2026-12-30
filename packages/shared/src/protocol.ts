@@ -56,7 +56,14 @@ export type HeldStatus =
   /** The app stopped while this was being carried out, so it may have happened. */
   | 'uncertain';
 
+export type AgentCardDetails = Pick<
+  AgentDetail,
+  'name' | 'instructions' | 'runs' | 'allowed' | 'asks' | 'denied'
+>;
+
 export interface HeldItem {
+  proposedAgent?: AgentCardDetails & { icon: AgentIconValue };
+  createdAgentId?: string;
   key: string;
   label: string;
   detail: string;
@@ -316,7 +323,6 @@ export interface AppState {
   missed: MissedNight | null;
   lastNight: { tokens: number; ran: boolean } | null;
   problems: Problem[];
-  chatGptSearchReady: boolean;
   exaKeySaved: boolean;
   settings: {
     nav: NavMode;

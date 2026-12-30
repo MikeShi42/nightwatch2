@@ -341,6 +341,7 @@ test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
   await night.api.finishSetup();
   const page = await open();
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('tab', { name: 'General' }).click();
   await page.getByRole('button', { name: 'Reset setup' }).click();
   await page.getByRole('button', { name: 'Clear it all' }).click();
   await page.getByRole('button', { name: /Use a model you already/ }).click();

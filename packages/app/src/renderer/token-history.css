@@ -1,5 +1,7 @@
 .usage-chart {
+  --usage-zero: #eefcff;
   --usage-light: #c7f1ff;
+  --usage-mid: #7ca6de;
   --usage-heavy: #3b5cba;
   margin: 12px 0 18px;
   padding: 14px 16px 13px;
@@ -165,4 +167,59 @@
 .usage-chart-pages [aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
+}
+
+/* Mantine runs headless here, so the tooltip brings its own placement.
+   The fixed strategy positions it in viewport coordinates; keeping it out
+   of flow stops it from resizing the page under the pointer. */
+.usage-tooltip {
+  position: fixed;
+  pointer-events: none;
+  box-sizing: border-box;
+  padding: 7px 11px 8px;
+  border: 1px solid #282a33;
+  border-radius: 10px;
+  background: #131417;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.5);
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.usage-tooltip[data-interactive] {
+  pointer-events: auto;
+}
+
+.usage-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.usage-tooltip-time {
+  color: #d3d6e0;
+}
+
+.usage-tooltip-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.usage-tooltip-count strong {
+  color: #f0f1f6;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.usage-tooltip-count span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.usage-tooltip-day {
+  color: var(--muted);
+  font-size: 10px;
 }

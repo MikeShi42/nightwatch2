@@ -75,6 +75,12 @@ async function modelServer(calls: { name: string; args: object }[]) {
   };
 }
 
+test('the shipped daemon bundles one ChatGPT sign-in', async () => {
+  const daemon = await readFile(join(shipped.files, 'daemon.mjs'), 'utf8');
+  expect(daemon).toContain('chatgpt.tokens.use.direct');
+  expect(daemon.includes('https://chatgpt.com/backend-api')).toBe(false);
+});
+
 test('everything agents build with is in the app', async () => {
   using model = await modelServer([
     { name: 'run_code', args: { code: 'return 6 * 7;' } },

@@ -6,7 +6,6 @@ import type {
   ModelRef,
   Settings,
 } from '@nightwatch/shared';
-import type { SearchResult } from '../web/web.ts';
 
 /** The part of settings.json that says which models there are. */
 export type ModelSettings = Pick<
@@ -48,8 +47,6 @@ export interface ModelSource {
     options: { signal: AbortSignal; progress: (done: number) => void },
   ): Promise<void>;
   signInToChatGpt(signal: AbortSignal): Promise<void>;
-  chatGptSearchReady(): Promise<boolean>;
-  searchWithChatGpt(ref: ModelRef, words: string): Promise<SearchResult[]>;
   addGeminiKey(key: string): Promise<void>;
   signOut(provider: 'chatgpt' | 'gemini'): Promise<void>;
   find(repo: string): Promise<ModelFile>;

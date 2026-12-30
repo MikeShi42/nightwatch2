@@ -77,13 +77,25 @@ test('an agent nobody asked for waits for a yes, and shows what it could do', as
   const [held] = await h.pending();
   expect(held?.title).toBe('Create an agent called House');
   expect(held?.items[0]?.body).toContain('Get quotes for the fence.');
-  expect(held?.items[0]?.body).toContain('Asks first:');
+  expect(held?.items[0]?.proposedAgent).toMatchObject({
+    name: 'House',
+    instructions: 'Get quotes for the fence.',
+    allowed: [],
+    asks: [],
+    denied: [],
+  });
   expect(h.api.state().agents).toHaveLength(2);
   await h.api.approve({
     heldId: held?.id ?? '',
     include: ['House'],
     edits: {},
   });
+  await h.restart();
+  const approved = h.api.state().held.find(item => item.id === held?.id);
+  expect(approved?.items[0]?.createdAgentId).toBe('house');
+  expect(approved?.items[0]?.proposedAgent).toEqual(
+    held?.items[0]?.proposedAgent,
+  );
   expect(h.api.state().agents.map(({ name }) => name)).toContain('House');
 });
 

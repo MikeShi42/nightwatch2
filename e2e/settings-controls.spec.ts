@@ -24,6 +24,8 @@ test('Command-comma opens app Settings and moves keyboard focus there', async ({
   const settings = page.getByRole('heading', { name: 'Settings' });
   await expect(settings).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('tab', { name: 'Model' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(
     page.getByRole('searchbox', { name: 'Search models' }),
   ).toBeFocused();
@@ -68,18 +70,42 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   night.model.signIn.resolve();
   await night.daemon.idle();
   await night.api.chooseModel({ provider: 'chatgpt', id: 'best' });
-  await expect(search.getByText('Uses your ChatGPT plan.')).toBeVisible();
+  await expect(
+    search.getByText(
+      'Uses your ChatGPT plan. Manage the connection under Model.',
+    ),
+  ).toBeVisible();
   await expect(provider).toHaveValue('exa');
-  const reconnect = search.getByRole('button', { name: 'Reconnect ChatGPT' });
-  await reconnect.press('Enter');
-  const cancel = search.getByRole('button', { name: 'Cancel sign-in' });
-  await expect(cancel).toBeFocused();
-  await cancel.press('Space');
-  await expect(reconnect).toBeFocused();
+  await expect(search.getByRole('button', { name: /ChatGPT/ })).toHaveCount(0);
 
   await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await expect(provider).toHaveValue('exa');
   await expect(search.getByText('API key saved')).toBeVisible();
+});
+
+test('the model picker manages one ChatGPT connection from the keyboard', async ({
+  night,
+  open,
+}) => {
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const chatGpt = page.getByRole('button', { name: 'ChatGPT', exact: true });
+  await chatGpt.press('Enter');
+  const signIn = page.getByRole('button', { name: 'Sign in to ChatGPT' });
+  const cancel = page.getByRole('button', { name: 'Cancel sign-in' });
+  await signIn.press('Enter');
+  await expect(cancel).toBeFocused();
+  await cancel.press('Space');
+  await expect(signIn).toBeFocused();
+
+  await signIn.press('Space');
+  await expect(cancel).toBeFocused();
+  night.model.signIn.resolve();
+  await expect(chatGpt).toBeFocused();
+  const signOut = page.getByRole('button', { name: 'Sign out', exact: true });
+  await signOut.press('Enter');
+  await expect(signIn).toBeFocused();
+  await expect(signOut).toHaveCount(0);
 });
 
 test('cloud search can use a standalone provider independently of local search', async ({
@@ -108,9 +134,7 @@ test('cloud search can use a standalone provider independently of local search',
       cloudSearchProvider: 'parallel',
       searchProvider: 'duckduckgo',
     });
-  await expect(
-    search.getByRole('button', { name: 'Reconnect ChatGPT' }),
-  ).toHaveCount(0);
+  await expect(search.getByRole('button', { name: /ChatGPT/ })).toHaveCount(0);
   await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await expect(local).toHaveValue('duckduckgo');
   await local.selectOption('exa');
@@ -260,6 +284,25 @@ test('permission and app settings controls keep their shape and keyboard behavio
   await expect(allow).toBeFocused();
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const tabs = page.getByRole('tablist', { name: 'App settings' });
+  const tab = (name: string) => tabs.getByRole('tab', { name });
+  await expect(tabs.getByRole('tab')).toHaveText([
+    'Model',
+    'Usage',
+    'Schedule',
+    'General',
+  ]);
+  await expect(tab('Model')).toHaveAttribute('aria-selected', 'true');
+  await tab('Model').press('End');
+  await expect(tab('General')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Reset setup' })).toBeVisible();
+  await tab('General').press('Home');
+  await expect(tab('Model')).toBeFocused();
+  await tab('Model').press('ArrowRight');
+  await expect(tab('Usage')).toBeFocused();
+  await tab('Usage').press('ArrowRight');
+  await expect(tab('Schedule')).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Schedule' })).toBeVisible();
   const plugged = page.getByRole('switch', { name: 'Only when plugged in' });
   await expect(plugged).toHaveCSS('width', '42px');
   const wasOn = (await plugged.getAttribute('aria-checked')) === 'true';
@@ -385,6 +428,7 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
 
   const page = await open();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Usage' }).click();
   const chart = page.getByRole('region', { name: 'Usage by day' });
   const recovered = chart.getByRole('group', { name: /December 27/ });
   const recorded = recovered.getByRole('button', {
@@ -416,7 +460,7 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
   const historical = chart.getByRole('group', { name: /December 26/ });
   await expect(historical.getByRole('button')).toHaveCount(96);
   const dailyOnly = historical.getByRole('button', { name: /^12:00 AM/ });
-  await expect(dailyOnly).toHaveCSS('background-color', 'rgb(221, 249, 253)');
+  await expect(dailyOnly).toHaveCSS('background-color', 'rgb(238, 252, 255)');
   await dailyOnly.hover();
   await expect(tooltip.getByText('100 tokens for the day')).toBeVisible();
 
@@ -425,7 +469,7 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
   const empty = today.getByRole('button', {
     name: /^10:00 AM – 10:15 AM, 0 tokens/,
   });
-  await expect(empty).toHaveCSS('background-color', 'rgb(221, 249, 253)');
+  await expect(empty).toHaveCSS('background-color', 'rgb(238, 252, 255)');
   await empty.focus();
   await empty.press('ArrowRight');
   const busy = today.getByRole('button', {
@@ -433,7 +477,7 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
   });
   await expect(busy).toBeFocused();
   await expect(busy).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
-  await expect(busy).not.toHaveCSS('background-color', 'rgb(221, 249, 253)');
+  await expect(busy).not.toHaveCSS('background-color', 'rgb(238, 252, 255)');
   await expect(
     tooltip.getByText(`${formatTokens(cached)} from cache`, { exact: true }),
   ).toBeVisible();

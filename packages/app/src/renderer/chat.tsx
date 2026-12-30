@@ -32,7 +32,8 @@ import {
 } from 'react';
 import { General, Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
-import { NewAgentCard, Setup } from './first-run.tsx';
+import { NewAgentCard } from './new-agent-card.tsx';
+import { Setup } from './first-run.tsx';
 import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
 import { DigestCard, inBlocks } from './digest.tsx';

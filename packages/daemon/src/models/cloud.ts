@@ -6,28 +6,24 @@ import {
   type Model,
   type Provider,
 } from '@earendil-works/pi-ai';
-import { registerBunOAuthFlows } from '@earendil-works/pi-ai/bun-oauth';
 import { googleProvider } from '@earendil-works/pi-ai/providers/google';
 import { openaiProvider } from '@earendil-works/pi-ai/providers/openai';
-import { openaiCodexProvider } from '@earendil-works/pi-ai/providers/openai-codex';
-import type { ModelChoice, ModelGroup, ModelRef } from '@nightwatch/shared';
+import type { ModelChoice, ModelGroup } from '@nightwatch/shared';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import * as v from 'valibot';
+// Import the ChatGPT handler directly from the pinned pi-ai build for Electron.
+import { openaiChatGPTOAuth } from '../../node_modules/@earendil-works/pi-ai/dist/auth/oauth/openai-chatgpt.js';
 import { systemClock, type Clock } from '../clock.ts';
 import type { Secrets } from '../keychain.ts';
-import { openAiSearch } from '../web/openai-search.ts';
 import type { OpenModel, Place } from './source.ts';
 
 const exec = promisify(execFile);
-// Pi loads its sign-ins by file name, which doesn't survive bundling.
-registerBunOAuthFlows();
 
 type Cloud = 'chatgpt' | 'gemini';
 /** Pi's names for them. */
 const piId = { chatgpt: 'openai', gemini: 'google' } as const;
-const legacyChatGpt = 'openai-codex';
 const names = { chatgpt: 'ChatGPT', gemini: 'Gemini' } as const;
 const planModels = v.object({
   models: v.array(v.object({ slug: v.string(), visibility: v.string() })),
@@ -53,7 +49,7 @@ export class KeychainCredentials implements CredentialStore {
 
   async list() {
     const found = await Promise.all(
-      [...Object.values(piId), legacyChatGpt].map(async providerId => {
+      Object.values(piId).map(async providerId => {
         const credential = await this.read(providerId);
         return credential && { providerId, type: credential.type };
       }),
@@ -180,9 +176,9 @@ export class CloudModels {
         fileExists: () => Promise.resolve(false),
       },
     });
+    const openai = openaiProvider();
     for (const provider of options.providers ?? [
-      openaiCodexProvider(),
-      openaiProvider(),
+      { ...openai, auth: { oauth: openaiChatGPTOAuth } },
       googleProvider(),
     ])
       this.#models.setProvider(provider);
@@ -197,16 +193,6 @@ export class CloudModels {
 
   #catalog = (provider: string) =>
     [...this.#models.getModels(provider)] as Model<never>[];
-
-  // Existing model connections can continue using Codex while the user grants
-  // Nightwatch separate permission to use their plan through the public API.
-  async #providerFor(cloud: Cloud) {
-    return cloud === 'chatgpt' && (await this.#signedIn(legacyChatGpt))
-      ? legacyChatGpt
-      : piId[cloud];
-  }
-
-  chatGptSearchReady = () => this.#signedIn(piId.chatgpt);
 
   async #modelsOnPlan(token: string) {
     if (this.#planCatalog && this.#planCatalog.until > this.#clock.now())
@@ -249,31 +235,11 @@ export class CloudModels {
     return this.#catalog(provider);
   }
 
-  async searchWithChatGpt(ref: ModelRef, words: string) {
-    const auth = await this.#models
-      .getAuth(piId.chatgpt)
-      .catch(() => undefined);
-    if (!auth?.auth.apiKey)
-      throw new Error(
-        'Connect ChatGPT in Settings → Web search to use OpenAI search.',
-      );
-    const catalog = await this.#modelsOnPlan(auth.auth.apiKey).catch(() => {
-      throw new Error(
-        'Couldn’t load the models on your ChatGPT plan. Try again or reconnect in Settings → Web search.',
-      );
-    });
-    const model =
-      catalog.find(({ id }) => id === ref.id) ?? usualChatGpt(catalog);
-    if (!model)
-      throw new Error('No ChatGPT model is available for web search.');
-    return openAiSearch(words, model.id, auth.auth.apiKey, this.#request);
-  }
-
   place(cloud: Cloud): Place {
+    const providerId = piId[cloud];
     return {
       list: async (): Promise<ModelGroup> => {
-        const provider = await this.#providerFor(cloud);
-        const signedIn = await this.#signedIn(provider);
+        const signedIn = await this.#signedIn(providerId);
         return {
           provider: cloud,
           name: names[cloud],
@@ -285,11 +251,10 @@ export class CloudModels {
               : 'Your API key',
           cloud: true,
           signedIn,
-          models: choices(cloud, await this.#available(provider, signedIn)),
+          models: choices(cloud, await this.#available(providerId, signedIn)),
         };
       },
       open: async (id): Promise<OpenModel> => {
-        const providerId = await this.#providerFor(cloud);
         if (!(await this.#signedIn(providerId)))
           throw new Error(
             cloud === 'chatgpt'
@@ -340,10 +305,7 @@ export class CloudModels {
         'oauth',
         {
           signal,
-          prompt: asked =>
-            asked.type === 'select'
-              ? Promise.resolve('browser')
-              : never(asked.signal),
+          prompt: asked => never(asked.signal),
           notify: event => {
             if (event.type === 'auth_url') void this.#openPage(event.url);
           },
@@ -372,10 +334,7 @@ export class CloudModels {
 
   async signOut(cloud: Cloud) {
     await this.#models.logout(piId[cloud]);
-    if (cloud === 'chatgpt') {
-      this.#planCatalog = undefined;
-      await this.#models.logout(legacyChatGpt);
-    }
+    if (cloud === 'chatgpt') this.#planCatalog = undefined;
   }
 }
 
