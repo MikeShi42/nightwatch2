@@ -114,6 +114,49 @@ waiting, and `nightwatch_conversation` shows every step an agent took.
 - `pnpm check` runs types, lint, formatting and tests.
 - `pnpm e2e` runs the real app. Its windows stay hidden; use `SHOW=1 pnpm e2e`
   to watch. Set `NIGHTWATCH_APP` to a packaged app to test that instead.
-- `pnpm eval:job deals "A tent under $250" gemma4:e4b` runs one job on a real
-  model, with made-up email and calendar and the real web. It reports what
-  happened and never decides whether tests pass.
+
+## Live model evals
+
+`pnpm eval:live --list` lists the built-in scenarios and starter jobs. The
+runner uses the only installed Splash model by default. Use
+`--model splash/owner/model` to select one, pass an Ollama model ID, or set
+`MODEL_SERVER` and use `--model server/model`.
+
+```bash
+pnpm eval:live prompt "What can Mailroom do?"
+pnpm eval:live prompt "Reply with READY" --expect READY
+pnpm eval:live job --job deals --details "A tent under $250"
+pnpm eval:live approval --decision both
+```
+
+Each case gets a fresh workspace with fake accounts. The job scenario uses the
+real web, as before. The runner prints tool and conversation traces and exits
+nonzero if a check fails. A prompt without `--expect` is for inspecting the
+trace. The existing `pnpm eval:job` and `pnpm eval:approval` commands use the
+same runner and still accept their existing arguments.
+
+To add a scenario, default-export an `EvalCase` or an array of cases from a
+TypeScript module and run it with `pnpm eval:live ./path/to/scenario.ts`. The
+runner supplies the harness so a scenario can send messages, inspect state,
+answer approvals, and check what happened. For example, in `evals/my-case.ts`:
+
+```ts
+import type { EvalCase } from './runner.ts';
+
+export default {
+  name: 'main-replies',
+  async run({ harness, setupJob, settle, check }) {
+    await setupJob('inbox');
+    await harness.api.finishSetup();
+    await harness.api.send({ agentId: 'main', text: 'Reply with READY.' });
+    await settle('Waiting for Main');
+    const { entries } = await harness.api.conversation({ agentId: 'main' });
+    check(
+      entries.some(
+        entry => entry.kind === 'agent' && entry.text.includes('READY'),
+      ),
+      'Main replied with READY',
+    );
+  },
+} satisfies EvalCase;
+```

@@ -1,0 +1,176 @@
+import {
+  HiddenBrowser,
+  llamaProgram,
+  realModels,
+  systemClock,
+} from '@nightwatch/daemon';
+import { jobs, type Account } from '@nightwatch/shared';
+import { startHarness, type Harness } from '@nightwatch/testkit';
+import { join } from 'node:path';
+import { evalModel } from './model.ts';
+
+export interface EvalContext {
+  harness: Harness;
+  setupJob: (jobId?: string, details?: string) => Promise<string>;
+  settle: (phase: string) => Promise<void>;
+  check: (ok: boolean, label: string) => boolean;
+}
+
+export interface EvalCase {
+  name: string;
+  start?: string;
+  realWeb?: boolean;
+  run(context: EvalContext): Promise<void>;
+}
+
+async function chooseModel(h: Harness, given: string | undefined) {
+  const { groups } = await h.api.models();
+  const installed =
+    groups.find(group => group.provider === 'splash')?.models ?? [];
+  const [only] = installed;
+  const requested =
+    given ?? (installed.length === 1 && only ? `splash/${only.id}` : undefined);
+  if (!requested) {
+    const choices = installed.map(({ id }) => `splash/${id}`).join(', ');
+    throw new Error(
+      choices
+        ? `Choose a Splash model: ${choices}`
+        : 'No Splash model found. Install one or pass a model ID.',
+    );
+  }
+  const ref = evalModel(requested);
+  const model = groups
+    .find(group => group.provider === ref.provider)
+    ?.models.find(({ id }) => id === ref.id);
+  if (model?.ready !== 'yes')
+    throw new Error(
+      `${ref.provider}/${ref.id} is not available to run. Choose an installed model.`,
+    );
+  console.log(`Loading ${ref.provider}/${ref.id}…`);
+  await h.api.chooseModel(ref);
+}
+
+async function setupJob(h: Harness, jobId = 'inbox', details = '') {
+  const job = jobs.find(each => each.id === jobId);
+  if (!job)
+    throw new Error(`Pick one of: ${jobs.map(each => each.id).join(', ')}`);
+  await h.api.chooseJob({ job: jobId });
+  for (const account of Object.keys(job.accounts) as Account[]) {
+    await h.api.connect({ account, address: 'maya@fernhill.example' });
+    await h.until(state => state[account] !== null);
+  }
+  await h.api.createFirstAgent({ details });
+  const agentId = h.api.state().setup.agentId;
+  if (!agentId) throw new Error(`The ${jobId} agent was not created.`);
+  return agentId;
+}
+
+const turnTimeout = 180_000;
+
+async function settle(h: Harness, phase: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      h.daemon.idle(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `${phase} timed out after ${turnTimeout / 1000} seconds.`,
+              ),
+            ),
+          turnTimeout,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function showTrace(h: Harness) {
+  for (const { id, name } of h.api.state().agents) {
+    const { entries } = await h.api.conversation({ agentId: id });
+    if (!entries.length) continue;
+    console.log(`\n${name} trace`);
+    for (const entry of entries) {
+      if (entry.kind === 'work') {
+        if (entry.cause) console.log(`  ${entry.cause}`);
+        for (const step of entry.steps)
+          console.log(
+            `  ${step.failed ? 'FAILED ' : ''}${step.title} ${step.detail.slice(0, 500)}`,
+          );
+      } else if (
+        entry.kind === 'user' ||
+        entry.kind === 'agent' ||
+        entry.kind === 'error' ||
+        entry.kind === 'note'
+      )
+        console.log(`  ${entry.kind}: ${entry.text.slice(0, 500)}`);
+    }
+  }
+}
+
+async function runCase(test: EvalCase, model: string | undefined) {
+  const started = performance.now();
+  await using h = await startHarness(test.start ? { start: test.start } : {});
+  await h.daemon.close();
+  h.options.models = realModels({
+    data: h.data,
+    program: llamaProgram(),
+    secrets: h.options.servers.secrets,
+  });
+  if (test.realWeb)
+    h.options.web = new HiddenBrowser({
+      clock: systemClock,
+      program: process.execPath,
+      script: join(import.meta.dirname, '../packages/app/dist/browser.cjs'),
+      folder: join(h.data, 'browser'),
+    });
+  await h.restart();
+  if (process.env.MODEL_SERVER)
+    await h.api.setModelServer({ address: process.env.MODEL_SERVER });
+  await chooseModel(h, model);
+  const ready = performance.now();
+  console.log(`Model ready in ${Math.round((ready - started) / 1000)} s`);
+
+  let checks = 0;
+  let failures = 0;
+  try {
+    await test.run({
+      harness: h,
+      setupJob: (id, details) => setupJob(h, id, details),
+      settle: phase => settle(h, phase),
+      check(ok, label) {
+        checks++;
+        if (!ok) failures++;
+        console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`);
+        return ok;
+      },
+    });
+  } finally {
+    await showTrace(h);
+  }
+  const result = checks
+    ? `${checks - failures}/${checks} checks passed`
+    : 'Trace only';
+  console.log(
+    `${result} in ${Math.round((performance.now() - ready) / 1000)} s`,
+  );
+  return failures === 0;
+}
+
+export async function runLive(tests: readonly EvalCase[], model?: string) {
+  let passed = true;
+  for (const test of tests) {
+    console.log(`\n=== ${test.name} ===`);
+    try {
+      if (!(await runCase(test, model))) passed = false;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      passed = false;
+    }
+  }
+  return passed;
+}
