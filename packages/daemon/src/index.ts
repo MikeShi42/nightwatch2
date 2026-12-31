@@ -10,6 +10,7 @@ export type {
   MailAddress,
   MailClient,
   MailMessage,
+  MailFilter,
   MailSummary,
 } from './mail.ts';
 export * from './models/index.ts';

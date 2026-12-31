@@ -39,17 +39,36 @@ function signingKey() {
 test('it lists, reads, drafts, archives and replies', async () => {
   await using box = await mailFixture();
   const mail = himalaya(box.account);
-  const [newest, older] = await mail.list({});
+  const all = { page: 1, size: 10 };
+  const {
+    emails: [newest, older],
+    more,
+  } = await mail.list(all);
+  expect(more).toBe(false);
   expect([newest?.subject, older?.subject]).toEqual([
     'Design review',
     'Digest',
   ]);
-  expect(
-    await mail.list({ since: Date.parse('2026-12-28T12:00:00Z') }),
-  ).toHaveLength(1);
-  expect(await mail.list({ query: 'files were' })).toMatchObject([
-    { subject: 'Digest' },
-  ]);
+  expect(await mail.list({ page: 1, size: 1 })).toMatchObject({
+    emails: [{ subject: 'Design review' }],
+    more: true,
+  });
+  expect(await mail.list({ page: 2, size: 1 })).toMatchObject({
+    emails: [{ subject: 'Digest' }],
+  });
+  expect(await mail.list({ page: 3, size: 1 })).toEqual({
+    emails: [],
+    more: false,
+  });
+  // The rest are older, so a full page is still the last one.
+  const since = Date.parse('2026-12-28T12:00:00Z');
+  expect(await mail.list({ since, page: 1, size: 2 })).toMatchObject({
+    emails: [{ subject: 'Design review' }],
+    more: false,
+  });
+  expect(await mail.list({ ...all, query: 'files were' })).toMatchObject({
+    emails: [{ subject: 'Digest' }],
+  });
 
   const message = await mail.read(newest?.id ?? '');
   expect(message).toMatchObject({
@@ -95,7 +114,7 @@ test('it lists, reads, drafts, archives and replies', async () => {
   );
 
   await mail.archive(older?.id ?? '');
-  expect(await mail.list({})).toHaveLength(1);
+  expect((await mail.list(all)).emails).toHaveLength(1);
   expect(await box.count('All Mail')).toBe(1);
 });
 
@@ -106,7 +125,9 @@ test('Himalaya preserves the signed message for unsubscribe verification', async
       sign(raw, ['From', 'List-Unsubscribe', 'List-Unsubscribe-Post']),
   });
   const mail = himalaya(box.account, undefined, resolve);
-  const [digest] = await mail.list({ query: 'Digest' });
+  const {
+    emails: [digest],
+  } = await mail.list({ query: 'Digest', page: 1, size: 10 });
   expect(
     (await mail.read(digest?.id ?? '', { verifyUnsubscribe: true }))
       .unsubscribe,

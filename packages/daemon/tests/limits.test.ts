@@ -1,5 +1,5 @@
 import { startHarness, type Harness } from '@nightwatch/testkit';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 type Script = Parameters<Harness['model']['script']>[1];
 
@@ -67,9 +67,26 @@ test('a search that finds a lot says so, and goes on', async () => {
     args: { words: 'receipt', ...(page ? { page } : {}) },
   });
   await run(h, [search()], 'OK.');
-  expect(seen(h)).toContain('5 more. Call search_email with page 2.');
+  expect(seen(h)).toContain('There is more. Call search_email with page 2.');
   await run(h, [search(2)], 'OK.');
   expect(seen(h)).toContain('Receipt 29');
+});
+
+test('new email is asked for one page at a time, from code too', async () => {
+  await using h = await ready();
+  const [first] = h.mail.inbox;
+  if (!first) throw new Error('Missing email');
+  h.mail.inbox = Array.from({ length: 60 }, (_, n) => ({
+    ...first,
+    id: `n${n}`,
+    subject: `Note ${n}`,
+  }));
+  const list = vi.spyOn(h.mail, 'list');
+  const code = 'return await tools.list_new_email({ page: 3 });';
+  await run(h, [{ call: 'run_code', args: { code } }], 'OK.');
+  expect(list.mock.calls).toMatchObject([[{ page: 3, size: 25 }]]);
+  expect(seen(h)).toContain('Note 59');
+  expect(seen(h)).toContain('No more.');
 });
 
 test('a long list is advised against, and still shown', async () => {

@@ -1621,8 +1621,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         }
       if (!soon && allowed.gmail?.on)
         try {
-          const found = await mail().list(since === undefined ? {} : { since });
-          detail = `${found.length} waiting`;
+          const { emails, more } = await mail().list({
+            ...(since === undefined ? {} : { since }),
+            page: 1,
+            size: 100,
+          });
+          detail = `${emails.length}${more ? '+' : ''} waiting`;
         } catch {
           // Offline, perhaps. The count is only a help.
         }
