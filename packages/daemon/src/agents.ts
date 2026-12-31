@@ -17,7 +17,11 @@ import {
 } from '@flue/sdk';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { wasCutOff } from './conversation.ts';
 import { inputWithoutMarks, withoutMarks } from './web/openai-search.ts';
+
+/** `cutOff` is set when the final message hit the length limit. Flue calls that done. */
+export type Answer = AgentReply & { cutOff: boolean };
 
 export interface AgentSetup {
   /** "provider/id", as Flue names it. */
@@ -146,16 +150,21 @@ export class Agents {
   async deliver(
     agentId: string,
     message: DeliveredMessageInput,
-  ): Promise<AgentReply> {
+  ): Promise<Answer> {
     const client = this.#client(agentId);
     const admitted = client.dispatch({ message });
     this.#admitted.set(agentId, admitted);
     const receipt = await admitted;
     this.#watch(agentId);
     const reply = await client.read(receipt);
-    this.#views.set(agentId, await client.view());
+    const view = await client.view();
+    this.#views.set(agentId, view);
     this.#changed(agentId);
-    return { ...reply, text: withoutMarks(reply.text) };
+    return {
+      ...reply,
+      text: withoutMarks(reply.text),
+      cutOff: wasCutOff(view, reply.requestId),
+    };
   }
 
   async stopWork(agentId: string) {

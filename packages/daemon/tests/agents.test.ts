@@ -157,6 +157,84 @@ test('agents ask each other, and the answer comes back', async () => {
   }
 });
 
+const CUT_OFF = 'The reply ran out of room and was cut off.';
+const problems = async (h: Harness, agentId: string) =>
+  (await h.api.conversation({ agentId })).entries.flatMap(entry =>
+    entry.kind === 'error' ? [entry.text] : [],
+  );
+
+test('a run whose reply is cut off counts as failed, and Main hears so', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Mailroom',
+    [{ call: 'list_new_email' }],
+    // Half a page, so the tool never runs.
+    { cutOff: [{ call: 'show_page', args: { name: 'Flights' } }] },
+  );
+  h.model.script(
+    'Main',
+    [{ call: 'run_agent', args: { agent: 'inbox' } }],
+    'Mailroom is running.',
+    ({ seen }) => {
+      expect(seen).toContain(`Run outcome for Mailroom: ${CUT_OFF}`);
+      return 'Mailroom was cut off.';
+    },
+  );
+  await h.api.send({ agentId: 'main', text: 'Run Mailroom' });
+  await h.daemon.idle();
+  expect(h.model.unused()).toEqual([]);
+  const { entries, digests } = await h.api.conversation({ agentId: 'inbox' });
+  expect(digests).toEqual([]);
+  expect(entries.slice(-2)).toMatchObject([
+    {
+      kind: 'work',
+      steps: [{}, { title: 'Tried to make a page', note: 'Didn’t work' }],
+    },
+    { kind: 'error', text: CUT_OFF },
+  ]);
+});
+
+test('a chat answer that is cut off says so, and still does later', async () => {
+  await using h = await ready();
+  h.model.script('Mailroom', { cutOff: 'Priya wrote and' }, 'She said yes.');
+  await h.api.send({ agentId: 'inbox', text: 'Who wrote?' });
+  await h.daemon.idle();
+  expect(await said(h, 'inbox')).toEqual(['Priya wrote and']);
+  expect(await problems(h, 'inbox')).toEqual([CUT_OFF]);
+
+  await h.api.send({ agentId: 'inbox', text: 'And?' });
+  await h.daemon.idle();
+  const { entries } = await h.api.conversation({ agentId: 'inbox' });
+  expect(entries.map(({ kind }) => kind)).toEqual([
+    'user',
+    'agent',
+    'error',
+    'user',
+    'agent',
+  ]);
+});
+
+test('an agent that asked another hears that the answer was cut off', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Main',
+    [{ call: 'message_agent', args: { agent: 'inbox', text: 'Who wrote?' } }],
+    'Mailroom is on it.',
+    ({ seen }) => {
+      expect(seen).toContain(`Mailroom answered: ${CUT_OFF}`);
+      return 'Mailroom was cut off.';
+    },
+  );
+  h.model.script('Mailroom', { cutOff: 'Priya wrote and' });
+  await h.api.send({ agentId: 'main', text: 'Who wrote to me?' });
+  await h.daemon.idle();
+  expect(h.model.unused()).toEqual([]);
+  expect(await said(h, 'main')).toEqual([
+    'Mailroom is on it.',
+    'Mailroom was cut off.',
+  ]);
+});
+
 test('a chat keeps the instructions its first run used', async () => {
   await using h = await ready();
   const { agentId } = await h.api.createAgent({ job: 'watch the bike' });

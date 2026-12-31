@@ -1,4 +1,3 @@
-import type { AgentReply } from '@flue/sdk';
 import type {
   ChatEntry,
   Access,
@@ -30,13 +29,14 @@ import {
   Catalog,
   type ActionId,
 } from './actions.ts';
-import { Agents, type AgentSetup } from './agents.ts';
+import { Agents, type AgentSetup, type Answer } from './agents.ts';
 import { Approvals } from './approvals.ts';
 import type { CalendarClient } from './calendar.ts';
 import type { Clock } from './clock.ts';
 import {
   agentMessageSignal,
   askedByUser,
+  CUT_OFF,
   toConversation,
 } from './conversation.ts';
 import { Files } from './files.ts';
@@ -785,7 +785,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       await reportBack(
         from,
         `${name} answered`,
-        `${name} answered: ${reply.text || (outcome(reply) ?? 'Done.')}\nTell the user in one or two sentences if it matters to them.`,
+        `${name} answered: ${outcome(reply) ?? (reply.text || 'Done.')}\nTell the user in one or two sentences if it matters to them.`,
         to,
       );
     };
@@ -1095,8 +1095,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     };
   };
 
-  const outcome = (reply: AgentReply): string | null => {
-    if (reply.status === 'done') return null;
+  const outcome = (reply: Answer): string | null => {
+    if (reply.status === 'done') return reply.cutOff ? CUT_OFF : null;
     if (reply.reason === 'aborted') return 'Stopped.';
     if (reply.reason === 'turn_limit') return 'It took too many steps.';
     return typeof reply.detail === 'string'
