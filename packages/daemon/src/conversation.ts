@@ -36,6 +36,30 @@ export function askedByUser(view: ConversationView | undefined): boolean {
   return last?.type === 'user' && last.message.kind !== 'signal';
 }
 
+export const CUT_OFF = 'The reply ran out of room and was cut off.';
+
+/** Whether the final message answering this request hit the length limit. */
+export function wasCutOff(
+  view: ConversationView,
+  requestId: string | undefined,
+): boolean {
+  const messages = conversationMessages(view);
+  // A long run can push its own request out of the view, which leaves -1.
+  const asked = messages.findIndex(
+    message => message.type === 'user' && message.requestId === requestId,
+  );
+  const after = messages.slice(asked + 1);
+  // Several requests can wait together and share one answer.
+  const answered = after.findIndex(({ type }) => type === 'assistant');
+  const next = after.findIndex(
+    ({ type }, at) => at > answered && type === 'user',
+  );
+  const last = after
+    .slice(0, next === -1 ? undefined : next)
+    .findLast(message => message.type === 'assistant');
+  return last?.type === 'assistant' && last.message.stopReason === 'length';
+}
+
 const resultText = (tool: ToolCallState) =>
   withoutMarks(
     tool.result?.content
@@ -60,6 +84,8 @@ const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
 function step(tool: ToolCallState): WorkStep {
   const { args } = tool;
   const failed = tool.result?.isError ?? false;
+  // A call that ended without a result, such as one cut off, is done too.
+  const underway = !tool.result && tool.status !== 'done';
   const text = resultText(tool);
   const held = text.includes('Waiting for the user');
   const [title, note]: [string, string] = (() => {
@@ -134,16 +160,19 @@ function step(tool: ToolCallState): WorkStep {
       case 'use_database':
         return ['Used its own database', ''];
       case 'build_tool':
+        if (underway) return ['Building a tool', ''];
         return [
           `${text.startsWith('Saved') ? 'Built' : 'Tried to build'} a tool: ${String(args.title)}`,
           '',
         ];
       case 'build_component':
+        if (underway) return ['Building a part for its pages', ''];
         return [
           `${text.startsWith('Saved') ? 'Built' : 'Tried to build'} a part for its pages: ${String(args.name)}`,
           '',
         ];
       case 'show_page':
+        if (underway) return ['Making a page', ''];
         return ['Tried to make a page', 'Didn’t work'];
       case 'see_built':
         return ['Looked at what it built', ''];
@@ -419,6 +448,16 @@ export function toConversation(
       for (const listId of lists) {
         entries.push({ kind: 'list', id: `list-${listId}`, listId, at });
         listShown = true;
+      }
+      if (message.message.stopReason === 'length') {
+        // It was meant to follow a whole reply.
+        suggestion = null;
+        entries.push({
+          kind: 'error',
+          id: `cut-off-${message.id}`,
+          text: CUT_OFF,
+          at,
+        });
       }
     } else if (message.type === 'pi.compaction') {
       entries.push({

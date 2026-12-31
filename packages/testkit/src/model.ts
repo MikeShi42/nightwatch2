@@ -12,7 +12,9 @@ import type { ModelSource } from '@nightwatch/daemon';
 import type { ModelEffort, ModelGroup, ModelRef } from '@nightwatch/shared';
 
 type Args = Parameters<typeof fauxToolCall>[1];
-export type Reply = string | { call: string; args?: Args }[];
+type Said = string | { call: string; args?: Args }[];
+/** `cutOff` is a reply that ran into the length limit after saying that much. */
+export type Reply = Said | { cutOff: Said };
 
 /** What the model is told to do next. `seen` is the newest thing it was shown. */
 export interface Turn {
@@ -106,12 +108,18 @@ export class ScriptedModel implements ModelSource {
         const next = agent ? this.#scripts.get(agent)?.shift() : undefined;
         const reply =
           typeof next === 'function' ? await next(turn) : (next ?? 'OK.');
-        return typeof reply === 'string'
-          ? fauxAssistantMessage(reply, responseId ? { responseId } : {})
-          : fauxAssistantMessage(
-              reply.map(({ call, args }) => fauxToolCall(call, args ?? {})),
-              { stopReason: 'toolUse', ...(responseId ? { responseId } : {}) },
-            );
+        const cutOff = typeof reply === 'object' && 'cutOff' in reply;
+        const said = cutOff ? reply.cutOff : reply;
+        const calls = typeof said !== 'string';
+        return fauxAssistantMessage(
+          calls
+            ? said.map(({ call, args }) => fauxToolCall(call, args ?? {}))
+            : said,
+          {
+            stopReason: cutOff ? 'length' : calls ? 'toolUse' : 'stop',
+            ...(responseId ? { responseId } : {}),
+          },
+        );
       },
     ]);
   }
