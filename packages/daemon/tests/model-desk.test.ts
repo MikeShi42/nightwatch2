@@ -168,7 +168,7 @@ test('a Gemini key never shows up in what the app or files hold', async () => {
   await h.api.addGeminiKey({ key: 'good-secret-key' });
   await h.api.chooseModel({
     provider: 'gemini',
-    id: 'gemini-flash-latest',
+    id: 'gemini-helium',
   });
   const everything = JSON.stringify([h.api.state(), await h.api.models()]);
   expect(everything).not.toContain('good-secret-key');

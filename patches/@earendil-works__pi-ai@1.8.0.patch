@@ -1,0 +1,71 @@
+diff --git a/dist/api/google-shared.js b/dist/api/google-shared.js
+index 42b7af05aad3590cb75b1378d2eb9ac79ad6169f..0cb45de658bb96914fe48db4e8c0198ae04cc8a9 100644
+--- a/dist/api/google-shared.js
++++ b/dist/api/google-shared.js
+@@ -171,6 +171,9 @@ export function requiresToolCallId(modelId) {
+ }
+ function getGeminiMajorVersion(modelId) {
+     // Unanchored like usesGoogleThinkingLevel: some hosts prefix the ID, e.g. randomprefix-gemini-4-argon (#12321).
++    // Helium is a Gemini 4 model without a version in its ID.
++    if (/gemini-helium/i.test(modelId))
++        return 4;
+     const match = modelId.toLowerCase().match(/gemini(?:-live)?-(\d+)/);
+     if (!match)
+         return undefined;
+diff --git a/dist/providers/google.models.js b/dist/providers/google.models.js
+index eda8cef75d95ed3977fda92d3d8b657cf087f9cf..57dcaaac1b8d73e531e9abcfa71698a803412f8f 100644
+--- a/dist/providers/google.models.js
++++ b/dist/providers/google.models.js
+@@ -2,7 +2,51 @@
+ // Do not edit manually - run 'npm run generate-models' to update
+ import values from "./data/google.json" with { type: "json" };
+ import { flattenChatModelCatalog, flattenClassifierModelCatalog, flattenImageModelCatalog } from "../model-catalog.js";
+-export const GOOGLE_MODELS = flattenChatModelCatalog("google", values);
++export const GOOGLE_MODELS = {
++    ...flattenChatModelCatalog("google", values),
++    "gemini-helium": {
++        "id": "gemini-helium",
++        "name": "Gemini Helium",
++        "api": "google-generative-ai",
++        "provider": "google",
++        "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
++        "reasoning": true,
++        "input": [
++            "text",
++            "image"
++        ],
++        "cost": {
++            "input": 1.5,
++            "output": 7.5,
++            "cacheRead": 0.075,
++            "cacheWrite": 0
++        },
++        "contextWindow": 1048576,
++        "maxTokens": 65536,
++        "thinkingLevelMap": {
++            "off": null,
++            "minimal": "minimal",
++            "low": "low",
++            "medium": "medium",
++            "high": "high",
++            "xhigh": "xhigh",
++            "max": null
++        },
++        "inputLimits": {
++            "maxRequestBytes": 20971520,
++            "images": {
++                "maxPerRequest": 3600,
++                "resize": {
++                    "maxWidth": 2000,
++                    "maxHeight": 2000,
++                    "maxBytes": 4718592,
++                    "jpegQuality": 80
++                }
++            }
++        },
++        "type": "chat"
++    },
++};
+ export const GOOGLE_IMAGE_MODELS = flattenImageModelCatalog("google", values);
+ export const GOOGLE_CLASSIFIER_MODELS = flattenClassifierModelCatalog("google", values);
+ //# sourceMappingURL=google.models.js.map

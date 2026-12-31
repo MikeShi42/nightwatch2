@@ -89,6 +89,14 @@ const newestFirst = (a: Model<never>, b: Model<never>) =>
   versions.compare(version(b.name), version(a.name)) ||
   b.cost.output - a.cost.output;
 
+/** Google's current models, in its own order, and what each is good at. */
+const geminiNotes = {
+  'gemini-4-carbon': 'Most capable, slower',
+  'gemini-4-neon': 'Capable',
+  'gemini-helium': 'Recommended, fast',
+  'gemini-3.5-flash-lite': 'Fastest, cheapest',
+};
+
 /** Chat models worth showing, with the current ones first. */
 function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
   const choice = (id: string, label: string, note: string): ModelChoice => ({
@@ -99,15 +107,15 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
     ready: 'yes',
   });
   if (cloud === 'gemini')
-    return [
-      choice('gemini-flash-latest', 'Gemini Flash', 'Fast, always the newest'),
-      choice('gemini-pro-latest', 'Gemini Pro', 'Slower, most capable'),
-      choice('gemini-flash-lite-latest', 'Gemini Flash Lite', 'Cheapest'),
-      ...models
-        .filter(({ id }) => /^gemini-[\d.]+-(?!.*(preview|robotics))/.test(id))
-        .sort(newestFirst)
-        .map(({ id, name }) => choice(id, name, '')),
-    ];
+    return Object.entries(geminiNotes).flatMap(([id, note]) =>
+      models
+        .filter(model => model.id === id)
+        .map(({ name }) => ({
+          ...choice(id, name, note),
+          best: id === 'gemini-helium',
+          featured: true,
+        })),
+    );
   const sorted = [...models].sort(newestFirst);
   const usual = usualChatGpt(sorted);
   const newest = version(sorted[0]?.name ?? '');

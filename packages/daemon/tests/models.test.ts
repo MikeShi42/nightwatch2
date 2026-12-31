@@ -1,5 +1,10 @@
 import { createModels } from '@earendil-works/pi-ai';
 import {
+  requiresToolCallId,
+  usesGoogleThinkingLevel,
+} from '@earendil-works/pi-ai/api/google-shared';
+import { googleProvider } from '@earendil-works/pi-ai/providers/google';
+import {
   CloudModels,
   download,
   Llama,
@@ -596,7 +601,7 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
   const cloud = make();
   const gemini = cloud.place('gemini');
   expect(await gemini.list()).toMatchObject({ signedIn: false, cloud: true });
-  await expect(gemini.open('gemini-flash-latest')).rejects.toThrow('Add your');
+  await expect(gemini.open('gemini-helium')).rejects.toThrow('Add your');
   await expect(cloud.addGeminiKey('bad')).rejects.toThrow('didn’t accept');
   expect(kept.size).toBe(0);
   await cloud.addGeminiKey('good');
@@ -604,7 +609,7 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
   // Another start of the daemon finds it again.
   const later = make().place('gemini');
   expect(await later.list()).toMatchObject({ signedIn: true });
-  const { provider } = await later.open('gemini-flash-latest');
+  const { provider } = await later.open('gemini-helium');
   const found = await provider.auth.apiKey?.resolve({
     ctx: {
       env: () => Promise.resolve(undefined),
@@ -615,6 +620,31 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
   expect(found?.auth.apiKey).toBe('good');
   await cloud.signOut('gemini');
   expect(kept.size).toBe(0);
+});
+
+test('Gemini lists Google’s current models and suggests Helium', async () => {
+  const { secrets } = memorySecrets();
+  const group = await new CloudModels({ secrets }).place('gemini').list();
+  const models = group?.models ?? [];
+  expect(models.map(({ id, label, note }) => [id, label, note])).toEqual([
+    ['gemini-4-carbon', 'Gemini 4 Carbon', 'Most capable, slower'],
+    ['gemini-4-neon', 'Gemini 4 Neon', 'Capable'],
+    ['gemini-helium', 'Gemini Helium', 'Recommended, fast'],
+    ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'Fastest, cheapest'],
+  ]);
+  expect(models.filter(({ best }) => best).map(({ id }) => id)).toEqual([
+    'gemini-helium',
+  ]);
+  expect(models.every(({ featured }) => featured)).toBe(true);
+});
+
+test('Gemini Helium is sent thinking levels and tool call IDs', () => {
+  const model = googleProvider()
+    .getModels()
+    .find(({ id }) => id === 'gemini-helium');
+  if (!model) throw new Error('Gemini Helium is missing.');
+  expect(usesGoogleThinkingLevel(model)).toBe(true);
+  expect(requiresToolCallId(model.id)).toBe(true);
 });
 
 test('a saved Codex credential requires signing in to ChatGPT again', async () => {

@@ -286,7 +286,7 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
 test('built-in mode uses local search for a cloud model without built-in search', async () => {
   await using h = await dealWatch();
   await h.api.addGeminiKey({ key: 'good-fixture-key' });
-  await h.api.chooseModel({ provider: 'gemini', id: 'gemini-flash-latest' });
+  await h.api.chooseModel({ provider: 'gemini', id: 'gemini-helium' });
   await run(h, [{ call: 'search_web', args: { words: 'tents' } }], 'Done.');
   expect(h.web.searched).toEqual(['tents']);
 });

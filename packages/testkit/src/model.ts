@@ -189,13 +189,13 @@ export class ScriptedModel implements ModelSource {
           signedIn: this.signedIn.has(provider),
           models: [
             {
-              id: provider === 'chatgpt' ? SOL : 'gemini-flash-latest',
+              id: provider === 'chatgpt' ? SOL : 'gemini-helium',
               best: provider === 'chatgpt',
               efforts:
                 provider === 'chatgpt'
                   ? (['low', 'high'] satisfies ModelEffort[])
                   : [],
-              label: provider === 'chatgpt' ? 'GPT-6.2 Sol' : 'Gemini Flash',
+              label: provider === 'chatgpt' ? 'GPT-6.2 Sol' : 'Gemini Helium',
               note: '',
               size: null,
               ready: 'yes' as const,
