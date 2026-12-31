@@ -223,19 +223,9 @@ export function buildTools(
           80,
           'The one thing to know. Example: You’re $96 ahead so far',
         ),
-        body: v.pipe(
-          v.string(),
-          v.trim(),
-          v.minLength(1),
-          v.maxLength(40_000),
-          v.description(
-            [
-              'The page below the headline, in MDX: Markdown for words, lists and tables, with components between them for numbers and charts, such as <Stats items={[{ value: 96, name: "Left" }]} />. Give components plain values only. No imports, variables or code. Link to sources inline, where you use them. Only https links open.',
-              'Components, with what they take:',
-              ...READY_LINES,
-              ...mine,
-            ].join('\n'),
-          ),
+        add_to_user_list: v.pipe(
+          v.optional(v.boolean(), true),
+          v.description('Puts the page on the user’s list'),
         ),
         buttons: v.pipe(
           v.optional(
@@ -254,14 +244,29 @@ export function buildTools(
             ),
           ),
         ),
-        on_list: v.pipe(
-          v.optional(v.boolean(), false),
+        body: v.pipe(
+          v.string(),
+          v.trim(),
+          v.minLength(1),
+          v.maxLength(40_000),
           v.description(
-            'Also put it on their list, when they didn’t just ask for it',
+            [
+              'The page below the headline, in MDX: Markdown for words, lists and tables, with components between them for numbers and charts, such as <Stats items={[{ value: 96, name: "Left" }]} />. Give components plain values only. No imports, variables or code. Link to sources inline, where you use them. Only https links open.',
+              'Components, with what they take:',
+              ...READY_LINES,
+              ...mine,
+            ].join('\n'),
           ),
         ),
       }),
-      async run({ name, headline, on_list: onList, body, buttons, replaces }) {
+      async run({
+        name,
+        headline,
+        add_to_user_list: onList,
+        buttons,
+        replaces,
+        body,
+      }) {
         const replacedId = replaces?.trim().replace(/^page:/, '');
         const old = replacedId ? store.latestPage(replacedId) : undefined;
         if (replacedId && old?.agentId !== agentId)
@@ -324,7 +329,7 @@ export function buildTools(
           old
             ? 'The user now sees this instead of the earlier page.'
             : 'The user can see it now.',
-          listed,
+          listed && `${listed} No need to tell_user about it.`,
           'If you have to correct it, call show_page with replaces set to this id, so they don’t get two.',
           `page:${page.id}`,
         ]

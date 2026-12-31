@@ -56,7 +56,7 @@ export const listTools = (
           ),
           v.maxLength(50),
           v.description(
-            'A few short ones, up to 8. For a comparison or research, use show_page with on_list instead.',
+            'A few short ones, up to 8. For a comparison or research, use show_page instead. It puts the page on their list.',
           ),
         ),
       ),

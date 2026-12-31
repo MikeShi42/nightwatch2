@@ -39,7 +39,7 @@ const report = (code: string): Calls => [
     },
   },
 ];
-const show = (extra: { on_list?: boolean } = {}): Calls => [
+const show = (extra: { add_to_user_list?: boolean } = {}): Calls => [
   {
     call: 'show_page',
     args: {
@@ -69,12 +69,7 @@ test('a report on the list opens, changes on request, and can go back', async ({
     report(
       `function MonthReport({ rows }) { return <div><p>${words}</p><Bars title="Spent this month" legend="your plan" rows={rows} /></div>; }`,
     );
-  night.model.script(
-    'Mailroom',
-    look('A pie chart'),
-    show({ on_list: true }),
-    'Done.',
-  );
+  night.model.script('Mailroom', look('A pie chart'), show(), 'Done.');
   await night.api.send({ agentId: 'inbox', text: 'How was December?' });
   await night.daemon.idle();
   const page = await open();
@@ -88,7 +83,13 @@ test('a report on the list opens, changes on request, and can go back', async ({
     card.frameLocator('iframe').getByText('A pie chart'),
   ).toBeVisible();
 
-  night.model.script('Mailroom', look('Just bars'), show(), 'Changed.');
+  night.model.script(
+    'Mailroom',
+    look('Just bars'),
+    // The user asked for it right here.
+    show({ add_to_user_list: false }),
+    'Changed.',
+  );
   await page.getByLabel('Message').fill('Drop the pie chart.');
   await page.getByLabel('Message').press('Enter');
   await expect(card).toHaveCount(2);
@@ -140,7 +141,6 @@ From $2,014, says [Cathay](https://cathay.example/fares).
 [Run](javascript:alert(1)) <b>raw</b>
 
 <Stats items={[{ name: "Hours", value: 1 }]} />`,
-          on_list: true,
         },
       },
     ],
@@ -196,7 +196,7 @@ test('a report alone is not listed again under itself, and opens from Main', asy
   open,
 }) => {
   await ready(night);
-  night.model.script('Mailroom', bars, show({ on_list: true }), long);
+  night.model.script('Mailroom', bars, show(), long);
   await night.api.send({ agentId: 'inbox', text: 'How was December?' });
   await night.daemon.idle();
   const page = await open();
@@ -222,7 +222,7 @@ test('a report among several things is listed, and Open goes up to it', async ({
   night.model.script(
     'Mailroom',
     bars,
-    show({ on_list: true }),
+    show(),
     [
       {
         call: 'tell_user',
@@ -262,7 +262,7 @@ test('a report left on an earlier list still opens from Main', async ({
   open,
 }) => {
   await ready(night);
-  night.model.script('Mailroom', bars, show({ on_list: true }), long);
+  night.model.script('Mailroom', bars, show(), long);
   await night.api.send({ agentId: 'inbox', text: 'How was December?' });
   await night.daemon.idle();
   night.model.script(

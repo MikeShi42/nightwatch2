@@ -165,7 +165,6 @@ const page = {
   headline: 'You’re $96 ahead so far',
   body: '<MonthReport left={96} />',
   buttons: ['Raise dining to $450'],
-  on_list: true,
 };
 
 test('a run says why it started before anything it made', async () => {
@@ -205,7 +204,6 @@ const report = {
   name: 'China flights',
   headline: 'Fly out March 29',
   body: 'Two stops.',
-  on_list: true,
 };
 const idIn = (heard: string) => / page:([\w-]+)/.exec(heard)?.[1] ?? '';
 const pagesOf = async (h: Harness) =>
@@ -225,7 +223,7 @@ test('a corrected page takes the place of the one before', async () => {
       name: 'China flights, fixed',
       headline: 'Fly out March 30',
       // It stays on the list without being asked to.
-      on_list: false,
+      add_to_user_list: false,
       replaces: first,
     }),
   );
@@ -252,6 +250,18 @@ test('a corrected page takes the place of the one before', async () => {
   expect(await h.pending()).toHaveLength(2);
 });
 
+test('a page goes on the list unless the agent says not to', async () => {
+  await using h = await ready();
+  const { name, headline, body } = report;
+  await use(h, 'show_page', { name, headline, body, add_to_user_list: false });
+  expect(await h.pending()).toEqual([]);
+  const heard = await use(h, 'show_page', { name, headline, body });
+  expect(heard).toContain('on the list');
+  expect(await h.pending()).toMatchObject([
+    { component: 'page', title: name, pageId: idIn(heard) },
+  ]);
+});
+
 test('a page the user opened from the list still opens once corrected', async () => {
   await using h = await ready();
   const first = idIn(await use(h, 'show_page', report));
@@ -262,7 +272,7 @@ test('a page the user opened from the list still opens once corrected', async ()
     await use(h, 'show_page', {
       ...report,
       headline: 'Fly out March 30',
-      on_list: false,
+      add_to_user_list: false,
       replaces: first,
     }),
   );
