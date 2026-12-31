@@ -20,12 +20,13 @@ export async function buildApp() {
  * Shows a workspace in the real app until its window closes. The harness must
  * be serving, so the app joins it and never starts a daemon with real accounts.
  */
-export async function openInApp(h: Harness) {
+export async function openInApp(h: Harness, name: string, agent = 'main') {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     NIGHTWATCH_HOME: h.options.home,
     NIGHTWATCH_DATA: h.data,
-    NIGHTWATCH_EVAL: '1',
+    NIGHTWATCH_EVAL: name,
+    NIGHTWATCH_EVAL_AGENT: agent,
   };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = spawn(
@@ -44,7 +45,9 @@ export async function openInApp(h: Harness) {
     h.clock.advance(now - last);
     last = now;
   }, 1000);
-  console.log('Opened in Nightwatch. Close its window to finish.');
+  console.log(
+    'Opened in Nightwatch, in a window marked “Eval”. Close it to finish.',
+  );
   try {
     await once(app, 'exit');
   } finally {

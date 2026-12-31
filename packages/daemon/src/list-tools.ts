@@ -1,25 +1,18 @@
 import * as v from 'valibot';
 import type { HeldAction } from '@nightwatch/shared';
 import type { Filed } from './filed.ts';
-import { clip, tool, type AnyTool } from './tool.ts';
+import { prose, tool, type AnyTool } from './tool.ts';
 
-const short = (most: number, about: string) =>
-  v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.transform(text => clip(text.trim(), most)),
-    v.description(about),
-  );
 const item = {
-  title: short(
-    80,
-    'The fact or the decision, in under 50 characters. Example: Electric bill is due Friday',
+  title: prose(
+    50,
+    'The fact or the decision. Example: Electric bill is due Friday',
   ),
-  reason: short(160, 'One short line on why now. Example: $84'),
+  reason: prose(160, 'One short line on why now. Example: $84'),
   topic: v.pipe(
     v.string(),
     v.minLength(1),
-    v.maxLength(80),
+    v.maxLength(200),
     v.toLowerCase(),
     v.description(
       'A short name for the subject, such as electric-bill. Use the same one again to update it.',
@@ -56,9 +49,13 @@ export const listTools = (
       facts: v.optional(
         v.pipe(
           v.array(
-            v.object({ name: short(40, 'What'), value: short(60, 'How much') }),
+            v.object({
+              name: prose(40, 'What the fact is about. Example: Amount'),
+              value: prose(100, 'The fact itself. Example: $84'),
+            }),
           ),
-          v.maxLength(8),
+          v.maxLength(50),
+          v.description('Up to 8 is easy to read'),
         ),
       ),
       link: v.optional(
@@ -75,7 +72,7 @@ export const listTools = (
       emails: v.optional(
         v.pipe(
           v.array(v.string()),
-          v.maxLength(10),
+          v.maxLength(100),
           v.description(
             'Ids of the emails it is about. The user can then read them and archive them with one press.',
           ),
@@ -84,19 +81,10 @@ export const listTools = (
       offer: v.optional(
         v.pipe(
           v.object({
-            label: v.pipe(
-              v.string(),
-              v.minLength(1),
-              v.maxLength(30),
-              v.description('The button, starting with a verb'),
-            ),
-            does: v.pipe(
-              v.string(),
-              v.minLength(1),
-              v.maxLength(140),
-              v.description(
-                'What you will do and what the user gets, as the end of “I will …”',
-              ),
+            label: prose(30, 'The button, starting with a verb'),
+            does: prose(
+              140,
+              'What you will do and what the user gets, as the end of “I will …”',
             ),
           }),
           v.description(
@@ -131,19 +119,19 @@ export const listTools = (
       answers: v.pipe(
         v.array(
           v.object({
-            name: short(50, 'The answer'),
-            detail: v.optional(short(60, 'One fact that sets it apart')),
-            value: v.optional(short(20, 'Such as a price')),
+            name: prose(50, 'The answer'),
+            detail: v.optional(prose(60, 'One fact that sets it apart')),
+            value: v.optional(prose(20, 'Such as a price')),
           }),
         ),
         v.minLength(2),
-        v.maxLength(6),
+        v.maxLength(50),
       ),
       button: v.optional(
-        short(30, 'What happens to the picked one. Example: Accept by email'),
+        prose(30, 'What happens to the picked one. Example: Accept by email'),
       ),
       other_button: v.optional(
-        short(
+        prose(
           30,
           'Another thing to do with it. Example: Ask for a better price',
         ),
@@ -171,7 +159,7 @@ export const listTools = (
     input: v.object({
       ...item,
       fix: v.optional(
-        short(30, 'What you do if they press it. Example: Try again'),
+        prose(30, 'What you do if they press it. Example: Try again'),
       ),
     }),
     run: ({ fix, ...rest }) =>
@@ -199,11 +187,11 @@ export const suggestTool = (agentId: string, filed: Filed) =>
       'Offer to set something up, when the user keeps asking for the same thing. Rarely. Never to fill space.',
     input: v.object({
       ...item,
-      title: short(
+      title: prose(
         60,
         'The offer as a question. Example: Want an agent to plan dinners?',
       ),
-      reason: short(
+      reason: prose(
         200,
         'What you noticed and what it would do, in one or two sentences',
       ),
@@ -217,9 +205,9 @@ export const nextStepsTool = tool({
     'Show one to three buttons under your reply, each something the user is likely to ask you next. Call it before your final reply, and only when there is a clear next step.',
   input: v.object({
     ideas: v.pipe(
-      v.array(short(40, 'In the user’s words. Example: Draft the email')),
+      v.array(prose(40, 'In the user’s words. Example: Draft the email')),
       v.minLength(1),
-      v.maxLength(3),
+      v.maxLength(10),
     ),
   }),
   run: () => 'They will be shown under your reply. Now write the reply.',

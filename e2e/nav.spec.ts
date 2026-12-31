@@ -64,10 +64,11 @@ test('switches modes with the same agent button and reveals lines on hover and f
 });
 
 test('marks only windows that an eval opened', async ({ night, open }) => {
-  const app = await openApp(night.options, { NIGHTWATCH_EVAL: '1' });
+  const app = await openApp(night.options, { NIGHTWATCH_EVAL: 'job/inbox' });
   try {
     const nav = app.page.getByRole('navigation', { name: 'Agents' });
     await expect(nav.getByText('Eval', { exact: true })).toBeVisible();
+    await expect(app.page.getByRole('note')).toContainText('Eval: job/inbox');
     if (process.env.SCREENS)
       await app.page.screenshot({ path: `${process.env.SCREENS}/eval.png` });
     await nav.getByRole('button', { name: 'Show constellations' }).click();

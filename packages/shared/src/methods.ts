@@ -1,5 +1,7 @@
 import * as v from 'valibot';
 import {
+  MOST_NAME,
+  MOST_TEXT,
   AccessSchema,
   CloudSearchProviderSchema,
   ModelRefSchema,
@@ -13,7 +15,7 @@ import type { ApiInput, ApiMethod } from './protocol.ts';
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 const agent = v.object({ agentId: id });
 const none = v.undefined();
-const words = v.pipe(v.string(), v.maxLength(200));
+const words = v.pipe(v.string(), v.maxLength(MOST_TEXT));
 const whole = v.pipe(v.number(), v.integer(), v.minValue(0));
 const days = (low: number, high: number) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
@@ -45,7 +47,7 @@ export const AppMethods = {
   chooseJob: v.union([
     v.object({ job: v.picklist(jobs.map(job => job.id)) }),
     v.object({
-      text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
+      text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100_000)),
     }),
   ]),
   pickAnother: none,
@@ -62,7 +64,7 @@ export const AppMethods = {
   removeServer: v.object({ id }),
   whoUses: none,
   createFirstAgent: v.object({
-    details: v.pipe(v.string(), v.maxLength(4000)),
+    details: v.pipe(v.string(), v.maxLength(100_000)),
     also: v.optional(v.pipe(v.array(id), v.maxLength(50))),
   }),
   finishSetup: none,
@@ -86,7 +88,7 @@ export const AppMethods = {
     text: v.pipe(v.string(), v.maxLength(100_000)),
   }),
   createAgent: v.object({
-    job: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(2000)),
+    job: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100_000)),
   }),
   archiveAgent: agent,
   restoreAgent: agent,
@@ -96,7 +98,7 @@ export const AppMethods = {
   updateAgent: v.object({
     agentId: id,
     name: v.optional(
-      v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)),
+      v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(MOST_NAME)),
     ),
     paused: v.optional(v.boolean()),
     whenBusy: v.optional(v.picklist(['wait', 'run'])),

@@ -27,7 +27,14 @@ const noRealTime = [
 ];
 
 export default ts.config(
-  { ignores: ['**/dist/**', '**/node_modules/**', 'test-results/**'] },
+  {
+    ignores: [
+      '**/dist/**',
+      '**/node_modules/**',
+      'test-results/**',
+      'evals/private/**',
+    ],
+  },
   js.configs.recommended,
   ...ts.configs.strictTypeChecked,
   {

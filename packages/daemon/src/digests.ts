@@ -20,6 +20,8 @@ interface Stored {
 }
 
 const MOST_KEPT = 200;
+/** Shared by the updates in a summary, so a small model can take them all. */
+const MOST_SOURCE = 60_000;
 /** The newest updates a summary is made from. */
 const MOST_READ = 30;
 
@@ -132,17 +134,18 @@ export class Digests {
     if (!digest) throw new Error('Those updates are gone.');
     // Always from the updates themselves, so mistakes can't build up.
     const { updates } = digest;
-    const source = updates
-      .slice(-MOST_READ)
+    const newest = updates.slice(-MOST_READ);
+    const each = Math.floor(MOST_SOURCE / newest.length);
+    const source = newest
       .map(({ text, at }) => {
         const when = new Date(at).toLocaleString('en-US', {
           dateStyle: 'full',
           timeStyle: 'short',
         });
-        return `${when}\n${clip(text, 800)}`;
+        return `${when}\n${clip(text, each)}`;
       })
       .join('\n\n');
-    const text = clip((await this.#write(brief(agentId), source)).trim(), 600);
+    const text = (await this.#write(brief(agentId), source)).trim();
     const known = new Set(numbers(source));
     if (!text || numbers(text).some(number => !known.has(number)))
       throw new Error(

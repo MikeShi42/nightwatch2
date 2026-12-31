@@ -33,7 +33,7 @@ function Drawing(props: {
         void call('pageFailed', {
           pageId: id,
           component: String(said.component),
-          error: said.error.slice(0, 500),
+          error: said.error.slice(0, 2000),
         }).catch(() => undefined);
     };
     window.addEventListener('message', hear);

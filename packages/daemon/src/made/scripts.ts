@@ -6,12 +6,12 @@ import {
 import type { MadeInput } from '@nightwatch/shared';
 import { pathToFileURL } from 'node:url';
 import { beside } from '../beside.ts';
-import { clip, type AnyTool } from '../tool.ts';
+import { clip, cut, type AnyTool } from '../tool.ts';
 
 /** Working out something is quick. Waiting for pages or email is not. */
 const LONGEST = 3 * 60_000;
 const MEMORY = 128 * 1024 * 1024;
-const MOST_OUTPUT = 8000;
+const MOST_OUTPUT = 20_000;
 
 const wasm = beside('quickjs.wasm');
 const worker = beside('codemode-worker.mjs');
@@ -70,14 +70,15 @@ export function resultInWords(result: CodemodeResult): string {
         ? result.value
         : JSON.stringify(result.value, null, 1),
     );
-  return clip(
+  return cut(
     lines.join('\n') || 'It ran, and gave nothing back.',
     MOST_OUTPUT,
+    'Return less to see it all.',
   );
 }
 
 export const scriptError = (result: CodemodeResult): string | null =>
-  result.ok ? null : clip(result.error.message, 500);
+  result.ok ? null : clip(result.error.message, 2000);
 
 /** The inputs a tool declared, as the schema models are shown. */
 export function inputSchema(inputs: MadeInput[]) {

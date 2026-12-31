@@ -21,6 +21,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { evalRun } from './eval-run.ts';
 import { NewAgent } from './agent-pages.tsx';
 import { paintAurora, watchAurora } from './aurora.ts';
 import { inCloud } from './models.tsx';
@@ -130,9 +131,6 @@ function AgentButton({
   );
 }
 
-/** Set by the main process when an eval opened this window. */
-const isEval = new URLSearchParams(location.search).has('eval');
-
 export function Nav({
   state,
   page,
@@ -226,7 +224,7 @@ export function Nav({
         >
           Nightwatch
         </UnstyledButton>
-        {isEval && (
+        {evalRun && (
           <span className="eval-badge" title="Eval run with fake accounts">
             Eval
           </span>

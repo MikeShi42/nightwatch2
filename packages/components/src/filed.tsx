@@ -253,12 +253,12 @@ function ChoiceOptions({
             />
           )}
           <span className="nw-grow">
-            <span className="nw-line nw-medium">{option.name}</span>
-            {option.detail && (
-              <span className="nw-line nw-muted">{option.detail}</span>
-            )}
+            <span className="nw-medium">{option.name}</span>
+            {option.detail && <span className="nw-muted">{option.detail}</span>}
           </span>
-          {option.value && <span className="nw-medium">{option.value}</span>}
+          {option.value && (
+            <span className="nw-option-value nw-medium">{option.value}</span>
+          )}
         </Row>
       ))}
     </div>

@@ -149,6 +149,35 @@ fails. A prompt without `--expect` is for inspecting the trace. The existing
 `pnpm eval:job` and `pnpm eval:approval` commands use the same runner and still
 accept their existing arguments.
 
+### Evals from your own agents
+
+```bash
+pnpm eval:save
+pnpm eval:save mailroom --list
+pnpm eval:save mailroom my-case --turn 4
+pnpm eval:run my-case
+```
+
+`eval:save` alone lists your agents. With a name, it copies your agents and one
+thing an agent was asked to do, with the email and events it had seen, into
+`evals/private/my-case`. It only reads from Nightwatch, which must be running.
+Git ignores the folder, since it holds real email. Edit its files to try a
+change. Put what the agent should have done in `expected.md`; `original.md` has
+what it did.
+
+`eval:run` replays the case with fake accounts and the model it was saved with,
+then opens the agent's chat in a separate app window with a yellow “Eval” bar.
+Use `--model` for another model or `--no-open` to stay in the terminal. A
+`checks.ts` in the folder can default-export an async function that gets
+`{ harness, agentId, check }`.
+
+A replay starts a new chat, without what was said before. Email the agent only
+listed has no text, a long email has only the parts it read, and memory is as it
+was when you saved. The accounts are fake, but the web and any links in the
+email are real.
+
+### Scenarios
+
 To add a scenario, default-export an `EvalCase` or an array of cases from a
 TypeScript module and run it with `pnpm eval:live ./path/to/scenario.ts`. The
 runner supplies the harness so a scenario can send messages, inspect state,
