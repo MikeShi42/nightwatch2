@@ -1,3 +1,4 @@
+import type { Form, FormValues } from './form.ts';
 import type {
   Access,
   AgentIconValue,
@@ -10,6 +11,7 @@ import type {
   SearchProvider,
 } from './config.ts';
 import type { MadeKind, PageView } from './made.ts';
+import type { SkillDetail, SkillList } from './skills.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
@@ -60,7 +62,7 @@ export type HeldStatus =
 
 export type AgentCardDetails = Pick<
   AgentDetail,
-  'name' | 'instructions' | 'runs' | 'allowed' | 'asks' | 'denied'
+  'name' | 'instructions' | 'skills' | 'runs' | 'allowed' | 'asks' | 'denied'
 >;
 
 export interface HeldItem {
@@ -102,6 +104,8 @@ export interface HeldAction {
     | 'update'
     | 'question'
     | 'choice'
+    /** Several things to fill in. */
+    | 'form'
     | 'problem'
     | 'suggestion'
     /** A page an agent made. */
@@ -121,6 +125,7 @@ export interface HeldAction {
     detail?: string | undefined;
     value?: string | undefined;
   }[];
+  form?: Form;
   link?: { label: string; url: string };
   pageId?: string;
   /** A second thing the user can do with it. */
@@ -469,6 +474,8 @@ export interface AgentDetail {
   name: string;
   instructions: string;
   memory: string;
+  /** Names of the skills it can load. */
+  skills: string[];
   /** Plain-word summary of the schedule. */
   runs: string;
   times: { id: string; when: string; task: string }[];
@@ -577,6 +584,25 @@ export interface Api {
   agent(input: { agentId: string }): AgentDetail;
   setInstructions(input: { agentId: string; text: string }): void;
   setMemory(input: { agentId: string; text: string }): void;
+  skills(): SkillList;
+  skill(input: { name: string }): SkillDetail;
+  createSkill(input: {
+    name: string;
+    description: string;
+    instructions: string;
+  }): { name: string };
+  /** One that isn't the user's own is copied first, and the copy is used. */
+  changeSkill(input: {
+    name: string;
+    description: string;
+    instructions: string;
+  }): void;
+  deleteSkill(input: { name: string }): void;
+  /** Gives an agent a skill, or takes it away. */
+  switchSkill(input: { agentId: string; skill: string; on: boolean }): void;
+  /** Finds skills in this folder too. Nothing in it is ever changed. */
+  addSkillFolder(input: { path: string }): void;
+  removeSkillFolder(input: { path: string }): void;
   /** The user's own request, so it needs no approval. */
   createAgent(input: { job: string }): { agentId: string };
   /** Stops it and puts it away, with its chat, memory and settings. */
@@ -621,6 +647,7 @@ export interface Api {
     answer: string;
     button?: string | undefined;
   }): void;
+  answerForm(input: { heldId: string; values: FormValues }): void;
   /** Archives the emails an item is about, which settles it. */
   archive(input: { heldId: string }): void;
   /** The user is at the app. Without this, the list goes quiet. */

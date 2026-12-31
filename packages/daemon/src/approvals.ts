@@ -400,9 +400,11 @@ const repeatable: Partial<
   'calendar.move': { do: 'move events' },
   'calendar.answer': { do: 'answer invites', to: 'From' },
   'calendar.invite': { do: 'send invites', to: 'To' },
-  'agents.edit_instructions': { do: 'change instructions' },
+  'agents.edit_instructions': { do: 'change instructions and skills' },
   'agents.create_asked': { do: 'create agents you ask for' },
-  'itself.edit': { do: 'change its own instructions' },
+  'skills.create': { do: 'write new skills' },
+  'skills.change': { do: 'change skills' },
+  'itself.edit': { do: 'change its own instructions and skills' },
 };
 
 function nextTime(

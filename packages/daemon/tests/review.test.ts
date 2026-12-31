@@ -528,3 +528,65 @@ test('text that runs long is kept whole', async () => {
     does,
   });
 });
+
+const fields: Record<string, string | boolean | string[]>[] = [
+  { label: 'Budget in dollars', type: 'number' },
+  { label: 'Leave on', type: 'date' },
+  { label: 'Pace', type: 'choice', choices: ['Slow', 'Full days'] },
+  { label: 'Like', type: 'choices', choices: ['Food', 'Art', 'Beach'] },
+  { label: 'Anything else', type: 'text', optional: true },
+];
+const askAbout = (more: { fields?: typeof fields }) => ({
+  call: 'ask_user',
+  args: {
+    title: 'A few things about Lisbon',
+    reason: 'So I compare the right trips',
+    topic: 'lisbon',
+    ...more,
+  },
+});
+
+test('an agent asks several things at once, and hears the answers', async () => {
+  await using h = await ready();
+  h.model.script('Mailroom', [askAbout({ fields })], 'Asked.');
+  await h.api.runAgent({ agentId: 'inbox' });
+  const [item] = await h.pending();
+  expect(item).toMatchObject({ component: 'form', needsYou: true });
+  const heldId = item?.id ?? '';
+  const names = item?.form?.fields.map(({ name }) => name) ?? [];
+  const [budget = '', leave = '', pace = '', like = '', other = ''] = names;
+  const good = {
+    [budget]: 1800,
+    [leave]: '2027-03-02',
+    [pace]: 'Slow',
+    [like]: ['Food', 'Beach'],
+  };
+  for (const [values, why] of [
+    [{ ...good, [budget]: 'lots' }, 'Budget in dollars'],
+    [{ ...good, [leave]: '2027-02-31' }, 'Leave on'],
+    [{ ...good, [pace]: 'Fast' }, 'Pace'],
+    [{ [budget]: 1 }, 'Leave on'],
+    [{ ...good, extra: 'x' }, 'isn’t asked for'],
+  ] as const)
+    await expect(h.api.answerForm({ heldId, values })).rejects.toThrow(why);
+  await h.api.answerForm({ heldId, values: { ...good, [other]: '' } });
+  await expect(h.api.answerForm({ heldId, values: good })).rejects.toThrow(
+    'already answered',
+  );
+  await h.daemon.idle();
+  expect(h.model.turns.at(-1)?.seen).toContain(
+    String.raw`A few things about Lisbon\nBudget in dollars: 1800\nLeave on: 2027-03-02\nPace: Slow\nLike: Food, Beach`,
+  );
+  expect(h.api.state().held.find(({ id }) => id === heldId)).toMatchObject({
+    status: 'done',
+    form: { values: good },
+  });
+});
+
+test('a question needs answers to pick from or fields to fill in', async () => {
+  await using h = await ready();
+  h.model.script('Mailroom', [askAbout({})], 'OK.');
+  await h.api.runAgent({ agentId: 'inbox' });
+  expect(await h.pending()).toEqual([]);
+  expect(seen(h)).toContain('Not added');
+});

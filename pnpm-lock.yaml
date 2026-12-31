@@ -329,6 +329,9 @@ importers:
       ical.js:
         specifier: 2.2.1
         version: 2.2.1
+      js-yaml:
+        specifier: 5.6.1
+        version: 5.6.1
       mailauth:
         specifier: 8.2.5
         version: 8.2.5(patch_hash=780ea07f2828656bc08708a8079beb32261deef2aed672ed3857b4bbeac3b869)

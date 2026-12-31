@@ -572,6 +572,53 @@ a.nw-button {
   overflow-wrap: anywhere;
   text-align: right;
 }
+.nw-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-size: 14px;
+}
+.nw-form > div:not(.nw-buttons),
+.nw-form fieldset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nw-form legend {
+  margin-bottom: 6px;
+  padding: 0;
+}
+.nw-form label,
+.nw-form legend {
+  overflow-wrap: anywhere;
+}
+.nw-form .nw-text-field {
+  width: 100%;
+}
+.nw-form .nw-menu {
+  max-width: 100%;
+}
+.nw-form-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.nw-form-choices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nw-form-choices input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--control);
+}
 .nw-event {
   display: flex;
   flex-direction: column;

@@ -45,6 +45,19 @@ test('an agent builds a tool, uses it later, and it stays after a restart', asyn
   ]);
 });
 
+test('a tool can be called right after it was built, in the same run', async () => {
+  await using h = await ready();
+  h.model.script(
+    'Mailroom',
+    [{ call: 'build_tool', args: counter }],
+    [{ call: 'count_senders', args: { sender: 'Figma' } }],
+    'Counted.',
+  );
+  await h.api.runAgent({ agentId: 'inbox' });
+  await h.daemon.idle();
+  expect(h.model.heard('Mailroom').at(-1)).toContain('1 from Figma');
+});
+
 test('a tool that fails its example is not saved', async () => {
   await using h = await ready();
   expect(

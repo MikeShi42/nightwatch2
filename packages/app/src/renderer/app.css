@@ -1118,6 +1118,48 @@ strong {
   border-radius: 11px;
   line-height: 1.6;
 }
+/* Skills, with what each says opened underneath. */
+.skills {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+}
+.skills-about {
+  display: block;
+  margin-top: 4px;
+}
+.skill {
+  border-top: 1px solid #242427;
+  padding-block: 12px;
+}
+.skill > small {
+  display: block;
+  padding-left: 20px;
+}
+.skill > small,
+.skills-about,
+.skill-more small,
+.skill-form small {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #96969d;
+}
+.skill > .skill-form,
+.skill-more {
+  margin: 12px 0 4px 20px;
+}
+.skill-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.skill-more > .text-page-body {
+  align-self: stretch;
+}
+.skill-form label {
+  font-weight: 500;
+}
 .rows h2 {
   padding-bottom: 6px;
 }

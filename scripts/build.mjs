@@ -105,6 +105,7 @@ cpSync(at('packages/app/src/frame/frame.html'), `${out}/frame/frame.html`);
 cpSync(at('packages/components/library'), `${out}/library`, {
   recursive: true,
 });
+cpSync(at('packages/daemon/skills'), `${out}/skills`, { recursive: true });
 const sandbox = createRequire(
   realpathSync(at('packages/daemon/node_modules/@earendil-works/pi-codemode')) +
     '/package.json',

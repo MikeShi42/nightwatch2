@@ -140,6 +140,10 @@ async function main() {
   await mkdir(folder, { recursive: true, mode: 0o700 });
   try {
     await cp(join(home, 'agents'), join(folder, 'agents'), { recursive: true });
+    if (existsSync(join(home, 'skills')))
+      await cp(join(home, 'skills'), join(folder, 'skills'), {
+        recursive: true,
+      });
     await write('eval.json', json(saved));
     await write('settings.json', json({ ...settings, model: null }));
     await write('mail.json', json(mail));

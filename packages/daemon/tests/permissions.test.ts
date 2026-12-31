@@ -51,6 +51,7 @@ test('the page shows every action with what it is set to', async () => {
     'Gmail',
     'Web',
     'Your agents',
+    'Skills',
     'Mailroom itself',
   ]);
   const [gmail] = connections;

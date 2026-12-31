@@ -49,11 +49,13 @@ import { call, useConversation } from './store.ts';
 import { dayAndTime, ShownTimes, timesIn } from './times.ts';
 import { useAction } from './use-action.ts';
 import { SettingsTabs } from './settings-tabs.tsx';
+import { AgentSkills } from './skills.tsx';
 
 const none: ChatEntry[] = [];
 export const agentPages = [
   'general',
   'instructions',
+  'skills',
   'permissions',
   'memory',
 ] as const;
@@ -343,6 +345,7 @@ export function Chat({
                       {page === 'instructions' && (
                         <Instructions agentId={agentId} />
                       )}
+                      {page === 'skills' && <AgentSkills agentId={agentId} />}
                       {page === 'permissions' && (
                         <Permissions agentId={agentId} />
                       )}
@@ -485,15 +488,17 @@ export function Chat({
               : 'Tell me what to change'
             : tab === 'instructions' || tab === 'general'
               ? `Tell ${name} what to change`
-              : tab === 'permissions'
-                ? `Tell ${name} what it can do`
-                : tab === 'memory'
-                  ? `Tell ${name} what to fix, add or forget`
-                  : entries.findLast(
-                        ({ kind }) => kind === 'page' || kind === 'user',
-                      )?.kind === 'page'
-                    ? `Tell ${name} what to change about this report`
-                    : `Message ${name}`
+              : tab === 'skills'
+                ? `Tell ${name} which skills to use`
+                : tab === 'permissions'
+                  ? `Tell ${name} what it can do`
+                  : tab === 'memory'
+                    ? `Tell ${name} what to fix, add or forget`
+                    : entries.findLast(
+                          ({ kind }) => kind === 'page' || kind === 'user',
+                        )?.kind === 'page'
+                      ? `Tell ${name} what to change about this report`
+                      : `Message ${name}`
         }
         onSent={() => {
           // The answer comes at the end, wherever the user was reading.

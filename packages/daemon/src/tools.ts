@@ -23,6 +23,12 @@ import type { AgentData } from './made/data.ts';
 import type { Made } from './made/made.ts';
 import { buildTools, savedTools } from './made/tools.ts';
 import { settingsTools } from './settings-tools.ts';
+import {
+  changeSkillTools,
+  createSkillTools,
+  findSkillTools,
+} from './skill-tools.ts';
+import type { Skills } from './skills.ts';
 import { listTools, nextStepsTool, suggestTool } from './list-tools.ts';
 import { clip, cut, prose, tool, waiting, type AnyTool } from './tool.ts';
 import type { CalendarClient, CalendarEvent } from './calendar.ts';
@@ -105,6 +111,9 @@ export interface ToolContext {
   seesPictures: () => boolean;
   servers: OwnServers;
   catalog: Catalog;
+  skills: Skills;
+  /** Gives an agent skills, and takes others away. */
+  chooseSkills: (agentId: string, add: string[], remove: string[]) => void;
   /** What a new agent can be given. */
   connected: () => { id: string; name: string }[];
   run: () => RunWatch | undefined;
@@ -220,6 +229,7 @@ export interface AgentRequest {
   instructions: string;
   /** Ids of connections it can use. */
   accounts: string[];
+  skills?: string[] | undefined;
   constellation?: Constellation | undefined;
   temporaryUntil?: string | undefined;
   time?: NewTime | undefined;
@@ -290,7 +300,11 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
       ? [createTool(context)]
       : []),
     ...(can('agents.edit_instructions', 'itself.edit')
-      ? [instructionsTool(context), ...timeTools(context)]
+      ? [
+          instructionsTool(context),
+          chooseSkillsTool(context),
+          ...timeTools(context),
+        ]
       : []),
     ...(can('agents.archive_temporary', 'agents.archive_lasting')
       ? [archiveAgentTool(context)]
@@ -299,6 +313,9 @@ function baseTools(context: ToolContext, approved: boolean): AnyTool[] {
     ...one('agents.settings', settingsTools, input =>
       text(input, 'setting', 'value'),
     ),
+    ...one('skills.see', findSkillTools),
+    ...one('skills.create', createSkillTools, inLines),
+    ...one('skills.change', changeSkillTools, inLines),
     ...one('itself.remember', memoryTools, input => text(input, 'note')),
     ...(can('itself.more_access') ? accessTools(context) : []),
     // Main talks to the user in chat, and puts the others' items in order.
@@ -372,6 +389,7 @@ export function carriers(
     create: (args: Record<string, unknown>) => string;
     addTime: (agentId: string, time: NewTime) => void;
     removeTime: (agentId: string, timeId: string) => void;
+    chooseSkills: (agentId: string, add: string[], remove: string[]) => void;
     archiveAgent: (agentId: string) => void;
     setAccess: (agentId: string, action: ActionId, access: Access) => void;
     /** Lets an agent look at something for a day. */
@@ -417,6 +435,10 @@ export function carriers(
     'agents.create': args => Promise.resolve(own.create(args)),
     'agents.add_time': ({ agentId, time }) => {
       own.addTime(String(agentId), time as NewTime);
+      return Promise.resolve();
+    },
+    'agents.choose_skills': ({ agentId, add, remove }) => {
+      own.chooseSkills(String(agentId), add as string[], remove as string[]);
       return Promise.resolve();
     },
     'agents.archive': ({ agentId }) => {
@@ -1509,11 +1531,11 @@ function toTime(input: v.InferOutput<typeof timeSchema>): NewTime {
   };
 }
 
-const createTool = ({ createAgent, connected }: ToolContext) =>
+const createTool = ({ createAgent, connected, skills: all }: ToolContext) =>
   tool({
     name: 'create_agent',
     description:
-      'Create an agent for work nobody else covers. Make it temporary when the work has an end. Check see_agents first.',
+      'Create an agent for work nobody else covers. Make it temporary when the work has an end. Check see_agents first, and search_skills for a method that fits.',
     input: v.object({
       name: v.pipe(
         v.string(),
@@ -1538,6 +1560,15 @@ const createTool = ({ createAgent, connected }: ToolContext) =>
         ),
         [],
       ),
+      skills: v.optional(
+        v.pipe(
+          v.array(v.string()),
+          v.description(
+            'Names from search_skills. Only those its work needs, often one or none.',
+          ),
+        ),
+        [],
+      ),
       temporary_until: v.optional(
         v.pipe(v.string(), v.isoDate(), v.description('YYYY-MM-DD')),
       ),
@@ -1555,15 +1586,19 @@ const createTool = ({ createAgent, connected }: ToolContext) =>
       name,
       instructions,
       needs,
+      skills,
       temporary_until,
       runs,
       constellation,
     }) => {
+      const unknown = skills.find(skill => !all.has(skill));
+      if (unknown !== undefined) return noSkill(unknown);
       const drawing = v.safeParse(ConstellationSchema, constellation);
       return createAgent({
         name,
         instructions,
         accounts: needs,
+        skills,
         temporaryUntil: temporary_until,
         time: runs && toTime(runs),
         constellation: drawing.success ? drawing.output : undefined,
@@ -1571,53 +1606,107 @@ const createTool = ({ createAgent, connected }: ToolContext) =>
     },
   });
 
-function timeTools(context: ToolContext) {
+const noSkill = (name: string) =>
+  `There is no skill called ${name}. Find one with search_skills.`;
+
+/** Changes an agent, asks, or refuses, as the permissions say. */
+function changeAgent(
+  context: ToolContext,
+  agent: string,
+  what: { action: string; title: string; detail: string; args: object },
+  target: string,
+  now: () => string,
+): Promise<string> | string {
   const { agentId, files, approvals } = context;
+  if (!files.agentIds().includes(agent)) return `There is no agent ${agent}.`;
+  const access = editAccess(files.permissions(agentId), agentId, agent);
+  if (access === 'deny') return 'Changing that agent is not allowed.';
+  if (access === 'allow') {
+    let said = '';
+    return context
+      .undoable(`${target}:${agent}`, what.title, () => {
+        said = now();
+      })
+      .then(id => `${said} ${id}`);
+  }
+  approvals.hold({
+    agentId,
+    connection: 'agents',
+    action: what.action,
+    component: 'message',
+    topic: `${what.action}:${agent}:${what.detail}`,
+    title: () => what.title,
+    reason: 'From what you told me',
+    verb: { one: 'Change it', many: 'Change them', past: 'Changed' },
+    items: [
+      {
+        key: agent,
+        action: agent === agentId ? 'itself.edit' : 'agents.edit_instructions',
+        label: files.agent(agent).name,
+        detail: what.title,
+        body: what.detail,
+        editable: false,
+        args: { agentId: agent, ...what.args },
+      },
+    ],
+  });
+  return waiting;
+}
+
+const chooseSkillsTool = (context: ToolContext) =>
+  tool({
+    name: 'choose_skills',
+    description:
+      'Give an agent skills, or take some away. It sees each one’s description all the time, so give it only what its work needs.',
+    input: v.object({
+      agent: v.optional(
+        v.pipe(
+          v.string(),
+          v.description('An agent’s id. Left out, it is you.'),
+        ),
+        context.agentId,
+      ),
+      add: v.optional(v.array(v.string()), []),
+      remove: v.optional(v.array(v.string()), []),
+    }),
+    run({ agent, add, remove }) {
+      const unknown = add.find(name => !context.skills.has(name));
+      if (unknown !== undefined) return noSkill(unknown);
+      if (!add.length && !remove.length) return 'Say which to add or remove.';
+      return changeAgent(
+        context,
+        agent,
+        {
+          action: 'agents.choose_skills',
+          title: `${context.files.agent(agent).name}’s skills`,
+          detail: [
+            add.length && `Add: ${add.join(', ')}`,
+            remove.length && `Remove: ${remove.join(', ')}`,
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          args: { add, remove },
+        },
+        'skills',
+        () => {
+          context.chooseSkills(agent, add, remove);
+          return 'Changed. It counts from the next step on.';
+        },
+      );
+    },
+  });
+
+function timeTools(context: ToolContext) {
+  const { agentId, files } = context;
   const target = v.optional(
     v.pipe(v.string(), v.description('An agent’s id. Left out, it is you.')),
     agentId,
   );
-  /** Does it, asks, or refuses, as the permissions say. */
   const change = (
     agent: string,
-    what: { action: string; title: string; detail: string; args: object },
+    what: Parameters<typeof changeAgent>[2],
     now: () => string,
-  ): Promise<string> | string => {
-    if (!files.agentIds().includes(agent)) return `There is no agent ${agent}.`;
-    const access = editAccess(files.permissions(agentId), agentId, agent);
-    if (access === 'deny') return 'Changing that agent is not allowed.';
-    if (access === 'allow') {
-      let said = '';
-      return context
-        .undoable(`schedule:${agent}`, what.title, () => {
-          said = now();
-        })
-        .then(id => `${said} ${id}`);
-    }
-    approvals.hold({
-      agentId,
-      connection: 'agents',
-      action: what.action,
-      component: 'message',
-      topic: `${what.action}:${agent}:${what.detail}`,
-      title: () => what.title,
-      reason: 'From what you told me',
-      verb: { one: 'Change it', many: 'Change them', past: 'Changed' },
-      items: [
-        {
-          key: agent,
-          action:
-            agent === agentId ? 'itself.edit' : 'agents.edit_instructions',
-          label: files.agent(agent).name,
-          detail: what.title,
-          body: what.detail,
-          editable: false,
-          args: { agentId: agent, ...what.args },
-        },
-      ],
-    });
-    return waiting;
-  };
+  ) => changeAgent(context, agent, what, 'schedule', now);
   return [
     tool({
       name: 'see_times',

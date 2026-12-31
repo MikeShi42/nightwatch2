@@ -18,7 +18,13 @@ import type {
   SetupStage,
   Time,
 } from '@nightwatch/shared';
-import { jobs, MOST_NAME, plural, TimeSchema } from '@nightwatch/shared';
+import {
+  jobs,
+  MOST_NAME,
+  plural,
+  skillTitle,
+  TimeSchema,
+} from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import * as v from 'valibot';
@@ -26,6 +32,7 @@ import {
   accessTo,
   connections,
   exceeds,
+  housekeeping,
   Catalog,
   type ActionId,
 } from './actions.ts';
@@ -39,7 +46,9 @@ import {
   CUT_OFF,
   toConversation,
 } from './conversation.ts';
+import { beside } from './beside.ts';
 import { Files } from './files.ts';
+import { Skills, type SkillFiles } from './skills.ts';
 import { searchChats } from './search.ts';
 import type { MailClient } from './mail.ts';
 import { ModelDesk } from './models/desk.ts';
@@ -179,6 +188,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   let exaKey = await searchSecrets.read('exa');
   let savingExaKey = Promise.resolve();
   const files = new Files(options.home);
+  const skills = new Skills({ files, builtIn: beside('skills') });
   const store = new Store(join(options.data, 'nightwatch.sqlite'));
   const listeners = new Set<(event: DaemonEvent) => void>();
   const active = new Map<string, ActiveRun>();
@@ -305,6 +315,23 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           inBackground(desk.ready());
         },
       };
+    if (kind === 'skill')
+      return {
+        read: () => skills.own(id),
+        write: value => {
+          skills.setOwn(id, value as SkillFiles | null);
+        },
+      };
+    if (kind === 'skillFolders')
+      return {
+        read: () => files.settings().skillFolders,
+        write(value) {
+          files.updateSettings(settings => ({
+            ...settings,
+            skillFolders: value as string[],
+          }));
+        },
+      };
     if (!files.agentIds().includes(id))
       throw new Error('That agent no longer exists.');
     const parts: Record<string, Target> = {
@@ -337,6 +364,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         read: () => files.agent(id).name,
         write: name => {
           files.updateAgent(id, { name: String(name) });
+        },
+      },
+      skills: {
+        read: () => files.agent(id).skills,
+        write: value => {
+          files.updateAgent(id, { skills: value as string[] });
         },
       },
       lasts: {
@@ -517,6 +550,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       addTime: (agentId, time) => void addTime(agentId, time),
       removeTime: (agentId, timeId) => void removeTime(agentId, timeId),
+      chooseSkills,
       archiveAgent(agentId) {
         inBackground(archiveAgent(agentId));
       },
@@ -594,6 +628,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     changed();
   }
 
+  function chooseSkills(agentId: string, add: string[], remove: string[]) {
+    const kept = files
+      .agent(agentId)
+      .skills.filter(name => !remove.includes(name));
+    files.updateAgent(agentId, { skills: [...new Set([...kept, ...add])] });
+    changed();
+  }
+
   const toolContext = (agentId: string): ToolContext => ({
     agentId,
     files,
@@ -607,6 +649,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     seesPictures: desk.seesPictures,
     servers,
     catalog,
+    skills,
+    chooseSkills,
     connected: () =>
       Object.keys(connected()).map(id => ({
         id,
@@ -680,6 +724,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     return {
       model: desk.spec(),
       tools: agentTools(context),
+      skills: skills.forAgent(files.agent(agentId).skills),
       helper: helpers.length
         ? {
             tools: helpers,
@@ -839,7 +884,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     // The card is about the user's accounts. Housekeeping would bury that.
     const accounts = Object.fromEntries(
       Object.entries(permissions).filter(
-        ([connection]) => connection !== 'agents' && connection !== 'itself',
+        ([connection]) => !housekeeping.includes(connection),
       ),
     );
     const access = catalog.describe(accounts);
@@ -871,6 +916,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
             icon: request.constellation ?? 'star',
             name: request.name,
             instructions: request.instructions,
+            skills: request.skills ?? [],
             runs: request.time
               ? scheduleLabel(
                   v.parse(TimeSchema, { ...request.time, id: 'new' }),
@@ -899,6 +945,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           agentIcons[used.length % agentIcons.length] ??
           'house',
         until: request.temporaryUntil ?? null,
+        skills: request.skills ?? [],
       },
       instructions: request.instructions,
       permissions,
@@ -1163,6 +1210,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         kind: 'signal',
         type: 'run',
         body: runBrief(
+          clock.now(),
           entry?.task ?? 'Do the work in your instructions',
           entry?.steps,
         ),
@@ -1626,6 +1674,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       files.permissions(id);
       files.schedule(id);
     }
+    skills.check(ids.flatMap(id => files.agent(id).skills));
     return {
       setup: {
         stage: stage(),
@@ -1788,6 +1837,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     if (!page) throw new Error('That page is gone.');
     needAgent(page.agentId);
     return page;
+  };
+
+  const aboutSkill = async (by: string, name: string, work: () => void) => {
+    const title = `The ${skillTitle(name)} skill`;
+    await edits.around({ by, target: `skill:${name}`, title }, work);
   };
 
   /** Every call there is, for the user or for another program. */
@@ -2035,6 +2089,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         name: files.agent(agentId).name,
         instructions: files.instructions(agentId),
         memory: files.memory(agentId),
+        skills: files.agent(agentId).skills,
         runs: schedule.runs.map(scheduleLabel).join(', '),
         times: schedule.runs.map(entry => ({
           id: entry.id,
@@ -2070,6 +2125,49 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       await edits.around({ by, target: `memory:${agentId}`, title }, () => {
         files.setMemory(agentId, text);
       });
+    }),
+    skills: reading(() => skills.list()),
+    skill: reading(({ name }) => skills.get(name)),
+    createSkill: later(async ({ name: title, ...text }) => {
+      const name = skills.nameFor(title);
+      await aboutSkill(by, name, () => {
+        skills.create({ name, ...text });
+      });
+      return { name };
+    }),
+    changeSkill: later(({ name, ...text }) =>
+      aboutSkill(by, name, () => {
+        skills.change({ name, ...text });
+      }),
+    ),
+    deleteSkill: later(({ name }) =>
+      aboutSkill(by, name, () => {
+        skills.delete(name);
+      }),
+    ),
+    switchSkill: later(async ({ agentId, skill, on }) => {
+      const title = `${nameOf(agentId)}’s skills`;
+      if (on && !skills.has(skill))
+        throw new Error(`There is no skill called ${skill}.`);
+      await edits.around({ by, target: `skills:${agentId}`, title }, () => {
+        chooseSkills(agentId, on ? [skill] : [], on ? [] : [skill]);
+      });
+    }),
+    addSkillFolder: later(async ({ path }) => {
+      await edits.around(
+        { by, target: 'skillFolders', title: 'Skill folders' },
+        () => {
+          skills.addFolder(path);
+        },
+      );
+    }),
+    removeSkillFolder: later(async ({ path }) => {
+      await edits.around(
+        { by, target: 'skillFolders', title: 'Skill folders' },
+        () => {
+          skills.removeFolder(path);
+        },
+      );
     }),
     createAgent: later(({ job }) => {
       const instructions = job.charAt(0).toUpperCase() + job.slice(1);
@@ -2225,6 +2323,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
             ? tell(held.agentId, said)
             : actOn(heldId, held.agentId, said),
         );
+    }),
+    answerForm: later(async ({ heldId, values }) => {
+      const held = store.held(heldId);
+      await desk.need();
+      const said = filed.answerForm(heldId, values);
+      if (held) inBackground(actOn(heldId, held.agentId, said));
     }),
     archive: later(({ heldId }) => approvals.archive(heldId)),
     seen: later(seen),

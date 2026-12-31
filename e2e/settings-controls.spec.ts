@@ -392,6 +392,7 @@ test('permission and app settings controls keep their shape and keyboard behavio
     'Model',
     'Usage',
     'Schedule',
+    'Skills',
     'General',
   ]);
   await expect(tab('Model')).toHaveAttribute('aria-selected', 'true');

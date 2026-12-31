@@ -16,6 +16,19 @@ const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 const agent = v.object({ agentId: id });
 const none = v.undefined();
 const words = v.pipe(v.string(), v.maxLength(MOST_TEXT));
+const skill = v.object({
+  name: id,
+  description: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1024)),
+  instructions: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1),
+    v.maxLength(100_000),
+  ),
+});
+const folder = v.object({
+  path: v.pipe(v.string(), v.minLength(1), v.maxLength(4000)),
+});
 const whole = v.pipe(v.number(), v.integer(), v.minValue(0));
 const days = (low: number, high: number) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
@@ -87,6 +100,14 @@ export const AppMethods = {
     agentId: id,
     text: v.pipe(v.string(), v.maxLength(100_000)),
   }),
+  skills: none,
+  skill: v.object({ name: id }),
+  createSkill: skill,
+  changeSkill: skill,
+  deleteSkill: v.object({ name: id }),
+  switchSkill: v.object({ agentId: id, skill: id, on: v.boolean() }),
+  addSkillFolder: folder,
+  removeSkillFolder: folder,
   createAgent: v.object({
     job: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100_000)),
   }),
@@ -135,6 +156,18 @@ export const AppMethods = {
     heldId: id,
     answer: words,
     button: v.optional(words),
+  }),
+  answerForm: v.object({
+    heldId: id,
+    values: v.record(
+      v.string(),
+      v.union([
+        v.pipe(v.string(), v.maxLength(MOST_TEXT)),
+        v.number(),
+        v.boolean(),
+        v.pipe(v.array(v.string()), v.maxLength(300)),
+      ]),
+    ),
   }),
   archive: v.object({ heldId: id }),
   seen: none,

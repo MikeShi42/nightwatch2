@@ -5,11 +5,12 @@ import { ModelPicker } from './model-picker.tsx';
 import { RecentChanges } from './recent-changes.tsx';
 import { Row } from './setting-row.tsx';
 import { SettingsTabs } from './settings-tabs.tsx';
+import { Skills } from './skills.tsx';
 import { Tokens } from './tokens.tsx';
 import { call, forgetConversations } from './store.ts';
 import { useAction } from './use-action.ts';
 
-const pages = ['model', 'usage', 'schedule', 'general'] as const;
+const pages = ['model', 'usage', 'schedule', 'skills', 'general'] as const;
 export type SettingsPage = (typeof pages)[number];
 
 export function Settings({
@@ -142,6 +143,7 @@ export function Settings({
               </Row>
             </section>
           )}
+          {page === 'skills' && <Skills />}
           {page === 'general' && (
             <>
               <RecentChanges state={state} />
@@ -149,7 +151,7 @@ export function Settings({
                 <h2>Start over</h2>
                 <Row
                   title="Reset Nightwatch and run setup again"
-                  note="Deletes agents, archived ones too, with their permissions and memory. Keeps connections and downloaded models."
+                  note="Deletes agents, archived ones too, with their permissions and memory. Keeps connections, skills and downloaded models."
                 >
                   {resetting ? (
                     <>

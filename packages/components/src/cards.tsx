@@ -3,6 +3,7 @@ import { Field, TextArea, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
 import {
   plural,
+  skillTitle,
   type AgentCardDetails,
   type Change,
   type RunProgress,
@@ -82,11 +83,18 @@ export function AgentCard(props: {
       }
     >
       {agent.runs ||
+      agent.skills.length ||
       agent.allowed.length ||
       agent.asks.length ||
       agent.denied.length ? (
         <Well>
           {agent.runs && <Fact name="Runs" value={agent.runs} />}
+          {agent.skills.length > 0 && (
+            <Fact
+              name="Skills"
+              value={agent.skills.map(skillTitle).join(', ')}
+            />
+          )}
           {agent.allowed.length > 0 && (
             <Fact name="On its own" value={sentence(agent.allowed)} />
           )}

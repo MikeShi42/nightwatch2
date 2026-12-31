@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
+import { useReturnFocus } from './use-return-focus.ts';
 
 /** An agent's files, read again whenever anything changes. */
 function useAgent(agentId: string) {
@@ -26,21 +27,6 @@ function useAgent(agentId: string) {
   }, [agentId]);
   useEffect(load, [load, state]);
   return agent;
-}
-
-/** Return to a button when the form that replaced it is closed. */
-function useReturnFocus() {
-  const returning = useRef(false);
-  const trigger = useCallback((button: HTMLButtonElement | null) => {
-    if (button && returning.current) {
-      returning.current = false;
-      button.focus();
-    }
-  }, []);
-  const focusOnReturn = () => {
-    returning.current = true;
-  };
-  return { focusOnReturn, trigger };
 }
 
 function TextPage(props: {
