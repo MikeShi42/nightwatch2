@@ -4,7 +4,13 @@
  * go anywhere, and no way to the app except the three messages below.
  */
 import * as library from '@nightwatch/components/library';
-import type { Drawn, ReadyName, ReadyParams } from '@nightwatch/shared';
+import type {
+  Drawn,
+  PageColors,
+  ReadyName,
+  ReadyParams,
+  Scheme,
+} from '@nightwatch/shared';
 import * as React from 'react';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -16,6 +22,8 @@ const ready: { [Name in ReadyName]: (params: ReadyParams<Name>) => ReactNode } =
 interface Page {
   blocks: Drawn[];
   code: Record<string, string>;
+  scheme: Scheme;
+  colors: PageColors;
 }
 type Draw = (params: Record<string, unknown>) => ReactNode;
 
@@ -99,7 +107,13 @@ if (root) {
   }).observe(root);
   window.addEventListener('message', event => {
     if (event.source !== window.parent) return;
-    const { blocks, code } = event.data as Page;
+    // With no app around it, it hears what it says itself.
+    if (!Object.hasOwn(event.data as object, 'blocks')) return;
+    const { blocks, code, scheme, colors } = event.data as Page;
+    const { style } = document.documentElement;
+    style.colorScheme = scheme;
+    for (const [name, color] of Object.entries(colors))
+      style.setProperty(name, color);
     page.render(
       blocks.map(({ component, params }, index) => (
         <Guard key={`${index}-${code[component] ?? ''}`} name={component}>

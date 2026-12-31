@@ -1,9 +1,10 @@
-import { app, protocol, type WebContents } from 'electron';
+import { protocol, type Protocol, type WebContents } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const scheme = 'nightwatch-page';
-const start = `${scheme}://frame/`;
+/** Where a frame starts, and all it can ever load from. */
+export const start = `${scheme}://frame/`;
 /** Everything there is at that address. */
 const files: Record<string, { file: string; type: string }> = {
   '/': { file: 'frame.html', type: 'text/html; charset=utf-8' },
@@ -27,22 +28,24 @@ export function claimPageFrames() {
   protocol.registerSchemesAsPrivileged([
     { scheme, privileges: { standard: true, secure: true } },
   ]);
-  void app.whenReady().then(() => {
-    protocol.handle(scheme, async ({ url }) => {
-      const { host, pathname } = new URL(url);
-      const found = host === 'frame' ? files[pathname] : undefined;
-      if (!found) return new Response(null, { status: 404 });
-      return new Response(
-        new Uint8Array(await readFile(join(__dirname, 'frame', found.file))),
-        {
-          headers: {
-            'Content-Type': found.type,
-            'Content-Security-Policy': policy,
-            'X-DNS-Prefetch-Control': 'off',
-          },
+}
+
+/** Gives frames their files, in the app's own window or any other session. */
+export function servePageFrames(where: Protocol) {
+  where.handle(scheme, async ({ url }) => {
+    const { host, pathname } = new URL(url);
+    const found = host === 'frame' ? files[pathname] : undefined;
+    if (!found) return new Response(null, { status: 404 });
+    return new Response(
+      new Uint8Array(await readFile(join(__dirname, 'frame', found.file))),
+      {
+        headers: {
+          'Content-Type': found.type,
+          'Content-Security-Policy': policy,
+          'X-DNS-Prefetch-Control': 'off',
         },
-      );
-    });
+      },
+    );
   });
 }
 

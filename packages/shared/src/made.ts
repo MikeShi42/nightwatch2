@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { MOST_TEXT } from './config.ts';
+import { shapeProblem } from './shape.ts';
 
 /** What agents build for themselves: tools they call, and parts of a page. */
 export type MadeKind = 'tool' | 'component';
@@ -7,37 +7,18 @@ export type MadeKind = 'tool' | 'component';
 export const toolName = /^[a-z][a-z0-9_]{2,40}$/;
 export const componentName = /^[A-Z][A-Za-z0-9]{2,40}$/;
 
-/** What one input can be, apart from rows. */
-const plainKinds = [
-  ...(['text', 'number', 'yes_no'] as const),
-  ...(['text_list', 'number_list'] as const),
-] as const;
-const input = {
-  name: v.pipe(v.string(), v.regex(/^[A-Za-z_][A-Za-z0-9_]{0,40}$/)),
-  about: v.optional(v.pipe(v.string(), v.maxLength(MOST_TEXT)), ''),
-  optional: v.optional(v.boolean(), false),
-};
-export const MadeInputSchema = v.object({
-  ...input,
-  kind: v.pipe(
-    v.picklist([...plainKinds, 'rows']),
-    v.description('rows is a list of objects. Say what each has in columns.'),
-  ),
-  columns: v.optional(
-    v.pipe(
-      v.array(v.object({ ...input, kind: v.picklist(plainKinds) })),
-      v.description('Only for rows, and needed there'),
-    ),
-    [],
-  ),
-});
-export type MadeInput = v.InferOutput<typeof MadeInputSchema>;
-
 /** agents/<id>/tools/<name>.json, next to the code itself. */
 export const MadeFileSchema = v.object({
   title: v.pipe(v.string(), v.minLength(1)),
   about: v.string(),
-  inputs: v.optional(v.array(MadeInputSchema), []),
+  /** What it takes, as a TypeScript type. */
+  takes: v.pipe(
+    v.string(),
+    v.check(
+      takes => shapeProblem(takes) === null,
+      ({ input }) => shapeProblem(input) ?? '',
+    ),
+  ),
   /** Input it is known to work with. */
   example: v.optional(v.record(v.string(), v.unknown()), {}),
 });

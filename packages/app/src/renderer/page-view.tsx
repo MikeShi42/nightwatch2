@@ -1,6 +1,11 @@
 import { UnstyledButton } from '@mantine/core';
 import { Button, Buttons } from '@nightwatch/components';
-import type { Block, Drawn, PageView } from '@nightwatch/shared';
+import {
+  pageColors,
+  type Block,
+  type Drawn,
+  type PageView,
+} from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AgentText } from './agent-text.tsx';
 import { call, useView } from './store.ts';
@@ -47,7 +52,11 @@ function Frame(props: {
     frame.current?.dispatchEvent(new Event(PAGE_GREW, { bubbles: true }));
   }, [height]);
   useEffect(() => {
-    if (ready) frame.current?.contentWindow?.postMessage({ blocks, code }, '*');
+    if (ready)
+      frame.current?.contentWindow?.postMessage(
+        { blocks, code, scheme: 'dark', colors: pageColors.dark },
+        '*',
+      );
   }, [ready, blocks, code]);
   return (
     <iframe

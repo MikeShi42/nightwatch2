@@ -1,13 +1,20 @@
 import { connectToDaemon, type DaemonClient } from '@nightwatch/daemon/client';
 import { folders, sockets } from '@nightwatch/daemon/paths';
 import type { ApiMethod, DaemonEvent } from '@nightwatch/shared';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { claimPageFrames, keepFramesInPlace } from './page-frame.ts';
+import {
+  claimPageFrames,
+  keepFramesInPlace,
+  servePageFrames,
+} from './page-frame.ts';
 
 claimPageFrames();
+void app.whenReady().then(() => {
+  servePageFrames(protocol);
+});
 const { data } = folders();
 // Each data folder is its own Nightwatch, with its own window.
 app.setPath('userData', join(data, 'window'));

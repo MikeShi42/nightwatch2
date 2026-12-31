@@ -21,19 +21,8 @@ const report = (code: string): Calls => [
     args: {
       name: 'MonthReport',
       about: 'Spending by kind',
-      inputs: [
-        {
-          name: 'rows',
-          kind: 'rows',
-          columns: [
-            { name: 'name', kind: 'text' },
-            { name: 'value', kind: 'number' },
-            { name: 'plan', kind: 'number', optional: true },
-            { name: 'label', kind: 'text', optional: true },
-            { name: 'note', kind: 'text', optional: true },
-          ],
-        },
-      ],
+      takes:
+        '{ rows: { name: string; value: number; plan?: number; label?: string; note?: string }[] }',
       code,
       example: { rows: [{ name: 'Dining', value: 1 }] },
     },

@@ -1,5 +1,7 @@
 import type {
+  Drawing,
   FilledForm,
+  Look,
   SearchResult,
   Web,
   WebPage,
@@ -12,6 +14,9 @@ export class FakeWeb implements Web {
   opened: string[] = [];
   searched: string[] = [];
   submitted: FilledForm[] = [];
+  drawings: Drawing[] = [];
+  /** How a drawing comes out. */
+  look: (drawing: Drawing) => Partial<Look> = () => ({});
   /** Set to make everything fail, as when offline. */
   broken: string | undefined;
 
@@ -49,6 +54,15 @@ export class FakeWeb implements Web {
       title: 'Thanks',
       text: 'We got it.',
     }));
+  }
+  draw(drawing: Drawing) {
+    this.drawings.push(drawing);
+    return this.#up<Look>({
+      errors: [],
+      flaws: [],
+      ...(drawing.picture ? { picture: 'cGljdHVyZQ==' } : {}),
+      ...this.look(drawing),
+    });
   }
   close() {
     // Nothing is open.

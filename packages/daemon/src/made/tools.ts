@@ -1,21 +1,30 @@
 import {
+  colorNames,
   componentName,
   library,
-  MadeInputSchema,
   plural,
+  readShape,
+  shapeProblem,
   toolName,
   type Block,
-  type MadeInput,
+  type Drawn,
 } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import * as v from 'valibot';
-import { cut, prose, tool, type AnyTool } from '../tool.ts';
+import { cut, prose, tool, type AnyTool, type Shown } from '../tool.ts';
 import type { ToolContext } from '../tools.ts';
+import { lookAt, seenInWords, type Seen } from './look.ts';
 import { readMdx, type Part } from './mdx.ts';
 import type { StoredPage } from './pages.ts';
-import { isAppDrawn, isReady, readySource, tryPage } from './render.ts';
+import {
+  compile,
+  isAppDrawn,
+  isReady,
+  readySource,
+  tryPage,
+} from './render.ts';
 import { resultInWords, runScript, scriptError } from './scripts.ts';
-import { declared, inWords, misfit, undeclared } from './shapes.ts';
+import { inWords, misfit } from './shapes.ts';
 
 const code = (about: string) =>
   v.pipe(v.string(), v.minLength(1), v.maxLength(40_000), v.description(about));
@@ -23,14 +32,19 @@ const code = (about: string) =>
 const HOW_TO_CODE =
   'JavaScript. Call your other tools with `await tools.name({...})`, which gives you their text. End with `return`. No network, files or imports.';
 const READY = Object.keys(library).join(', ');
-const inputs = (whose: string) =>
-  v.optional(
-    v.pipe(
-      v.array(MadeInputSchema),
-      v.description(`Everything ${whose} takes. Calls are checked against it.`),
+const takes = (whose: string) =>
+  v.pipe(
+    v.string(),
+    v.maxLength(8000),
+    v.description(
+      `Everything ${whose} takes, as one TypeScript object type with nothing left vague. Lists and objects can sit inside each other. Calls are checked against it. Example: { trips: { route: string; price: number; stops?: string[]; legs: { from: string; to: string; minutes?: number }[] }[] }. Write {} if it takes nothing.`,
     ),
-    [],
   );
+const COLORS = `For every color use these variables, as in color: 'var(--text)'. The app fills them in to suit its dark or light look, so a color of your own, such as #fff, may not be readable: ${Object.entries(
+  colorNames,
+)
+  .map(([name, about]) => `${name} (${about})`)
+  .join(', ')}.`;
 
 /** What a component takes, told in few words. */
 const componentLine = (name: string, takes: v.GenericSchema, about: string) =>
@@ -41,14 +55,25 @@ const READY_LINES = Object.entries(library).map(([name, takes]) =>
 
 /** What a thing takes has to be clear, and its example has to show it. */
 const badExample = (thing: {
-  inputs: MadeInput[];
+  takes: string;
   example: Record<string, unknown>;
 }): string | null => {
-  const vague = undeclared(thing.inputs);
-  if (vague) return vague;
-  const wrong = misfit(declared(thing.inputs), thing.example);
+  const vague = shapeProblem(thing.takes);
+  if (vague) return `What it takes isn’t clear: ${vague}`;
+  const wrong = misfit(readShape(thing.takes), thing.example);
   return wrong && `The example doesn’t fit: ${wrong}`;
 };
+
+/** Words for every model, and a picture for one that can look at it. */
+const withPicture = (text: string, { picture }: Seen): string | Shown =>
+  picture
+    ? {
+        output: [
+          { type: 'text', text },
+          { type: 'image', data: picture, mimeType: 'image/png' },
+        ],
+      }
+    : text;
 
 /** An agent's own tools, ready to call like any other. */
 export const savedTools = (
@@ -62,7 +87,7 @@ export const savedTools = (
       {
         name,
         description: `${thing.title}. ${thing.about} You built this tool.`,
-        input: declared(thing.inputs),
+        input: readShape(thing.takes),
         async run({ data }: { data: unknown }) {
           const result = await runScript(thing.code, others(), { input: data });
           const error = scriptError(result);
@@ -83,6 +108,16 @@ export function buildTools(
   others: () => AnyTool[],
 ): AnyTool[] {
   const { agentId, made, data, store, filed, now, changed } = context;
+  /** How components will look to the user, with this code. */
+  const look = (parts: Drawn[], code: Record<string, string>, picture = true) =>
+    lookAt(
+      context.draw,
+      parts,
+      Object.fromEntries(
+        Object.entries(code).map(([name, each]) => [name, compile(each)]),
+      ),
+      picture && context.seesPictures(),
+    );
   const own = (name: string) => made.get(agentId, 'component', name);
 
   /** What is wrong with a component before it is drawn. */
@@ -91,7 +126,7 @@ export function buildTools(
     const { component, params } = part;
     if (isReady(component)) return misfit(library[component], params);
     const thing = own(component);
-    if (thing) return misfit(declared(thing.inputs), params);
+    if (thing) return misfit(readShape(thing.takes), params);
     const names = [
       ...Object.keys(library),
       ...made.names(agentId, 'component'),
@@ -112,7 +147,7 @@ export function buildTools(
   const mine = made.names(agentId, 'component').flatMap(name => {
     const thing = own(name);
     return thing
-      ? [componentLine(name, declared(thing.inputs), thing.about)]
+      ? [componentLine(name, readShape(thing.takes), thing.about)]
       : [];
   });
 
@@ -152,7 +187,7 @@ export function buildTools(
         ),
         title: prose(60, 'What the user sees. Example: Price history lookup'),
         about: prose(500, 'What it does and when to use it'),
-        inputs: inputs('the tool'),
+        takes: takes('the tool'),
         code: code(`${HOW_TO_CODE} What it is given is in \`input\`.`),
         example: v.pipe(
           v.optional(v.record(v.string(), v.unknown()), {}),
@@ -179,20 +214,22 @@ export function buildTools(
     }),
     tool({
       name: 'build_component',
-      description: `Write a React component for your pages, when Markdown and the ready ones don’t fit or the user wants another look. Use see_built with a ready one’s name to copy its code and change it. Ready ones: ${READY}.`,
+      description: `Write a React component for your pages, when Markdown and the ready ones don’t fit or the user wants another look. It is drawn with your example, and you hear how it looks. It is only saved if it can be read and nothing overlaps. Use see_built with a ready one’s name to copy its code and change it. Ready ones: ${READY}.`,
       input: v.object({
         name: v.pipe(
           v.string(),
           v.regex(componentName, 'Use a name such as SpendingBars.'),
         ),
         about: prose(500, 'What it shows and when to use it'),
-        inputs: inputs('the component'),
+        takes: takes('the component'),
         code: code(
-          'One function with the same name, written in JSX. Style it with inline styles. The ready components and React’s hooks are there without imports.',
+          `One function with the same name, written in JSX. Style it with inline styles. ${COLORS} It has to fit pages from 380 to 670 pixels wide, so let rows wrap. The ready components and React’s hooks are there without imports.`,
         ),
         example: v.pipe(
           v.record(v.string(), v.unknown()),
-          v.description('Parameters to try it with'),
+          v.description(
+            'Parameters to try it with. Use real ones, with the longest text and most rows you expect',
+          ),
         ),
       }),
       async run({ name, ...thing }) {
@@ -206,12 +243,54 @@ export function buildTools(
         );
         if ('error' in tried)
           return `Not saved. It failed with your example: ${tried.error}`;
+        const seen = await look([{ component: name, params: thing.example }], {
+          [name]: thing.code,
+        });
+        if (seen.broken)
+          return `Not saved. It failed with your example: ${seen.broken}`;
+        if (seen.bad.length)
+          return withPicture(
+            `Not saved. Fix how it looks, then build it again.\n${seenInWords(seen)}`,
+            seen,
+          );
         made.save(agentId, 'component', name, {
           ...thing,
           title: name,
         });
         changed();
-        return `Saved. Use it in show_page. With your example it reads:\n${cut(tried.text, 6000, 'The rest was checked too.')}`;
+        return withPicture(
+          `Saved. Use it in show_page. With your example it reads:\n${cut(tried.text, 6000, 'The rest was checked too.')}\n\n${seenInWords(seen)}`,
+          seen,
+        );
+      },
+    }),
+    tool({
+      name: 'preview_component',
+      description:
+        'See how a component looks with the values you give it, before you put it on a page. The user sees nothing. You hear about text that is hard to read, overlaps or is cut off, and get a picture if you can see pictures.',
+      input: v.object({
+        name: v.pipe(
+          v.string(),
+          v.description('One of your own components, or a ready one'),
+        ),
+        params: v.pipe(
+          v.record(v.string(), v.unknown()),
+          v.description('What to draw it with, such as the real values'),
+        ),
+      }),
+      async run({ name, params }) {
+        const part = { component: name, params };
+        const wrong = wrongWith(part);
+        if (wrong) return `Not drawn. ${wrong}`;
+        const code = sources([part]);
+        const tried = await tryPage([part], code);
+        if ('error' in tried) return `It failed: ${tried.error}`;
+        const seen = await look([part], code);
+        if (seen.broken) return `It failed: ${seen.broken}`;
+        return withPicture(
+          `It reads:\n${cut(tried.text, 6000, 'The rest was checked too.')}\n\n${seenInWords(seen)}`,
+          seen,
+        );
       },
     }),
     tool({
@@ -286,6 +365,15 @@ export function buildTools(
           const broken = tried.part === undefined ? null : parts[tried.part];
           return `Not shown. ${broken ? `${naming(broken)}: ` : ''}${tried.error}`;
         }
+        // The ready ones are known to look right.
+        const mineOnIt = blocks.filter(
+          (block): block is Drawn =>
+            typeof block !== 'string' && !isReady(block.component),
+        );
+        const seen = mineOnIt.length
+          ? await look(mineOnIt, sources(mineOnIt), false)
+          : null;
+        if (seen?.broken) return `Not shown. ${seen.broken}`;
         const page: StoredPage = {
           id: randomUUID(),
           agentId,
@@ -330,6 +418,9 @@ export function buildTools(
             ? 'The user now sees this instead of the earlier page.'
             : 'The user can see it now.',
           listed && `${listed} No need to tell_user about it.`,
+          // The user still gets the facts, and a better one can follow.
+          seen?.bad.length &&
+            `But with these values it looks wrong. Fix the component with build_component, using these values as the example, then show the page again with replaces.\n${seenInWords(seen)}\n`,
           'If you have to correct it, call show_page with replaces set to this id, so they don’t get two.',
           `page:${page.id}`,
         ]
@@ -350,7 +441,7 @@ export function buildTools(
           if (!thing) return `You have nothing called ${name}.`;
           return [
             `${thing.title}: ${thing.about}`,
-            `Takes ${inWords(declared(thing.inputs))}.`,
+            `Takes ${inWords(readShape(thing.takes))}.`,
             `Used ${plural(thing.uses, 'time')}.`,
             ...made
               .versions(agentId, thing.kind, name)
@@ -389,5 +480,5 @@ export function buildTools(
 
 const builders = [
   ...['use_database', 'run_code', 'build_tool', 'build_component'],
-  ...['show_page', 'see_built', 'remove_built', 'task'],
+  ...['preview_component', 'show_page', 'see_built', 'remove_built', 'task'],
 ];

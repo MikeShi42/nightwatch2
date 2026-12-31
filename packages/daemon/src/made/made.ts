@@ -97,7 +97,7 @@ export class Made {
             name,
             title: thing.title,
             about: thing.about,
-            inputs: thing.inputs,
+            takes: thing.takes,
             code: thing.code,
             uses: this.versions(agentId, kind, name).reduce(
               (sum, { uses }) => sum + uses,

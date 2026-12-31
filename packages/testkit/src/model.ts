@@ -49,11 +49,16 @@ export class ScriptedModel implements ModelSource {
   #gates: { reached: () => void; open: Promise<void> }[] = [];
   #faux = fauxProvider({
     provider: 'ollama',
-    models: [{ id: 'test-model', contextWindow: 32_768 }],
+    models: [{ id: 'test-model', contextWindow: 32_768, input: ['text'] }],
   });
 
   constructor() {
     this.#arm();
+  }
+
+  /** From the next start on, the model can look at pictures. */
+  seesPictures() {
+    for (const model of this.#faux.models) model.input = ['text', 'image'];
   }
 
   /** `agent` is matched against the name in the agent's instructions. */
