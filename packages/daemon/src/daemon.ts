@@ -51,6 +51,7 @@ import {
   daysAgo,
   latestNight,
   latestTime,
+  scheduleInWords,
   startOfYesterday,
   timeInWords,
   whyNothingRan,
@@ -1324,6 +1325,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   let awake = { day: '', minutes: 0 };
   function noteAwake() {
     const day = dayOf(clock.now());
+    // Schedules say "Today" and "Tomorrow".
+    if (awake.day !== day) changed();
     awake = { day, minutes: awake.day === day ? awake.minutes + 1 : 1 };
     if (awake.minutes !== AWAKE_MINUTES) return;
     const days = store.get<string[]>('awake', []);
@@ -1663,6 +1666,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         unread: unread(id),
         temporary: files.agent(id).until !== null,
         paused: files.schedule(id).paused,
+        schedule: scheduleInWords(files.schedule(id), clock.now()),
       })),
       archived: files.archived(),
       runs: [...active.values()].map(current => {

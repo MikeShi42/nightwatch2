@@ -1,4 +1,4 @@
-import type { Time } from '@nightwatch/shared';
+import type { Schedule, Time } from '@nightwatch/shared';
 import type { SleepSpan } from './system.ts';
 
 type NightlyRun = Extract<Time, { kind: 'nightly' }>;
@@ -98,6 +98,37 @@ export function timeInWords(entry: Time, now: number): string {
             ...(away > 0 && away < 7 ? {} : { month: 'short', day: 'numeric' }),
           });
   return `${name} ${when}`;
+}
+
+/** How often a repeating time comes round, short enough for the sidebar. */
+function oftenInWords(entry: Exclude<Time, { kind: 'once' }>): string {
+  if (entry.kind === 'nightly') return 'Nightly';
+  const days = new Set(entry.days ?? [0, 1, 2, 3, 4, 5, 6]);
+  if (days.size === 7) return 'Daily';
+  if (days.size === 5 && !days.has(0) && !days.has(6)) return 'Weekdays';
+  return days.size === 1 ? 'Weekly' : `${days.size}× a week`;
+}
+
+/** An agent's whole schedule. A pause stops what repeats, not a one-off. */
+export function scheduleInWords(
+  { runs, paused }: Pick<Schedule, 'runs' | 'paused'>,
+  now: number,
+): { short: string; full: string } {
+  if (!runs.length) return { short: '', full: 'Runs only when asked' };
+  const repeats = runs.filter(entry => entry.kind !== 'once');
+  const once = runs.filter(entry => entry.kind === 'once');
+  const words = (entries: Time[]) =>
+    entries.map(entry => timeInWords(entry, now)).join(' · ');
+  const [first] = repeats;
+  if (!first) return { short: 'Once', full: words(once) };
+  if (paused) {
+    const stopped = `Paused: ${words(repeats)}`;
+    return once.length
+      ? { short: 'Once', full: `${words(once)} · ${stopped}` }
+      : { short: 'Paused', full: stopped };
+  }
+  const more = repeats.length > 1 ? ` +${repeats.length - 1}` : '';
+  return { short: `${oftenInWords(first)}${more}`, full: words(runs) };
 }
 
 export const dayOf = dayId;

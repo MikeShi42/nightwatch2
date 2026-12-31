@@ -52,6 +52,9 @@ function Main({ state }: { state: AppState }) {
   const [sidebar, setSidebar] = useState(true);
   const agentId = typeof page === 'object' ? page.agent : null;
   const agent = state.agents.find(({ id }) => id === agentId);
+  // Main follows the other agents, so it has no schedule of its own.
+  const schedule =
+    agent && agent.id !== 'main' ? agent.schedule.full : undefined;
   const hasViewTabs =
     agentId && (agentId !== 'main' || state.setup.stage === 'done');
   const settingsAvailable = !['job', 'connect'].includes(state.setup.stage);
@@ -132,10 +135,13 @@ function Main({ state }: { state: AppState }) {
         <header className="page-head" data-alone={!sidebar}>
           {!sidebar && toggle}
           {agent && <AgentIcon icon={agent.icon} />}
-          <span className="nw-grow">
+          <span className="page-name">
             {agent?.name ??
               (typeof page === 'string' ? pageNames[page] : 'Main')}
           </span>
+          <small className="page-schedule" title={schedule}>
+            {schedule}
+          </small>
           {hasViewTabs && (
             <SettingsTabs
               id={viewTabs}

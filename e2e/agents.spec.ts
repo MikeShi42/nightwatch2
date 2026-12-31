@@ -57,7 +57,11 @@ test('make an agent, try it, give it times, archive it and delete it', async ({
     .selectOption('exactly at');
   await page.getByRole('textbox', { name: 'Time' }).fill('09:30');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(page.getByText('Every weekday at 9:30 am')).toBeVisible();
+  await expect(
+    page
+      .getByRole('tabpanel', { name: 'General' })
+      .getByText('Every weekday at 9:30 am'),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(
@@ -407,4 +411,41 @@ test('chat previews agent permissions and opens the approved agent', async ({
     'placeholder',
     'Message House',
   );
+});
+
+test('the sidebar and the header say how often an agent runs', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const { agentId } = await night.api.createAgent({ job: 'watch the bike' });
+  const page = await open();
+  const nav = page.getByRole('navigation', { name: 'Agents' });
+  const header = page.locator('.page-head');
+  const bike = nav.getByRole('button', { name: 'Watch the bike' });
+  await expect(
+    nav.getByRole('button', { name: 'Mailroom' }).getByText('Nightly'),
+  ).toBeVisible();
+  await expect(bike.locator('.agent-often')).toHaveCount(0);
+  await bike.click();
+  await expect(header).toContainText('Runs only when asked');
+
+  await night.api.addTime({
+    agentId,
+    time: { kind: 'once', date: '2026-12-31', time: '16:00', task: 'Look' },
+  });
+  await expect(bike.getByText('Once')).toBeVisible();
+  await expect(header).toContainText('around 4 pm');
+
+  await nav.getByRole('button', { name: 'Mailroom' }).click();
+  await expect(header).toContainText('Every night, any time before 6 am');
+  if (shots) await page.screenshot({ path: `${shots}/89-how-often.png` });
+  await night.api.updateAgent({ agentId: 'inbox', paused: true });
+  await expect(
+    nav.getByRole('button', { name: 'Mailroom' }).getByText('Paused'),
+  ).toBeVisible();
+  await expect(header).toContainText('Paused: Every night');
+
+  await nav.getByRole('button', { name: 'Show constellations' }).click();
+  await expect(nav.getByText('Paused')).toBeHidden();
 });

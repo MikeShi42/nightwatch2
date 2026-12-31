@@ -84,12 +84,15 @@ function AgentButton({
   main = false,
   link,
 }: {
-  agent: Pick<AgentSummary, 'name' | 'icon' | 'running' | 'unread'>;
+  agent: Pick<AgentSummary, 'name' | 'icon' | 'running' | 'unread'> &
+    Partial<Pick<AgentSummary, 'schedule'>>;
   index: number;
   main?: boolean;
   link: { 'aria-current'?: 'page' | undefined; onClick: () => void };
 }) {
   const { icon, name, running, unread } = agent;
+  // Main follows the other agents, so it has no schedule of its own.
+  const schedule = main ? undefined : agent.schedule;
   const position = {
     '--row-y': `${2 + index * 34}px`,
     '--sky-x': `${6 + (index % 3) * 84}px`,
@@ -100,7 +103,7 @@ function AgentButton({
     <UnstyledButton
       type="button"
       className={main ? 'nav-agent main-link' : 'nav-agent'}
-      title={name}
+      title={schedule ? `${name}\n${schedule.full}` : name}
       data-working={running}
       style={position}
       {...link}
@@ -115,8 +118,11 @@ function AgentButton({
         <ConstellationIcon icon={icon} main={main} />
       </span>
       <span className="agent-name">{name}</span>
-      {(running || unread) && (
+      {(running || unread || schedule?.short) && (
         <span className="agent-marks">
+          {schedule?.short && (
+            <span className="agent-often">{schedule.short}</span>
+          )}
           {running && <WorkingIcon />}
           {unread && (
             <span

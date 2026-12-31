@@ -199,6 +199,20 @@
   gap: 5px;
   transform: translateY(-50%);
 }
+.agent-often {
+  color: #929298;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.nav-agent:has(.agent-often) .agent-name {
+  max-width: calc(100% - 122px);
+}
+.nav-agent:has(.agent-often + *) .agent-name {
+  max-width: calc(100% - 150px);
+}
+.sidebar[data-mode='constellations'] .agent-often {
+  display: none;
+}
 .unread {
   width: 6px;
   height: 6px;
@@ -242,7 +256,7 @@
 .sidebar[data-mode='constellations'] .main-link .agent-dot-icon {
   left: 24px;
 }
-.sidebar[data-mode='constellations'] .agent-name {
+.sidebar[data-mode='constellations'] .nav-agent .agent-name {
   top: 33px;
   left: 50%;
   max-width: calc(100% - 8px);
@@ -251,7 +265,7 @@
   line-height: 15px;
   transform: translateX(-50%);
 }
-.sidebar[data-mode='constellations'] .main-link .agent-name {
+.sidebar[data-mode='constellations'] .nav-agent.main-link .agent-name {
   top: 45px;
   font-size: 13px;
 }

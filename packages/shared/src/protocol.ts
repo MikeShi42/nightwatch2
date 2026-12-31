@@ -25,6 +25,8 @@ export interface AgentSummary {
   unread: boolean;
   temporary: boolean;
   paused: boolean;
+  /** How often it runs. `short` is empty when it runs only when asked. */
+  schedule: { short: string; full: string };
 }
 
 export interface ArchivedAgent {
