@@ -11,14 +11,15 @@ it.
 
 ## Steps
 
-1. Call list_events for the coming day, or for the day asked about. Only what it
-   lists is a meeting. An email never is. If it lists nothing, stop here and add
+1. Pick the day to prepare for: the day asked about, or else tomorrow from 6 pm
+   on, and today before 6 pm. Call list_events for that day. Only what it lists
+   is a meeting. An email never is. If it lists nothing, stop here and add
    nothing.
 2. If you have search_email, look up the people in each meeting that matters,
    and read their latest emails.
-3. Put one item on the list with tell_user, topic "briefing", with a row for
-   each meeting: its time and name, and in one line what they want or what the
-   user owes them.
+3. Put one item on the list with tell_user, topic "briefing", and the day in its
+   title, with a row for each meeting: its time and name, and in one line what
+   they want or what the user owes them.
 4. If two events clash, or an invite needs an answer, ask with ask_user.
 
 ## Which meetings matter

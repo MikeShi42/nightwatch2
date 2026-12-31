@@ -7,3 +7,5 @@ playwright-report
 vendor
 # Saved evals hold real email.
 evals/private
+# What judged evals did, and what the judge said.
+evals/results

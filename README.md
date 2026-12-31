@@ -189,6 +189,27 @@ fails. A prompt without `--expect` is for inspecting the trace. The existing
 `pnpm eval:job` and `pnpm eval:approval` commands use the same runner and still
 accept their existing arguments.
 
+### Evals that Claude judges
+
+```bash
+pnpm eval:judge --model chatgpt
+pnpm eval:judge mixed-inbox quiet-night --model chatgpt --times 3
+```
+
+Each scenario in `evals/scenarios/judged.ts` sets up made-up accounts, runs one
+agent, and says in plain sentences what must and mustn’t happen. Claude reads
+everything the agent did and left behind, and gives each sentence a pass, fail
+or unsure with its evidence. It needs the `claude` command, signed in, and runs
+count toward your Claude plan. The China flights scenario uses the real web. The
+others that search use a made-up one, with known answers and traps such as old
+prices, wrong reviews and pages that don’t open. Add pages with `fillWeb`.
+
+Runs go five at a time on ChatGPT, and one at a time on a model on this Mac.
+`evals/results` keeps each run’s `trace.md`, `chat.png` and `verdict.json`, and
+a `report.md` for the batch. Git ignores it. The command exits nonzero unless
+every sentence passes. When you disagree with the judge, make the sentence
+clearer.
+
 ### Evals from your own agents
 
 ```bash

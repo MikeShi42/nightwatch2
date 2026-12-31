@@ -142,6 +142,8 @@ interface Starter {
   /** The built-in skill with how it's done. */
   skill: string;
   web?: boolean;
+  /** Whether it writes to people the user never emailed. Each email asks. */
+  emailsNewPeople?: boolean;
 }
 
 /** What each job sets up, by its id in `jobs`. */
@@ -184,6 +186,7 @@ const starters: Record<string, Starter> = {
     name: 'Job hunt',
     icon: 'work',
     web: true,
+    emailsNewPeople: true,
     instructions:
       'Find openings that fit me. For the good ones, write a short note I could send and say which parts of my experience to put first. Only use facts I gave you about myself.',
     task: 'Look for new openings',
@@ -239,25 +242,33 @@ export function starterAgent(input: {
   const { job, details, accounts, catalog } = input;
   const starter = starters[job];
   if (!starter) throw new Error(`There is no job ${job}.`);
-  const { name, icon, instructions, task, skill, web } = starter;
+  const { name, icon, instructions, task, skill, web, emailsNewPeople } =
+    starter;
   const needed = Object.entries(
     jobs.find(({ id }) => id === job)?.accounts ?? {},
   );
+  const permissions = newAgentPermissions(
+    [
+      // Set up before an account is connected, it still needs its access.
+      ...needed
+        .filter(([id, need]) => need === 'needed' || accounts.includes(id))
+        .map(([id]) => id),
+      ...(web ? ['web'] : []),
+    ],
+    catalog,
+  );
+  // Kept while Gmail is off, for when the user switches it on later.
+  if (emailsNewPeople)
+    permissions['gmail'] = {
+      on: Boolean(permissions['gmail']?.on),
+      actions: { ...startingAccess.gmail.actions, email_new: 'ask' },
+    };
   return {
     // Its first name, whatever it's called later.
     id: starter.id ?? name.toLowerCase().replaceAll(' ', '-'),
     file: { name, icon, skills: [skill] },
     instructions: [instructions, details.trim()].filter(Boolean).join('\n\n'),
-    permissions: newAgentPermissions(
-      [
-        // Set up before an account is connected, it still needs its access.
-        ...needed
-          .filter(([id, need]) => need === 'needed' || accounts.includes(id))
-          .map(([id]) => id),
-        ...(web ? ['web'] : []),
-      ],
-      catalog,
-    ),
+    permissions,
     schedule: { runs: [nightly(task, withSkill(skill))] },
   };
 }
@@ -271,8 +282,10 @@ export const nightly = (task: string, steps?: string) => ({
   ...(steps ? { steps } : {}),
 });
 
-export const runBrief = (task: string, steps?: string) =>
+/** The system prompt has only the day, because a changing time there would undo its cache. */
+export const runBrief = (now: number, task: string, steps?: string) =>
   [
+    `It is ${new Date(now).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' }).replaceAll('\u202f', ' ')}.`,
     `Do this now: ${task}.`,
     steps ??
       'Follow your instructions. If the user should know or decide something, put it on their list. If nothing changed, add nothing. Finish with one or two sentences on what you found and what the user should know.',
