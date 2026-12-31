@@ -142,6 +142,11 @@ export const SettingsSchema = v.object({
     }),
     {},
   ),
+  /** More folders to find skills in, such as ~/.claude/skills. */
+  skillFolders: v.optional(
+    v.array(v.pipe(v.string(), v.regex(/^~?\//, 'Use a full path.'))),
+    [],
+  ),
   connections: v.optional(
     v.object({
       gmail: v.optional(v.nullable(googleAccount), null),
@@ -191,6 +196,8 @@ export const AgentFileSchema = v.object({
   icon: v.optional(AgentIconSchema, 'inbox'),
   /** A temporary agent's last day, such as 2027-01-15. Null has no last day. */
   until: v.optional(v.nullable(day), null),
+  /** The skills it can load, by name. */
+  skills: v.optional(v.array(v.string()), []),
   /** When it was archived. Only there while it is. */
   archivedAt: v.optional(v.number()),
 });

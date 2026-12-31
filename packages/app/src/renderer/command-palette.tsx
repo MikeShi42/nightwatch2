@@ -51,6 +51,7 @@ const sections: { section: SettingsPage; words: string }[] = [
   { section: 'model', words: 'chatgpt gemini ollama' },
   { section: 'usage', words: 'tokens history' },
   { section: 'schedule', words: 'idle sleep night' },
+  { section: 'skills', words: 'methods folders add new' },
   { section: 'general', words: 'recent changes undo reset setup start over' },
 ];
 

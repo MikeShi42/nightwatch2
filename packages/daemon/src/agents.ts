@@ -3,8 +3,11 @@ import {
   init,
   setProvider,
   useModel,
+  usePersistentState,
+  useSkill,
   useSubagent,
   useTool,
+  type SkillDefinition,
   type ToolDefinition,
 } from '@flue/runtime';
 import { sqlite, start, type Flue } from '@flue/runtime/node';
@@ -28,21 +31,37 @@ export interface AgentSetup {
   model: string;
   instructions: string;
   tools: ToolDefinition[];
+  /** What it can load when its work calls for it. */
+  skills: SkillDefinition[];
   /** Someone to hand reading to, so long texts stay out of the agent's own notes. */
   helper?: { instructions: string; tools: ToolDefinition[] } | undefined;
 }
 
 /** ChatGPT also writes its source marks in emails, notes and messages. */
-const unmarked = (tool: ToolDefinition) => {
+const unmarked = (tool: ToolDefinition, ran?: () => void) => {
   const given = tool as unknown as {
     run: (call: { data: unknown }) => unknown;
   };
   return {
     ...tool,
-    run: (call: { data: unknown }) =>
-      given.run({ ...call, data: inputWithoutMarks(call.data) }),
+    run: async (call: { data: unknown }) => {
+      const result = await given.run({
+        ...call,
+        data: inputWithoutMarks(call.data),
+      });
+      ran?.();
+      return result;
+    },
   } as unknown as ToolDefinition;
 };
+
+/** These change what the agent itself can use, right in the middle of its work. */
+const equips = new Set([
+  'build_tool',
+  'choose_skills',
+  'change_skill',
+  'delete_skill',
+]);
 
 /** One generous cap, so a confused model can't loop all night. */
 const MAX_STEPS = 60;
@@ -70,9 +89,22 @@ export class Agents {
     this.#folder = options.folder;
     this.#changed = options.changed;
     this.#Worker = function Worker({ id }) {
-      const { model, instructions, tools, helper } = options.setup(id);
+      const { model, instructions, tools, skills, helper } = options.setup(id);
       useModel(model, { maxTurns: MAX_STEPS });
-      for (const tool of tools) useTool(unmarked(tool));
+      // Flue only looks at the files again once something it keeps has changed.
+      const [, setEquipped] = usePersistentState('equipped', 0);
+      for (const tool of tools)
+        useTool(
+          unmarked(
+            tool,
+            equips.has(tool.name)
+              ? () => {
+                  setEquipped(times => times + 1);
+                }
+              : undefined,
+          ),
+        );
+      for (const skill of skills) useSkill(skill);
       if (helper)
         useSubagent({
           name: 'helper',

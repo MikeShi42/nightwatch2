@@ -1,7 +1,7 @@
 import { connectToDaemon, type DaemonClient } from '@nightwatch/daemon/client';
 import { folders, sockets } from '@nightwatch/daemon/paths';
 import type { ApiMethod, DaemonEvent } from '@nightwatch/shared';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,6 +104,23 @@ ipcMain.handle(
     }
   },
 );
+
+ipcMain.handle('pick-folder', async (): Promise<string | null> => {
+  if (!window) return null;
+  // Other programs keep skills in hidden folders, such as ~/.claude/skills.
+  const { canceled, filePaths } = await dialog.showOpenDialog(window, {
+    message: 'Choose a folder that holds skills',
+    buttonLabel: 'Use this folder',
+    properties: ['openDirectory', 'showHiddenFiles'],
+  });
+  return canceled ? null : (filePaths[0] ?? null);
+});
+
+// The page can't say which folder, so it can't be used to open anything else.
+ipcMain.handle('open-skills-folder', async (): Promise<string> => {
+  const { own } = await (await daemon()).call('skills');
+  return shell.openPath(own.replace(/^~(?=\/)/, app.getPath('home')));
+});
 
 function openWindow() {
   window = new BrowserWindow({

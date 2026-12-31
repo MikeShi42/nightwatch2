@@ -1,9 +1,12 @@
 import type { PermissionPage, Permissions } from '@nightwatch/shared';
-import { accessTo, type ActionId, type Catalog } from './actions.ts';
+import {
+  accessTo,
+  housekeeping,
+  type ActionId,
+  type Catalog,
+} from './actions.ts';
 
 const groups = ['Read-only', 'Reversible', 'Non-reversible'] as const;
-/** These come with the app, so they have no switch. */
-const builtIn = ['agents', 'itself'];
 
 /** Everything an agent can and can't do, for the Permissions page. */
 export function permissionPage(input: {
@@ -18,16 +21,18 @@ export function permissionPage(input: {
 }): PermissionPage {
   const { agentId, name, permissions, catalog, accounts, whoHas } = input;
   const connections = Object.entries(catalog.all()).filter(
-    ([id]) => id in accounts || builtIn.includes(id),
+    ([id]) => id in accounts || housekeeping.includes(id),
   );
   // What Main is for comes first on its page, and accounts on the others.
   if (agentId === 'main')
     connections.sort(
-      ([a], [b]) => Number(builtIn.includes(b)) - Number(builtIn.includes(a)),
+      ([a], [b]) =>
+        Number(housekeeping.includes(b)) - Number(housekeeping.includes(a)),
     );
   return {
     connections: connections.map(([id, info]) => {
-      const canSwitch = !builtIn.includes(id);
+      // What comes with the app has no switch.
+      const canSwitch = !housekeeping.includes(id);
       const on = !canSwitch || (permissions[id]?.on ?? false);
       const other = agentId === 'main' ? whoHas(id) : undefined;
       const actions = Object.entries(info.actions);

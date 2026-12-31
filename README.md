@@ -68,6 +68,7 @@ signed with a certificate, so other Macs will warn about it.
 | `~/.nightwatch/agents/<agent>/`               | Its instructions, memory, permissions, schedule, and the tools and components it built  |
 | `~/.nightwatch/agents/<agent>/agent.json`     | Its name, constellation, and optional last day                                          |
 | `~/Library/Application Support/Nightwatch 2/` | The list, held actions, history, conversations, agents' own databases, and `daemon.log` |
+| `~/.nightwatch/skills/<skill>/SKILL.md`       | Your own skills, and your versions of built-in ones                                     |
 | macOS Keychain                                | Sign-ins and keys                                                                       |
 
 You can edit the files in `~/.nightwatch`. Changes apply when you save. If a
@@ -84,6 +85,38 @@ include a drawing when it creates an agent.
 
 Set `NIGHTWATCH_HOME` and `NIGHTWATCH_DATA` to use other folders, such as for a
 trial run.
+
+## Skills
+
+A skill is a written method for a kind of work, such as planning a trip. An
+agent sees the descriptions of the skills it has, and loads the rest of one when
+its work calls for it. Each agent has only the skills listed in its
+`agent.json`. Turn them on in the agent’s settings, or ask Main, which also
+picks them for agents it creates.
+
+Skills use the common `SKILL.md` format, one folder each. The folder’s name is
+the skill’s name:
+
+```markdown
+---
+name: thank-you-notes
+description: Write thank-you notes. Use after a gift or a visit.
+---
+
+Name the gift and how it’s used.
+```
+
+To add one by hand, put its folder in `~/.nightwatch/skills`, which Settings can
+open for you. Nightwatch finds it without a restart. Then turn it on for the
+agents that should have it.
+
+Nightwatch looks in `~/.nightwatch/skills` first, then in the folders you add in
+Settings under Skills, such as `~/.claude/skills`, then in the ones it comes
+with. The first with a name is used. It only writes to `~/.nightwatch/skills`,
+so changing any other skill saves your own copy. Agents can read a skill’s other
+text files, but can’t run scripts in it.
+
+The built-in skills are in `packages/daemon/skills`. Each starter job uses one.
 
 ## Built-in MCP servers
 

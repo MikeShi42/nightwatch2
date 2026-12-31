@@ -32,6 +32,16 @@ export const outside = {
     'Bring an archived agent back. Ids come from archived in nightwatch_state.',
   setInstructions: 'Replace an agent’s instructions with new text.',
   setMemory: 'Replace an agent’s memory with new text.',
+  skills: 'Every skill agents can be given, and the folders they are found in.',
+  skill: 'One skill with its instructions.',
+  createSkill:
+    'Write a skill: a method for a kind of work that agents load when they need it.',
+  changeSkill:
+    'Replace a skill’s description and instructions. One that isn’t the user’s own is copied first.',
+  deleteSkill: 'Delete one of the user’s own skills.',
+  switchSkill: 'Give an agent a skill, or take it away.',
+  addSkillFolder: 'Find skills in another folder too. It is only read.',
+  removeSkillFolder: 'Stop finding skills in a folder. The folder stays.',
   addTime: 'Add a time for an agent to run.',
   removeTime: 'Remove one of an agent’s times. Ids come from nightwatch_agent.',
   updateAgent:
@@ -55,4 +65,5 @@ export type OutsideMethod = keyof typeof outside;
 export const readOnlyOutside: readonly OutsideMethod[] = [
   ...(['state', 'conversation', 'agent', 'permissions'] as const),
   ...(['models', 'whoUses', 'page', 'usage'] as const),
+  ...(['skills', 'skill'] as const),
 ];

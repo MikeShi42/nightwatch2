@@ -16,6 +16,7 @@ import {
 } from '@flue/sdk';
 import {
   plural,
+  skillTitle,
   type ChatEntry,
   type Conversation,
   type WorkStep,
@@ -176,6 +177,27 @@ function step(tool: ToolCallState): WorkStep {
         return ['Tried to make a page', 'Didn’t work'];
       case 'see_built':
         return ['Looked at what it built', ''];
+      case 'activate_skill':
+        return [`Used the ${skillTitle(String(args.name))} skill`, ''];
+      case 'read_skill_resource':
+        return ['Read more of a skill', ''];
+      case 'search_skills':
+        return ['Looked for a skill', ''];
+      case 'read_skill':
+        return [`Read the ${skillTitle(String(args.name))} skill`, ''];
+      case 'create_skill':
+        return [
+          `Write a skill: ${skillTitle(String(args.name))}`,
+          held ? 'Asked you' : 'Done',
+        ];
+      case 'change_skill':
+      case 'delete_skill':
+        return [
+          `${tool.name === 'change_skill' ? 'Change' : 'Delete'} the ${skillTitle(String(args.name))} skill`,
+          held ? 'Asked you' : 'Done',
+        ];
+      case 'choose_skills':
+        return ['Choose an agent’s skills', held ? 'Asked you' : 'Done'];
       case 'see_settings':
         return ['Checked the settings', ''];
       case 'change_setting':
@@ -205,7 +227,8 @@ function step(tool: ToolCallState): WorkStep {
 
 const receipts = new Set([
   ...['change_setting', 'edit_instructions', 'change_permission'],
-  ...['add_time', 'remove_time'],
+  ...['add_time', 'remove_time', 'choose_skills'],
+  ...['create_skill', 'change_skill', 'delete_skill'],
 ]);
 
 const messageTitleSuffix = ' sent a message';

@@ -69,7 +69,7 @@ export const connections = {
         group: 'Reversible',
       },
       edit_instructions: {
-        name: 'Edit instructions and times',
+        name: 'Edit instructions, skills and times',
         group: 'Reversible',
       },
       change_permissions: { name: 'Change permissions', group: 'Reversible' },
@@ -87,10 +87,29 @@ export const connections = {
       },
     },
   },
+  skills: {
+    name: 'Skills',
+    actions: {
+      see: { name: 'Find and read skills', group: 'Read-only' },
+      create: {
+        name: 'Write new skills',
+        group: 'Reversible',
+        about: 'A new skill does nothing until an agent is given it.',
+      },
+      change: {
+        name: 'Change or delete skills',
+        group: 'Reversible',
+        about: 'This changes how every agent with the skill works.',
+      },
+    },
+  },
   itself: {
     name: 'Itself',
     actions: {
-      edit: { name: 'Edit its instructions and times', group: 'Reversible' },
+      edit: {
+        name: 'Edit its instructions, skills and times',
+        group: 'Reversible',
+      },
       remember: { name: 'Save memories', group: 'Reversible' },
       build: {
         name: 'Keep data and build its own tools and pages',
@@ -100,6 +119,9 @@ export const connections = {
     },
   },
 } as const satisfies Record<string, ConnectionInfo>;
+
+/** These come with every agent. The rest are accounts and servers. */
+export const housekeeping: readonly string[] = ['agents', 'skills', 'itself'];
 
 type BuiltIn = keyof typeof connections;
 /** A server the user added. */
@@ -203,7 +225,7 @@ export const exceeds = (child: Permissions, parent: Permissions): boolean =>
   Object.entries(child).some(
     ([connection, { on, actions }]) =>
       on &&
-      connection !== 'itself' &&
+      !['itself', 'skills'].includes(connection) &&
       Object.keys(actions).some(name => {
         const action = `${connection}.${name}` as ActionId;
         return order[accessTo(child, action)] < order[accessTo(parent, action)];

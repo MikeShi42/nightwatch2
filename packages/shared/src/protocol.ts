@@ -10,6 +10,7 @@ import type {
   SearchProvider,
 } from './config.ts';
 import type { MadeKind, PageView } from './made.ts';
+import type { SkillDetail, SkillList } from './skills.ts';
 
 /** What the daemon tells the app. The app draws this and keeps no truth of its own. */
 
@@ -60,7 +61,7 @@ export type HeldStatus =
 
 export type AgentCardDetails = Pick<
   AgentDetail,
-  'name' | 'instructions' | 'runs' | 'allowed' | 'asks' | 'denied'
+  'name' | 'instructions' | 'skills' | 'runs' | 'allowed' | 'asks' | 'denied'
 >;
 
 export interface HeldItem {
@@ -469,6 +470,8 @@ export interface AgentDetail {
   name: string;
   instructions: string;
   memory: string;
+  /** Names of the skills it can load. */
+  skills: string[];
   /** Plain-word summary of the schedule. */
   runs: string;
   times: { id: string; when: string; task: string }[];
@@ -577,6 +580,25 @@ export interface Api {
   agent(input: { agentId: string }): AgentDetail;
   setInstructions(input: { agentId: string; text: string }): void;
   setMemory(input: { agentId: string; text: string }): void;
+  skills(): SkillList;
+  skill(input: { name: string }): SkillDetail;
+  createSkill(input: {
+    name: string;
+    description: string;
+    instructions: string;
+  }): { name: string };
+  /** One that isn't the user's own is copied first, and the copy is used. */
+  changeSkill(input: {
+    name: string;
+    description: string;
+    instructions: string;
+  }): void;
+  deleteSkill(input: { name: string }): void;
+  /** Gives an agent a skill, or takes it away. */
+  switchSkill(input: { agentId: string; skill: string; on: boolean }): void;
+  /** Finds skills in this folder too. Nothing in it is ever changed. */
+  addSkillFolder(input: { path: string }): void;
+  removeSkillFolder(input: { path: string }): void;
   /** The user's own request, so it needs no approval. */
   createAgent(input: { job: string }): { agentId: string };
   /** Stops it and puts it away, with its chat, memory and settings. */

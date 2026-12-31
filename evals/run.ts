@@ -40,6 +40,10 @@ async function fill(h: Harness, folder: string) {
   const agents = join(h.options.home, 'agents');
   await rm(agents, { recursive: true });
   await cp(join(folder, 'agents'), agents, { recursive: true });
+  if (existsSync(join(folder, 'skills')))
+    await cp(join(folder, 'skills'), join(h.options.home, 'skills'), {
+      recursive: true,
+    });
   for (const id of readdirSync(agents)) {
     const path = join(agents, id, 'schedule.json');
     if (!existsSync(path)) continue;

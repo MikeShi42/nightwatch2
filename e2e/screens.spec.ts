@@ -170,6 +170,22 @@ test('agent pages', async ({ night, open }) => {
   await page.getByText('Priya Raman').waitFor();
   await page.getByRole('button', { name: 'Create a new agent' }).click();
   await shot('22-memory-and-new');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await agentSettings(page, 'Skills');
+  await page.getByRole('switch', { name: 'Email triage' }).waitFor();
+  await shot('23-agent-skills');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Skills' }).click();
+  await page.getByRole('button', { name: 'Email triage' }).click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).waitFor();
+  await shot('24-skills');
+  await page.getByRole('button', { name: 'New skill' }).click();
+  await shot('25-new-skill');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page
+    .getByRole('button', { name: 'Add a folder' })
+    .scrollIntoViewIfNeeded();
+  await shot('26-skill-folders');
 });
 
 test('permissions', async ({ night, open }) => {

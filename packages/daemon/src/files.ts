@@ -101,7 +101,8 @@ export class Files {
     }
   }
 
-  #write(path: string, text: string) {
+  /** Writes a file all at once, so nobody reads half of it. */
+  write(path: string, text: string) {
     const full = join(this.home, path);
     mkdirSync(dirname(full), { recursive: true, mode: 0o700 });
     writeFileSync(`${full}.tmp`, text, { mode: 0o600 });
@@ -109,7 +110,7 @@ export class Files {
   }
 
   #writeJson = (path: string, value: unknown) =>
-    this.#write(path, `${JSON.stringify(value, null, 2)}\n`);
+    this.write(path, `${JSON.stringify(value, null, 2)}\n`);
 
   settings = (): Settings =>
     this.#json('settings.json', SettingsSchema, v.parse(SettingsSchema, {}));
@@ -132,6 +133,7 @@ export class Files {
       name: id,
       icon: id === 'main' ? 'star' : 'inbox',
       until: null,
+      skills: [],
     });
 
   permissions = (id: string): Permissions =>
@@ -151,13 +153,13 @@ export class Files {
     read(join(this.home, 'agents', id, 'memory.md'))?.trim() ?? '';
 
   setInstructions(id: string, text: string) {
-    this.#write(`agents/${id}/instructions.md`, `${text.trim()}\n`);
+    this.write(`agents/${id}/instructions.md`, `${text.trim()}\n`);
   }
 
   remember(id: string, note: string) {
     const before = this.memory(id);
     const line = `- ${note.replaceAll(/\s+/g, ' ').trim()}`;
-    this.#write(
+    this.write(
       `agents/${id}/memory.md`,
       `${before ? `${before}\n` : ''}${line}\n`,
     );
@@ -211,10 +213,7 @@ export class Files {
   }
 
   setMemory(id: string, text: string) {
-    this.#write(
-      `agents/${id}/memory.md`,
-      text.trim() ? `${text.trim()}\n` : '',
-    );
+    this.write(`agents/${id}/memory.md`, text.trim() ? `${text.trim()}\n` : '');
   }
 
   madeNames(id: string, kind: MadeKind): string[] {
@@ -250,7 +249,7 @@ export class Files {
   ) {
     const { folder, code } = places[kind];
     const path = `agents/${id}/${folder}/${name}`;
-    this.#write(`${path}.${code}`, `${text.trim()}\n`);
+    this.write(`${path}.${code}`, `${text.trim()}\n`);
     this.#writeJson(`${path}.json`, file);
   }
 

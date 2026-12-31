@@ -115,6 +115,7 @@ test('everything agents build with is in the app', async () => {
     { name: 'run_code', args: { code: 'return 6 * 7;' } },
     { name: 'use_database', args: { sql: 'SELECT 40 + 2 AS answer' } },
     { name: 'see_built', args: { name: 'Bars' } },
+    { name: 'read_skill', args: { name: 'travel-planner' } },
     {
       name: 'show_page',
       args: {
@@ -137,6 +138,7 @@ test('everything agents build with is in the app', async () => {
     expect.stringContaining('42'),
     expect.stringContaining('42'),
     expect.stringContaining('function Bars'),
+    expect.stringContaining('Passports and visas'),
     expect.stringContaining('The user can see it now.'),
   ]);
   await expect(app.page.frameLocator('iframe').getByText('42')).toBeVisible();
