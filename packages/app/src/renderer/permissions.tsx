@@ -124,16 +124,16 @@ export function Permissions({ agentId }: { agentId: string }) {
                 <div className="access-row">
                   <Button
                     type="button"
-                    className="access-open"
+                    className="nw-accordion"
                     aria-expanded={open === id}
                     onClick={() => {
                       setOpen(open === id ? null : id);
                     }}
                   >
                     <Chevron open={open === id} />
-                    <strong>{group.name}</strong>
-                    <span>{summary(group)}</span>
+                    {group.name}
                   </Button>
+                  <small className="nw-grow">{summary(group)}</small>
                   <Choice
                     label={`${connection.name}, ${group.name}`}
                     now={group.actions.map(({ access }) => access)}

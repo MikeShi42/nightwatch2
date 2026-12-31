@@ -1,4 +1,4 @@
-import type { Harness } from '@nightwatch/testkit';
+import { emit, mark, searched, wrote, type Harness } from '@nightwatch/testkit';
 import { expect, openApp, test } from './app.ts';
 
 const shots = process.env.SCREENS;
@@ -300,6 +300,68 @@ test('chat streams, renders Markdown, and shows the work behind it', async ({
   await page.getByRole('button', { name: /^Worked/ }).click();
   await page.getByRole('button', { name: /^Searched for/ }).click();
   await expect(page.getByText('Design review')).toBeVisible();
+});
+
+test('sources ChatGPT cites are links that open in the browser', async ({
+  night,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  await night.api.setAccess({
+    agentId: 'inbox',
+    connection: 'web',
+    actions: ['search'],
+    access: 'allow',
+  });
+  await night.api.signInToChatGpt();
+  night.model.signIn.resolve();
+  await night.daemon.idle();
+  await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
+  const cite = mark('turn1search0');
+  const text = `The tent is $199. ${cite}\n\nIt ships free.`;
+  const shop = 'https://www.shop.example/tent?utm_source=openai';
+  night.model.inspectRequest = async (options, model) => {
+    await emit(options, model, 'resp_1', [
+      searched('ws_1', 'two person tent', ['https://www.shop.example/tent']),
+      wrote(text, [
+        { url: shop, over: cite },
+        { url: 'https://reviews.example/tent', over: 'It ships free.' },
+      ]),
+    ]);
+    return 'resp_1';
+  };
+  night.model.script('Mailroom', text);
+  await night.api.send({ agentId: 'inbox', text: 'How much is the tent?' });
+  await night.daemon.idle();
+
+  const app = await openApp(night.options);
+  const { electron, page } = app;
+  try {
+    await page.getByRole('button', { name: 'Mailroom' }).first().click();
+    await expect(page.getByText('The tent is $199.')).toHaveText(
+      'The tent is $199. (shop.example)',
+    );
+    await expect(page.getByText('Sources:')).toHaveText(
+      'Sources: reviews.example',
+    );
+    const link = page.getByRole('link', { name: 'shop.example' });
+    await expect(link).toHaveAttribute('href', shop);
+    if (shots) await page.screenshot({ path: `${shots}/89-sources.png` });
+    await electron.evaluate(({ shell }) => {
+      Object.assign(shell, {
+        openExternal(url: string) {
+          process.env.OPENED = url;
+          return Promise.resolve();
+        },
+      });
+    });
+    await link.click();
+    await expect
+      .poll(() => electron.evaluate(() => process.env.OPENED))
+      .toBe(shop);
+  } finally {
+    await app.close();
+  }
 });
 
 test('once Main is asked something else, open items move to their agent', async ({

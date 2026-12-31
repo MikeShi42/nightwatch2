@@ -3,6 +3,7 @@ import {
   Menu,
   Button,
   Buttons,
+  Chevron,
   Switch,
 } from '@nightwatch/components';
 import {
@@ -44,12 +45,15 @@ function useReturnFocus() {
 
 function TextPage(props: {
   title: string;
+  /** What these words are for. */
+  about: string;
   text: string;
-  empty: string;
+  empty: { title: string; about: string };
+  className?: string;
   rows: number;
   onSave: (text: string) => Promise<unknown>;
 }) {
-  const { title, text, empty, rows, onSave } = props;
+  const { title, about, text, empty, className, rows, onSave } = props;
   const [draft, setDraft] = useState<string | null>(null);
   const { busy, problem, act } = useAction();
   const { focusOnReturn, trigger } = useReturnFocus();
@@ -58,23 +62,34 @@ function TextPage(props: {
     setDraft(null);
   };
   return (
-    <>
+    <section className={`text-page${className ? ` ${className}` : ''}`}>
+      <div className="text-page-head">
+        <div className="nw-grow">
+          <h2>{title}</h2>
+          <small>{about}</small>
+        </div>
+        {draft === null && (
+          <Button
+            ref={trigger}
+            onClick={() => {
+              setDraft(text);
+            }}
+          >
+            Edit
+          </Button>
+        )}
+      </div>
       {draft === null ? (
-        <>
-          <div className="markdown">
-            {text ? <Markdown>{text}</Markdown> : <p>{empty}</p>}
+        text ? (
+          <div className="text-page-body markdown">
+            <Markdown>{text}</Markdown>
           </div>
-          <Buttons>
-            <Button
-              ref={trigger}
-              onClick={() => {
-                setDraft(text);
-              }}
-            >
-              Edit
-            </Button>
-          </Buttons>
-        </>
+        ) : (
+          <div className="text-page-body text-page-empty">
+            <strong>{empty.title}</strong>
+            <p>{empty.about}</p>
+          </div>
+        )
       ) : (
         <form
           className="page-edit"
@@ -114,7 +129,7 @@ function TextPage(props: {
           {problem}
         </p>
       )}
-    </>
+    </section>
   );
 }
 
@@ -124,8 +139,13 @@ export function Memory({ agentId }: { agentId: string }) {
     agent && (
       <TextPage
         title="Memory"
+        className="memory-page"
+        about={`What ${agent.name} has learned from working with you. It uses this every time it works.`}
         text={agent.memory}
-        empty="Nothing yet. It saves what it learns about you here."
+        empty={{
+          title: 'Nothing yet',
+          about: `${agent.name} saves what it learns about you here. You can also add something yourself.`,
+        }}
         rows={14}
         onSave={text => call('setMemory', { agentId, text })}
       />
@@ -139,8 +159,12 @@ export function Instructions({ agentId }: { agentId: string }) {
     agent && (
       <TextPage
         title="Instructions"
+        about={`What ${agent.name} does, and how you want it done.`}
         text={agent.instructions}
-        empty="No instructions yet."
+        empty={{
+          title: 'No instructions yet',
+          about: `Say what ${agent.name} should do, what to leave alone, and when to check with you.`,
+        }}
         rows={8}
         onSave={text => call('setInstructions', { agentId, text })}
       />
@@ -481,24 +505,25 @@ function Built({ agent }: { agent: AgentDetail }) {
       <h2>Tools it built</h2>
       {agent.built.map(({ kind, name, title, about, code, ...rest }) => (
         <div key={name} role="group" aria-label={title}>
-          <Button
-            className="built"
-            aria-expanded={open === name}
-            onClick={() => {
-              setOpen(open === name ? null : name);
-            }}
-          >
-            <span className="nw-grow">
+          <div className="built">
+            <Button
+              className="nw-accordion"
+              aria-expanded={open === name}
+              onClick={() => {
+                setOpen(open === name ? null : name);
+              }}
+            >
+              <Chevron open={open === name} />
               {title}
-              {rest.error && (
-                <span className="built-warning">Didn’t work the last time</span>
-              )}
-            </span>
-            <span>
+            </Button>
+            <small className="nw-grow">
+              {rest.error && 'Didn’t work the last time'}
+            </small>
+            <small>
               {kind === 'component' ? 'for its pages, ' : ''}used{' '}
               {plural(rest.uses, 'time')}
-            </span>
-          </Button>
+            </small>
+          </div>
           {open === name && (
             <div className="built-more">
               <p>{about}</p>

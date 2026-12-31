@@ -238,6 +238,9 @@ test('agent tabs and editors manage keyboard focus', async ({ open }) => {
   const panel = page.getByRole('tabpanel', { name: 'Instructions' });
   const edit = panel.getByRole('button', { name: 'Edit' });
   await expect(edit).toBeVisible();
+  await expect(
+    panel.getByRole('heading', { name: 'Instructions' }),
+  ).toBeVisible();
   await instructions.press('Tab');
   await expect(edit).toBeFocused();
   await edit.press('Enter');
@@ -249,13 +252,20 @@ test('agent tabs and editors manage keyboard focus', async ({ open }) => {
   await expect(panel).not.toContainText('A draft to discard');
   await edit.press('Enter');
   await editor.fill('Only sort the inbox.');
-  await panel.getByRole('button', { name: 'Save' }).press('Enter');
+  const save = panel.getByRole('button', { name: 'Save' });
+  await expect(save).toHaveCSS('background-color', 'rgb(45, 226, 245)');
+  await expect(save).toHaveCSS('color', 'rgb(0, 20, 23)');
+  await save.press('Enter');
   await expect(edit).toBeFocused();
   await expect(panel).toContainText('Only sort the inbox.');
 
   await instructions.press('End');
   await expect(memory).toBeFocused();
-  await expect(page.getByRole('tabpanel', { name: 'Memory' })).toBeVisible();
+  const remembered = page.getByRole('tabpanel', { name: 'Memory' });
+  await expect(
+    remembered.getByRole('heading', { name: 'Memory' }),
+  ).toBeVisible();
+  await expect(remembered).toContainText('Nothing yet');
   await memory.press('Home');
   await expect(general).toBeFocused();
 });
@@ -272,7 +282,8 @@ test('permission and app settings controls keep their shape and keyboard behavio
   const gmail = page.getByRole('region', { name: 'Gmail' });
   const expand = gmail.getByRole('button', { name: /^Non-reversible/ });
   await expect(expand).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(expand).toHaveCSS('background-color', 'rgb(42, 43, 48)');
+  await expect(expand).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(expand).toHaveText('Non-reversible');
   await expand.press('Enter');
   await expect(expand).toHaveAttribute('aria-expanded', 'true');
   const reply = gmail.getByRole('group', {
@@ -334,8 +345,8 @@ test('permission choices use colored outlines for mixed groups and fills for uni
   await agentSettings(page, 'Permissions');
   const group = page.getByRole('group', { name: 'Gmail, Non-reversible' });
   const colors = [
-    { name: 'Allow', outline: 'rgb(132, 205, 209)', fill: 'rgb(34, 102, 116)' },
-    { name: 'Ask', outline: 'rgb(227, 184, 107)', fill: 'rgb(137, 80, 17)' },
+    { name: 'Allow', outline: 'rgb(45, 226, 245)', fill: 'rgb(45, 226, 245)' },
+    { name: 'Ask', outline: 'rgb(227, 184, 107)', fill: 'rgb(227, 184, 107)' },
     { name: 'Deny', outline: 'rgb(138, 138, 145)', fill: 'rgb(72, 72, 76)' },
   ];
   for (const { name, outline } of colors) {

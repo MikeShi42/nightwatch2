@@ -49,3 +49,24 @@ export function pageAddress(text: string): string {
   url.hash = '';
   return url.href;
 }
+
+const inText = /https?:\/\/[^\s<>"'`“”‘’]+/g;
+
+/** Every page address mentioned in a text. */
+export const addressesIn = (text: string): string[] =>
+  (text.match(inText) ?? []).flatMap(found => {
+    let address = found.replace(/[.,;:!?…*_]+$/, '');
+    // "(see https://a.example)" against ".../Lisbon_(city)".
+    while (address.endsWith(')') && !address.includes('('))
+      address = address.slice(0, -1);
+    try {
+      return [pageAddress(address)];
+    } catch {
+      return [];
+    }
+  });
+
+export const siteOf = (url: unknown) =>
+  URL.canParse(String(url))
+    ? new URL(String(url)).hostname.replace(/^www\./, '')
+    : 'a page';
