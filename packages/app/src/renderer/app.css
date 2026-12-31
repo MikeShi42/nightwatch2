@@ -1608,6 +1608,82 @@ strong {
   font-weight: 500;
   color: var(--muted);
 }
+.page-links {
+  align-self: flex-start;
+  max-width: 100%;
+}
+.page-links > :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 2px 10px;
+  background: transparent;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.page-links > :is(a:hover, button:hover, button[aria-expanded='true']) {
+  border-color: #66676e;
+  color: var(--text);
+}
+.page-links > :is(a, button) > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-link-host,
+.page-link-more {
+  color: var(--muted);
+  font-size: 11px;
+}
+.page-links-pill > .page-link-more {
+  flex: none;
+}
+.page-links-list {
+  position-anchor: auto;
+  inset: auto;
+  bottom: calc(anchor(top) + 6px);
+  left: anchor(left);
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 5px;
+  border: 1px solid var(--raised);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 8px 24px #0007;
+}
+.page-links-list a {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  border-radius: 8px;
+  padding: 7px 10px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+}
+.page-links-list a:hover {
+  background: var(--raised);
+}
+.page-links-list a:focus-visible {
+  outline-offset: -2px;
+}
 .page-frame {
   display: block;
   width: 100%;

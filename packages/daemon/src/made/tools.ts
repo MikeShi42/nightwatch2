@@ -271,7 +271,7 @@ export function buildTools(
             ),
             v.maxLength(50),
             v.description(
-              'Buttons below the page for the few things they would open next, such as a listing. Sources belong in the text instead',
+              'A small menu below the page, for the few things they would open next, such as a listing. Sources belong in the text instead',
             ),
           ),
           [],
