@@ -1,3 +1,4 @@
+import { ModelEffortSchema, type ModelEffort } from '@nightwatch/shared';
 import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -11,15 +12,35 @@ import type { ModelStartup, Place } from './source.ts';
 
 const exec = promisify(execFile);
 
+const ReasoningSchema = v.object({
+  efforts: v.array(v.string()),
+  /** Whether thinking is on without asking. Null when a request can't change it. */
+  thinks: v.nullable(v.boolean()),
+  /** Whether it can be turned off. */
+  off: v.boolean(),
+});
 const ServedSchema = v.object({
   data: v.array(
     v.object({
       id: v.string(),
       owned_by: v.optional(v.string()),
       max_model_len: v.number(),
+      reasoning: v.optional(ReasoningSchema),
     }),
   ),
 });
+
+/** The levels a request can choose from, as the server reports them. */
+function effortsOf(
+  reasoning: v.InferOutput<typeof ReasoningSchema> | undefined,
+): ModelEffort[] {
+  if (!reasoning) return [];
+  const { efforts, thinks, off } = reasoning;
+  return [
+    ...(off && (thinks || efforts.length) ? ['off'] : []),
+    ...efforts,
+  ].filter(level => v.is(ModelEffortSchema, level));
+}
 
 async function externalSplash(id?: string) {
   const port = Number(process.env.SPLASH_PORT ?? 8000);
@@ -100,7 +121,7 @@ export class Splash implements Place {
     return variant ? `${name} (${variant})` : name;
   };
 
-  open = async (id: string, startup?: ModelStartup) => {
+  open = async (id: string, startup?: ModelStartup, effort?: ModelEffort) => {
     const label = this.#label(id);
     const program = this.#command();
     if (
@@ -155,6 +176,7 @@ export class Splash implements Place {
     return {
       id,
       label,
+      efforts: effortsOf(model.reasoning),
       provider: localProvider({
         place: 'splash',
         name: 'Splash',
@@ -162,6 +184,7 @@ export class Splash implements Place {
         label,
         contextWindow: model.max_model_len,
         address,
+        effort,
       }),
     };
   };

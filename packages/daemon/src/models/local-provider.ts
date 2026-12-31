@@ -6,7 +6,7 @@ import {
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
 import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completions.lazy';
-import type { ModelPlace } from '@nightwatch/shared';
+import type { ModelEffort, ModelPlace } from '@nightwatch/shared';
 
 /** Less than this and an agent's own instructions and tools barely fit. */
 const ENOUGH_CONTEXT = 8192;
@@ -22,9 +22,10 @@ export function localProvider(options: {
   contextWindow: number;
   /** Asked before every request, so a server that stopped is started again. */
   address: () => Promise<{ url: string; key: string }>;
-  params?: Record<string, unknown>;
+  /** Without one, the server decides how much the model thinks. */
+  effort?: ModelEffort | undefined;
 }): Provider {
-  const { place, name, id, label, contextWindow } = options;
+  const { place, name, id, label, contextWindow, effort } = options;
   if (contextWindow < ENOUGH_CONTEXT)
     throw new Error(
       `${label} has room for only ${contextWindow.toLocaleString('en-US')} tokens, and agents need at least ${ENOUGH_CONTEXT.toLocaleString('en-US')}. Raise its context length in ${name}, then try again.`,
@@ -56,7 +57,11 @@ export function localProvider(options: {
         // No limit of our own. Pi lowers this to the room the input leaves.
         maxTokens: contextWindow,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        ...(options.params && { samplingParams: options.params }),
+        ...(effort && {
+          samplingParams: {
+            reasoning_effort: effort === 'off' ? 'none' : effort,
+          },
+        }),
         compat: { supportsDeveloperRole: false, supportsStore: false },
       },
     ],

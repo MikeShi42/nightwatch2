@@ -7,7 +7,6 @@ export type EvalModel = Omit<ModelRef, 'id'> & { id?: string };
 export function evalModel(given: string): EvalModel {
   if (given === 'chatgpt') return { provider: 'chatgpt' };
   const [, provider, id] =
-    /^(nightwatch|splash|omlx|lmstudio|server|chatgpt)\/(.+)$/.exec(given) ??
-    [];
+    /^(nightwatch|splash|server|chatgpt)\/(.+)$/.exec(given) ?? [];
   return { provider: provider ?? 'ollama', id: id ?? given } as EvalModel;
 }

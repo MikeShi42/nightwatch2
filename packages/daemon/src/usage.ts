@@ -8,9 +8,7 @@ import type { UsageRow } from './store.ts';
 const providers: Record<string, string> = {
   nightwatch: 'Nightwatch',
   ollama: 'Ollama',
-  omlx: 'oMLX',
   splash: 'Splash',
-  lmstudio: 'LM Studio',
   server: 'Your own server',
   chatgpt: 'ChatGPT',
   gemini: 'Gemini',
