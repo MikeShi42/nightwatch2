@@ -8,7 +8,31 @@ export interface StoredPage extends PageSummary {
   blocks: Block[];
   /** Which version of each of the agent's own components it was made with. */
   looks: Record<string, number>;
+  /** What it says once drawn, for search. Missing if that isn't known. */
+  text?: string | undefined;
 }
+
+/** Every word and number a part is filled with. */
+const wordsIn = (value: unknown): string[] =>
+  typeof value === 'string' || typeof value === 'number'
+    ? [String(value)]
+    : value && typeof value === 'object'
+      ? Object.values(value).flatMap(wordsIn)
+      : [];
+
+/** All a page says, from its title down. */
+export const pageText = (page: StoredPage): string =>
+  [
+    page.title,
+    page.summary,
+    page.text ?? wordsIn(page.blocks.map(({ params }) => params)).join('\n'),
+    ...page.buttons,
+    ...page.links.map(({ label }) => label),
+    page.name,
+    page.from,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 /** A page as the app draws it. `look` tries an earlier version of a part. */
 export function pageView(
@@ -19,6 +43,8 @@ export function pageView(
   const page = store.page(id);
   if (!page) throw new Error('That page is gone.');
   const { looks, ...rest } = page;
+  // Only search needs it.
+  delete rest.text;
   const wanted = look === undefined ? undefined : store.version(look);
   const shown = { ...looks };
   if (

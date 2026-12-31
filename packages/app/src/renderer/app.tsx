@@ -3,7 +3,8 @@ import { AgentIcon, Button, SidebarIcon } from '@nightwatch/components';
 import type { AppState } from '@nightwatch/shared';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Archived } from './archived.tsx';
-import { Chat, type Tab } from './chat.tsx';
+import { Chat, type Arrival, type Tab } from './chat.tsx';
+import { CommandPalette, type Destination } from './command-palette.tsx';
 import { ChooseModel } from './choose-model.tsx';
 import { DownloadBar } from './models.tsx';
 import { Connections } from './connections.tsx';
@@ -50,10 +51,24 @@ function Main({ state }: { state: AppState }) {
   const hasViewTabs =
     agentId && (agentId !== 'main' || state.setup.stage === 'done');
   const settingsAvailable = !['job', 'connect'].includes(state.setup.stage);
+  const [searching, setSearching] = useState(false);
+  const [arrival, setArrival] = useState<(Arrival & Destination) | null>(null);
   const go = useCallback((to: Page) => {
     setTab('chat');
     setPage(to);
+    // Settings that are already open stay as they are.
+    setArrival(was => (to === 'settings' && was?.page === to ? was : null));
   }, []);
+  const changeTab = (to: Tab) => {
+    setTab(to);
+    setArrival(null);
+  };
+  const arrive = (to: Destination) => {
+    setSearching(false);
+    setPage(to.page);
+    setTab(to.tab ?? 'chat');
+    setArrival(was => ({ ...to, visit: (was?.visit ?? 0) + 1 }));
+  };
   const toggleSidebar = useCallback(() => {
     setSidebar(visible => !visible);
   }, []);
@@ -70,11 +85,15 @@ function Main({ state }: { state: AppState }) {
         return;
       const opensSettings = event.key === ',' && settingsAvailable;
       const togglesSidebar = event.key.toLowerCase() === 'b';
-      if (!opensSettings && !togglesSidebar) return;
+      const searches = event.key.toLowerCase() === 'k';
+      if (!opensSettings && !togglesSidebar && !searches) return;
       event.preventDefault();
       if (event.repeat) return;
-      if (opensSettings) go('settings');
-      else toggleSidebar();
+      if (searches) setSearching(open => !open);
+      else if (opensSettings) {
+        setSearching(false);
+        go('settings');
+      } else toggleSidebar();
     };
     window.addEventListener('keydown', press);
     return () => {
@@ -120,44 +139,50 @@ function Main({ state }: { state: AppState }) {
               pages={['chat', 'settings']}
               selected={tab === 'chat' ? 'chat' : 'settings'}
               onSelect={view => {
-                if (view === 'chat') setTab('chat');
-                else if (tab === 'chat') setTab('general');
+                if (view === 'chat') changeTab('chat');
+                else if (tab === 'chat') changeTab('general');
               }}
             />
           )}
         </header>
         <DownloadBar state={state} />
         {page === 'settings' ? (
-          <Settings state={state} />
+          <Settings
+            key={arrival?.visit}
+            state={state}
+            start={arrival?.section}
+            control={arrival?.control}
+          />
         ) : page === 'connections' ? (
           <Connections state={state} />
         ) : page === 'archived' ? (
           <Archived
             state={state}
-            onRestored={agentId => {
-              setTab('chat');
-              setPage({ agent: agentId });
-            }}
+            onRestored={agentId => go({ agent: agentId })}
           />
         ) : (
-          <OpenAgent
-            value={agentId => {
-              setTab('chat');
-              setPage({ agent: agentId });
-            }}
-          >
+          <OpenAgent value={agentId => go({ agent: agentId })}>
             <Chat
               key={agent?.id ?? 'main'}
               agentId={agent?.id ?? 'main'}
               state={state}
               tab={tab}
               viewTabs={hasViewTabs ? viewTabs : undefined}
-              onTab={setTab}
+              onTab={changeTab}
+              arrival={arrival}
               onSettings={() => go('settings')}
             />
           </OpenAgent>
         )}
       </main>
+      {searching && (
+        <CommandPalette
+          state={state}
+          settingsAvailable={settingsAvailable}
+          onGo={arrive}
+          onClose={() => setSearching(false)}
+        />
+      )}
     </div>
   );
 }

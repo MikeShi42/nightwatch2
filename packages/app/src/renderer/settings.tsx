@@ -183,17 +183,34 @@ function WebSearchSettings({
 }
 
 const pages = ['model', 'usage', 'schedule', 'general'] as const;
+export type SettingsPage = (typeof pages)[number];
 
-export function Settings({ state }: { state: AppState }) {
+export function Settings({
+  state,
+  start = 'model',
+  control,
+}: {
+  state: AppState;
+  /** The page to open on. */
+  start?: SettingsPage | undefined;
+  /** The name of a control on it to go to. */
+  control?: string | undefined;
+}) {
   const { settings } = state;
-  const [page, setPage] = useState<(typeof pages)[number]>('model');
+  const [page, setPage] = useState<SettingsPage>(start);
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [resetting, setResetting] = useState(false);
   const { busy, problem, act } = useAction();
   useEffect(() => {
-    heading.current?.focus();
-  }, []);
+    const named = control
+      ? panel.current?.querySelector<HTMLElement>(
+          `[aria-label="${CSS.escape(control)}"]`,
+        )
+      : null;
+    (named ?? heading.current)?.focus();
+  }, [control]);
   const change = (next: Partial<AppState['settings']>) => {
     act(() => call('updateSettings', next));
   };
@@ -236,6 +253,7 @@ export function Settings({ state }: { state: AppState }) {
           </p>
         )}
         <div
+          ref={panel}
           className="app-settings-panel"
           role="tabpanel"
           id={`${id}-${page}-panel`}

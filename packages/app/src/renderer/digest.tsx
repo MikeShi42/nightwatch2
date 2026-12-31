@@ -66,14 +66,21 @@ export function DigestCard({
   digest,
   entries,
   draw,
+  goTo,
 }: {
   agentId: string;
   digest: Digest;
   entries: ChatEntry[];
   draw: (entry: ChatEntry) => React.ReactNode;
+  /** A message to start with in view. */
+  goTo?: string | undefined;
 }) {
-  const [listed, setListed] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  // Pages are always in view, so only the rest needs opening.
+  const wanted =
+    entries.find(({ id: each, kind }) => each === goTo && kind !== 'page')
+      ?.run ?? null;
+  const [listed, setListed] = useState(wanted !== null);
+  const [open, setOpen] = useState(wanted);
   const { last } = useContext(ShownTimes);
   const { busy, problem, act } = useAction();
   const { id, updates, summary, summarizing } = digest;

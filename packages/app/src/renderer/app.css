@@ -1410,6 +1410,15 @@ strong {
   min-width: 0;
 }
 
+/* There before the page has loaded, so search can find its place. */
+.page-entry {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+[data-entry] {
+  scroll-margin-block: 20px;
+}
 .page-card {
   border: 1px solid var(--line);
   border-radius: 12px;

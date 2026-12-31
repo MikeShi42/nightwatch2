@@ -429,6 +429,20 @@ export interface Conversation {
   tokens: number;
 }
 
+/** A message or report that has the words the user searched for. */
+export interface FoundMessage {
+  agentId: string;
+  entryId: string;
+  from: 'user' | 'agent' | 'other agent' | 'report';
+  /** A report's title. */
+  title?: string;
+  at: number;
+  /** The text around the match, cut to fit a line or two. */
+  before: string;
+  match: string;
+  after: string;
+}
+
 export interface AgentDetail {
   id: string;
   name: string;
@@ -536,6 +550,8 @@ export interface Api {
   finishSetup(): void;
   resetSetup(): void;
   conversation(input: { agentId: string }): Conversation;
+  /** Messages and reports in every chat with all these words, newest first. */
+  searchConversations(input: { text: string }): FoundMessage[];
   send(input: { agentId: string; text: string }): void;
   stop(input: { agentId: string }): void;
   runAgent(input: { agentId: string }): void;

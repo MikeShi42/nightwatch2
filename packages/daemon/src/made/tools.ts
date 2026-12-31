@@ -254,6 +254,7 @@ export function buildTools(
           name,
           title: headline,
           blocks: parts,
+          text: tried.text,
           looks: Object.fromEntries(
             parts.flatMap(({ component }) => {
               const version =

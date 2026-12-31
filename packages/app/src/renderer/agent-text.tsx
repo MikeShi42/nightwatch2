@@ -5,11 +5,14 @@ import remarkGfm from 'remark-gfm';
 export const AgentText = ({
   text,
   title,
+  entryId,
 }: {
   text: string;
   title?: string;
+  /** Marks where a found message is. */
+  entryId?: string;
 }) => (
-  <div className="markdown" title={title}>
+  <div className="markdown" title={title} data-entry={entryId}>
     <Markdown
       remarkPlugins={[remarkGfm]}
       components={{

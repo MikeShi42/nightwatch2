@@ -41,6 +41,7 @@ import {
   usageOf,
 } from './conversation.ts';
 import { Files } from './files.ts';
+import { searchChats } from './search.ts';
 import type { MailClient } from './mail.ts';
 import { ModelDesk } from './models/desk.ts';
 import type { ModelSource } from './models/index.ts';
@@ -77,7 +78,7 @@ import { Filed } from './filed.ts';
 import { Edits, type Target } from './edits.ts';
 import { AgentData } from './made/data.ts';
 import { Made } from './made/made.ts';
-import { pageView, type StoredPage } from './made/pages.ts';
+import { pageText, pageView, type StoredPage } from './made/pages.ts';
 import { settingsList } from './settings-list.ts';
 import { KeyNeeded, OwnServers } from './servers.ts';
 import type { Secrets } from './keychain.ts';
@@ -2006,6 +2007,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       return conversation(agentId);
     }),
+    searchConversations: reading(({ text }) =>
+      searchChats(files.agentIds().map(conversation), text, pageId => {
+        const page = store.page(pageId);
+        return page && { title: page.title, text: pageText(page) };
+      }),
+    ),
     summarize: reading(async ({ agentId, digestId }) => {
       needAgent(agentId);
       await digests.summarize(agentId, digestId);
@@ -2307,6 +2314,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       store.savePage({
         ...page,
         looks: { ...page.looks, [version.name]: now?.id ?? look },
+        // It was read with the look it had before.
+        text: undefined,
       } satisfies StoredPage);
     }),
     pressPage: later(async ({ pageId, button }) => {

@@ -68,6 +68,7 @@ export const AppMethods = {
   finishSetup: none,
   resetSetup: none,
   conversation: agent,
+  searchConversations: v.object({ text: words }),
   summarize: v.object({ agentId: id, digestId: id }),
   send: v.object({
     agentId: id,

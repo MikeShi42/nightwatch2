@@ -49,9 +49,21 @@ import { useAction } from './use-action.ts';
 import { SettingsTabs } from './settings-tabs.tsx';
 
 const none: ChatEntry[] = [];
-const pages = ['general', 'instructions', 'permissions', 'memory'] as const;
+export const agentPages = [
+  'general',
+  'instructions',
+  'permissions',
+  'memory',
+] as const;
 /** The chat, or one of the pages of the agent's settings. */
-export type Tab = 'chat' | (typeof pages)[number];
+export type Tab = 'chat' | (typeof agentPages)[number];
+/** Where the user asked to go from the command palette. */
+export interface Arrival {
+  /** Tells one visit from the next. */
+  visit: number;
+  /** A message to show. */
+  entryId?: string;
+}
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
 /** A list made overnight is for the morning. One made by day is just a list. */
@@ -79,6 +91,7 @@ export function Chat({
   onTab,
   onSettings,
   viewTabs,
+  arrival,
 }: {
   agentId: string;
   tab: Tab;
@@ -86,6 +99,7 @@ export function Chat({
   state: AppState;
   onSettings: () => void;
   viewTabs?: string;
+  arrival?: Arrival | null;
 }) {
   const conversation = useConversation(agentId);
   const settingsTabs = useId();
@@ -194,6 +208,47 @@ export function Chat({
       at?.removeEventListener(PAGE_GREW, follow);
     };
   }, [entries, fromEnd, state, tab]);
+  // After the two above, so a message that was asked for wins over the end.
+  const goTo = arrival?.entryId;
+  useLayoutEffect(() => {
+    const at = scroller.current;
+    if (!arrival?.entryId || !loaded || tab !== 'chat' || !at) return;
+    const message = at.querySelector<HTMLElement>(
+      `[data-entry="${CSS.escape(arrival.entryId)}"]`,
+    );
+    if (!message) return;
+    if (message instanceof HTMLDetailsElement) message.open = true;
+    atEnd.current = false;
+    const show = () => {
+      message.scrollIntoView({
+        block: message.offsetHeight > at.clientHeight ? 'start' : 'center',
+      });
+    };
+    show();
+    message.animate(
+      [
+        { outline: '2px solid #fff', outlineOffset: '6px' },
+        { outline: '2px solid transparent', outlineOffset: '6px' },
+      ],
+      { duration: 1600, easing: 'ease-in' },
+    );
+    // Reports get their height later and push it away, until the user moves.
+    const leave = () => {
+      at.removeEventListener(PAGE_GREW, show);
+    };
+    const signs = ['wheel', 'pointerdown', 'keydown'];
+    at.addEventListener(PAGE_GREW, show);
+    for (const sign of signs) window.addEventListener(sign, leave);
+    return () => {
+      leave();
+      for (const sign of signs) window.removeEventListener(sign, leave);
+    };
+  }, [arrival, loaded, tab]);
+  useEffect(() => {
+    if (!arrival) return;
+    if (tab === 'chat') input.current?.focus({ preventScroll: true });
+    else document.getElementById(`${settingsTabs}-${tab}-tab`)?.focus();
+  }, [arrival, tab, settingsTabs]);
 
   useEffect(() => {
     const press = (event: KeyboardEvent) => {
@@ -241,12 +296,12 @@ export function Chat({
               <SettingsTabs
                 id={settingsTabs}
                 label={`Settings for ${name}`}
-                pages={pages}
+                pages={agentPages}
                 selected={tab}
                 onSelect={onTab}
                 nested
               />
-              {pages.map(page => (
+              {agentPages.map(page => (
                 <div
                   key={page}
                   className="agent-settings-panel"
@@ -301,6 +356,7 @@ export function Chat({
                     items={rest}
                     found={found}
                     state={state}
+                    arrival={arrival}
                   />
                 ) : (
                   blocks.map(block =>
@@ -314,7 +370,8 @@ export function Chat({
                       />
                     ) : (
                       <DigestCard
-                        key={block.digest.id}
+                        key={`${block.digest.id}-${arrival?.visit}`}
+                        goTo={goTo}
                         agentId={agentId}
                         digest={block.digest}
                         entries={block.entries}
@@ -573,7 +630,9 @@ function MainEntries({
   items,
   found,
   state,
+  arrival,
 }: {
+  arrival?: Arrival | null | undefined;
   entries: Shown[];
   /** What isn't further down in the chat already. */
   items: HeldAction[];
@@ -618,7 +677,11 @@ function MainEntries({
         )
       )}
       {at !== -1 && earlier.length > 0 ? (
-        <Earlier title={`Earlier, ${plural(earlier.length, 'message')}`}>
+        <Earlier
+          key={arrival?.visit}
+          title={`Earlier, ${plural(earlier.length, 'message')}`}
+          startOpen={earlier.some(({ id }) => id === arrival?.entryId)}
+        >
           {earlier.map(draw)}
         </Earlier>
       ) : null}
@@ -647,12 +710,14 @@ function Problems({ state }: { state: AppState }) {
 
 function Earlier({
   title,
+  startOpen = false,
   children,
 }: {
   title: string;
+  startOpen?: boolean;
   children: React.ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   return (
     <div className="earlier">
       <UnstyledButton
@@ -935,13 +1000,20 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
       return (
         <div
           className="mine"
+          data-entry={entry.id}
           title={entry.at ? dayAndTime(entry.at) : undefined}
         >
           {entry.text}
         </div>
       );
     case 'agent':
-      return <AgentText text={entry.text} title={dayAndTime(entry.at)} />;
+      return (
+        <AgentText
+          text={entry.text}
+          title={dayAndTime(entry.at)}
+          entryId={entry.id}
+        />
+      );
     case 'agent-message': {
       const known = [...state.agents, ...state.archived];
       const agent = entry.causeAgent
@@ -951,6 +1023,7 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
       return (
         <details
           className="agent-message"
+          data-entry={entry.id}
           title={entry.at ? dayAndTime(entry.at) : undefined}
         >
           <summary>
@@ -970,7 +1043,11 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
     case 'work':
       return <WorkLog work={entry} active={active} state={state} />;
     case 'page':
-      return <PageCard pageId={entry.pageId} />;
+      return (
+        <div className="page-entry" data-entry={entry.id}>
+          <PageCard pageId={entry.pageId} />
+        </div>
+      );
     case 'receipt':
       return <Receipt ids={entry.changes} />;
     case 'note':
