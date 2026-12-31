@@ -3,7 +3,6 @@ import { setProvider } from '@flue/runtime';
 import { startHarness } from '@nightwatch/testkit';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from 'vitest';
 
 test('after a first run that worked, every night follows', async () => {
@@ -199,80 +198,6 @@ test('closed during the first run, it can be started again', async () => {
   paused.open();
   await restarted;
   expect(h.api.state().setup).toMatchObject({ stage: 'agent', choice: null });
-});
-
-const oldSteps = `Go through the new email now.
-1. Call list_new_email until there is no more.
-2. Read what could need the user. Skip reading obvious newsletters and receipts.
-3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
-4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several. Never agree to a time, a price or a plan the user hasn’t: ask them with ask_user instead.
-5. Call archive_email once with every email that needs nothing.
-6. Finish with one or two sentences: how many you went through, and what the user should read themselves.
-Skip emails already waiting for the user.`;
-const nightly = {
-  id: 'nightly',
-  kind: 'nightly',
-  from: '22:00',
-  before: '06:00',
-  task: 'Sort new email and draft replies',
-};
-const steps = (schedule: string) =>
-  (JSON.parse(schedule) as { runs: { steps: string }[] }).runs[0]?.steps;
-
-test('a setup from before is finished, and its steps are brought up to date', async () => {
-  await using h = await startHarness();
-  await h.setUpInbox();
-  h.model.script(
-    'Mailroom',
-    [{ call: 'list_new_email' }],
-    [{ call: 'read_email', args: { ids: ['1'] } }],
-    'One needs you.',
-  );
-  await h.api.runAgent({ agentId: 'inbox' });
-  await h.daemon.idle();
-  // What an earlier version left behind.
-  const file = join(h.root, 'home/agents/inbox/schedule.json');
-  const now = await readFile(file, 'utf8');
-  const before = JSON.stringify({ runs: [{ ...nightly, steps: oldSteps }] });
-  expect(before).not.toContain('tell_user');
-  await writeFile(file, before);
-  await h.daemon.idle();
-  const permissions = join(h.root, 'home/agents/inbox/permissions.json');
-  const access = await readFile(permissions, 'utf8');
-  await writeFile(
-    permissions,
-    access
-      .replace(/\s*"unsubscribe": "ask",/, '')
-      .replace('archive_temporary', 'remove_temporary')
-      .replace('"archive_lasting": "deny"', '"remove_lasting": "ask"'),
-  );
-  const agentFile = join(h.root, 'home/agents/inbox/agent.json');
-  await writeFile(
-    agentFile,
-    (await readFile(agentFile, 'utf8')).replace('Mailroom', 'Inbox'),
-  );
-  using db = new DatabaseSync(join(h.data, 'nightwatch.sqlite'));
-  db.exec(`UPDATE facts SET value = '"check"' WHERE key = 'stage';
-    DELETE FROM facts WHERE key IN ('choice', 'firstRun', 'details', 'renamed')`);
-  await h.restart();
-  expect(h.api.state().setup).toMatchObject({
-    stage: 'done',
-    choice: 'run',
-    firstRun: { emails: 3, error: null, said: 'One needs you.' },
-  });
-  expect(steps(await readFile(file, 'utf8'))).toBe(steps(now));
-  expect(await readFile(permissions, 'utf8')).toContain('"unsubscribe": "ask"');
-  const now2 = await readFile(permissions, 'utf8');
-  expect(now2).toContain('"archive_lasting": "ask"');
-  expect(now2).not.toContain('remove_');
-  expect(h.api.state().agents[1]?.name).toBe('Mailroom');
-  // Steps the user changed are theirs, and so is a name.
-  await h.api.updateAgent({ agentId: 'inbox', name: 'Inbox' });
-  const mine = before.replace('Go through the new email', 'Look at the email');
-  await writeFile(file, mine);
-  await h.restart();
-  expect(await readFile(file, 'utf8')).toBe(mine);
-  expect(h.api.state().agents[1]?.name).toBe('Inbox');
 });
 
 test('looking at something is not a change', async () => {

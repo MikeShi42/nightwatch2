@@ -1,21 +1,20 @@
 /**
- * Draws a page an agent made. This runs in a frame of its own, with an address
+ * Draws the components on a page an agent made. The app draws its words. This runs in a frame of its own, with an address
  * that has nothing in common with the app: no network, no storage, no way to
  * go anywhere, and no way to the app except the three messages below.
  */
 import * as library from '@nightwatch/components/library';
-import type { Block, ReadyName, ReadyParams } from '@nightwatch/shared';
+import type { Drawn, ReadyName, ReadyParams } from '@nightwatch/shared';
 import * as React from 'react';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Words } from './words.tsx';
 
 /** Each one has to take what the daemon lets through for it. */
 const ready: { [Name in ReadyName]: (params: ReadyParams<Name>) => ReactNode } =
   library;
 
 interface Page {
-  blocks: Block[];
+  blocks: Drawn[];
   code: Record<string, string>;
 }
 type Draw = (params: Record<string, unknown>) => ReactNode;
@@ -102,24 +101,11 @@ if (root) {
     if (event.source !== window.parent) return;
     const { blocks, code } = event.data as Page;
     page.render(
-      blocks.map((block, index) =>
-        typeof block === 'string' ? (
-          <Guard key={`${index}-words`} name="Markdown">
-            <Words text={block} />
-          </Guard>
-        ) : (
-          <Guard
-            key={`${index}-${code[block.component] ?? ''}`}
-            name={block.component}
-          >
-            <Part
-              name={block.component}
-              code={code[block.component]}
-              params={block.params}
-            />
-          </Guard>
-        ),
-      ),
+      blocks.map(({ component, params }, index) => (
+        <Guard key={`${index}-${code[component] ?? ''}`} name={component}>
+          <Part name={component} code={code[component]} params={params} />
+        </Guard>
+      )),
     );
   });
   tell({ ready: true });

@@ -139,6 +139,65 @@ test('a report on the list opens, changes on request, and can go back', async ({
   await expect(page.getByText('Raised it.')).toBeVisible();
 });
 
+test('words on a page are drawn by the app, so their links open', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const stats = (name: string) => ({
+    component: 'Stats',
+    params: { items: [{ name, value: 1 }] },
+  });
+  night.model.script(
+    'Mailroom',
+    [
+      {
+        call: 'show_page',
+        args: {
+          name: 'Flights',
+          headline: 'Fly into Shanghai',
+          parts: [
+            '## Fares\n\nFrom $2,014, says [Cathay](https://cathay.example/fares).',
+            stats('Stops'),
+            stats('Bags'),
+            '![Map](https://cathay.example/map.png)\n\n[Run](javascript:alert(1)) <b>raw</b>',
+            stats('Hours'),
+          ],
+          on_list: true,
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.send({ agentId: 'inbox', text: 'Which flight?' });
+  await night.daemon.idle();
+  const page = await open();
+  // On the list it is only a look, with nothing in it to press.
+  await expect(page.getByText('From $2,014')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Cathay' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+
+  const card = page.getByRole('region', { name: 'Fly into Shanghai' });
+  const link = card.getByRole('link', { name: 'Cathay' });
+  await expect(link).toHaveAttribute('href', 'https://cathay.example/fares');
+  await expect(link).toHaveAttribute('target', '_blank');
+  // Components side by side share a frame. Words between them don't.
+  await expect(card.locator('iframe')).toHaveCount(2);
+  const frames = card.locator('iframe');
+  await expect(frames.first().contentFrame().getByText('Bags')).toBeVisible();
+  await expect(frames.last().contentFrame().getByText('Hours')).toBeVisible();
+  // Everything keeps the order the agent gave it.
+  expect(
+    await card
+      .locator('.page-parts > *')
+      .evaluateAll(all => all.map(({ tagName }) => tagName)),
+  ).toEqual(['DIV', 'IFRAME', 'DIV', 'IFRAME']);
+  // Nothing loads, and nothing runs.
+  await expect(card.locator('img, b')).toHaveCount(0);
+  await expect(card.locator('a[href^="javascript"]')).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/80-page-links.png` });
+});
+
 const row = (page: Page) =>
   page.getByRole('button', { name: /^December report/ });
 const goodToKnow = (page: Page) =>
@@ -407,9 +466,7 @@ test('a part that breaks says so, and the agent hears why', async ({
   await expect(
     page.frameLocator('iframe').getByText('couldn’t be drawn'),
   ).toBeVisible();
-  await expect(
-    page.frameLocator('iframe').getByText('Four delivery orders'),
-  ).toBeVisible();
+  await expect(page.getByText('Four delivery orders')).toBeVisible();
   await agentSettings(page, 'General');
   const built = page.getByRole('group', { name: 'MonthReport' });
   await expect(built).toContainText('used 1 time');

@@ -198,8 +198,6 @@ test('finds words inside a report and brings the report into view', async ({
   if (shots) await page.screenshot({ path: `${shots}/palette-3-report.png` });
   await page.keyboard.press('Enter');
   const report = page.getByRole('region', { name: 'You’re $96 ahead so far' });
-  await expect(
-    report.frameLocator('iframe').getByText('Four delivery orders'),
-  ).toBeVisible();
+  await expect(report.getByText('Four delivery orders')).toBeVisible();
   await expect(report).toBeInViewport({ ratio: 1 });
 });

@@ -18,25 +18,6 @@ const providers: Record<string, string> = {
   gemini: 'Gemini',
 };
 
-/**
- * Chats from before tokens were counted by day use Pi's names for the clouds,
- * and a model's id in place of its name.
- */
-const piNames: Record<string, string> = {
-  'openai-codex': 'chatgpt',
-  google: 'gemini',
-};
-const inOurWords = (row: UsageRow): UsageRow => {
-  const provider = piNames[row.provider];
-  if (!provider) return row;
-  const model = row.model
-    .split('-')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
-    .replace(/^Gpt /, 'GPT-');
-  return { ...row, provider, model };
-};
-
 export const sumTokenCounts = (rows: TokenCount[]): TokenCount => ({
   input: rows.reduce((sum, row) => sum + row.input, 0),
   cached: rows.reduce((sum, row) => sum + row.cached, 0),
@@ -50,7 +31,6 @@ export function tokenHistory(
   quarters: UsageQuarter[],
   from: string,
   through: string,
-  trackingFrom: TokenHistory['trackingFrom'],
 ): TokenHistory {
   const days = new Map<string, TokenHistory['days'][number]>();
   for (const { day, ...row } of rows) {
@@ -63,7 +43,7 @@ export function tokenHistory(
     const daily = days.get(day);
     if (daily) daily.quarters.push(quarter);
   }
-  return { from, through, trackingFrom, days: [...days.values()] };
+  return { from, through, days: [...days.values()] };
 }
 
 export function usageQuarterAt(
@@ -78,10 +58,9 @@ export function usageQuarterAt(
 
 /** The same tokens, once by where they were used and once by whom. */
 export const tokenUse = (
-  stored: UsageRow[],
+  rows: UsageRow[],
   names: Record<string, string>,
 ): TokenUse => {
-  const rows = stored.map(inOurWords);
   return {
     providers: mostFirst(
       [...Map.groupBy(rows, row => row.provider)].map(([id, own]) => ({
