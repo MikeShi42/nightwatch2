@@ -60,7 +60,6 @@ import {
 import {
   agentIcons,
   backBrief,
-  currentSteps,
   listBrief,
   main,
   newAgentPermissions,
@@ -659,26 +658,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       store.set(`firstInstructions:${agentId}`, text);
   }
 
-  /** Chats from before these were kept get them back, as far as changes tell. */
-  async function openChat(agentId: string) {
-    // Opening it sets the agent up, which keeps what the instructions are now.
-    const kept = agentId === 'main' || firstInstructions(agentId) !== null;
-    await agents.open(agentId);
-    const began = agents
-      .view(agentId)
-      ?.entries.flatMap(({ model }) => model?.[0]?.timestamp ?? [])[0];
-    if (kept || began === undefined) return;
-    const change = store
-      .edits(-1)
-      .findLast(
-        ({ target, at }) => target === `instructions:${agentId}` && at >= began,
-      );
-    store.set(
-      `firstInstructions:${agentId}`,
-      change ? String(change.before) : files.instructions(agentId),
-    );
-  }
-
   function agentSetup(agentId: string): AgentSetup {
     keepFirstInstructions(agentId, files.instructions(agentId));
     const { name } = files.agent(agentId);
@@ -866,13 +845,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     delete copy.args;
     delete copy.told;
     delete copy.results;
-    // Older approvals also retain the original request, even if their body was plain text.
     if (held.action === 'agents.create') {
       copy.items = held.items.map(item => {
-        const args = held.args[item.key];
-        const request = args?.request as AgentRequest | undefined;
-        const permissions = args?.permissions as Permissions | undefined;
-        if (!request || !permissions) return item;
+        const { request, permissions } = held.args[item.key] as {
+          request: AgentRequest;
+          permissions: Permissions;
+        };
         const createdAgentId = held.results?.[item.key];
         return {
           ...item,
@@ -1010,7 +988,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           entry.kind === 'nightly' ? entry : { ...entry, addedAt: now },
         ),
     });
-    await openChat(agentId);
+    await agents.open(agentId);
     changed();
   }
 
@@ -1092,6 +1070,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const name = nameOfPage(entry);
       if (name) newest.set(name, entry.id);
     }
+    // A corrected page goes once the new one is there to see.
+    const drawn = new Set(
+      entries.flatMap(entry => (entry.kind === 'page' ? [entry.pageId] : [])),
+    );
+    const corrected = (entry: ChatEntry) => {
+      if (entry.kind !== 'page') return false;
+      const latest = store.latestPage(entry.pageId)?.id ?? entry.pageId;
+      return latest !== entry.pageId && drawn.has(latest);
+    };
     const instructions =
       agentId === 'main'
         ? ''
@@ -1100,6 +1087,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       ...rest,
       ...(instructions ? { instructions } : {}),
       entries: entries.filter(entry => {
+        if (corrected(entry)) return false;
         const name = nameOfPage(entry);
         return !name || newest.get(name) === entry.id;
       }),
@@ -2327,77 +2315,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       endedAt: clock.now(),
       error: 'Nightwatch stopped during this run.',
     });
-    await openChat(record.agentId);
+    await agents.open(record.agentId);
     await agents.stopWork(record.agentId);
   }
   if (stage() === 'running') {
     store.set('choice', null);
     setStage('agent');
   }
-  for (const id of files.agentIds()) {
-    const { runs } = files.schedule(id);
-    const current = runs.map(each =>
-      each.steps ? { ...each, steps: currentSteps(each.steps) } : each,
-    );
-    if (current.some(({ steps }, at) => steps !== runs[at]?.steps))
-      files.setSchedule(id, { runs: current });
-    // Agents were removed, not archived, before 28 December 2026.
-    const { agents: say } = files.permissions(id);
-    if (say && 'remove_lasting' in say.actions) {
-      const { remove_temporary, remove_lasting, ...actions } = say.actions;
-      files.setPermissions(id, {
-        ...files.permissions(id),
-        agents: {
-          ...say,
-          actions: {
-            ...actions,
-            archive_temporary: remove_temporary ?? 'deny',
-            archive_lasting: remove_lasting,
-          },
-        },
-      });
-    }
-    // New since 28 December 2026. It only ever asks, unless archiving is off.
-    const { gmail, ...others } = files.permissions(id);
-    if (gmail && !('unsubscribe' in gmail.actions))
-      files.setPermissions(id, {
-        ...others,
-        gmail: {
-          ...gmail,
-          actions: {
-            ...gmail.actions,
-            unsubscribe:
-              (gmail.actions.archive ?? 'deny') === 'deny' ? 'deny' : 'ask',
-          },
-        },
-      });
-  }
-  // The email agent had a plainer name until 28 December 2026.
-  if (!store.get<boolean>('renamed', false)) {
-    store.set('renamed', true);
-    if (
-      firstAgent() === 'inbox' &&
-      files.agentIds().includes('inbox') &&
-      files.agent('inbox').name === 'Inbox'
-    )
-      files.updateAgent('inbox', { name: 'Mailroom' });
-  }
-  // Before 28 December 2026, results waited here for one more yes.
-  if (store.get<string>('stage', '') === 'check') {
-    const first = store.runs().at(-1);
-    store.set('choice', 'run');
-    store.set('firstRun', {
-      emails: first?.read ?? 0,
-      error: null,
-      said: store.get('said', ''),
-    } satisfies AppState['setup']['firstRun']);
-    finishSetup();
-  }
   desk.resumeDownload();
   // Opening a conversation picks up what was cut off, which takes a model.
   desk.standIn();
   inBackground(desk.ready());
-  for (const id of files.agentIds()) await openChat(id);
+  for (const id of files.agentIds()) {
+    await agents.open(id);
+  }
   if (stage() === 'done') applyLogin();
   tickEveryMinute();
   inBackground(tick());

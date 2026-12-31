@@ -346,11 +346,7 @@ export function toConversation(
           if (tool.result && !tool.result.isError) {
             const { ideas: others, message: next } = tool.args;
             ideas = Array.isArray(others) ? others.map(String) : [];
-            // Offers from before there was a message have only ideas.
-            suggestion =
-              typeof next === 'string'
-                ? next.replace(/\s+/g, ' ').trim() || null
-                : null;
+            suggestion = String(next).replace(/\s+/g, ' ').trim() || null;
           }
           continue;
         }

@@ -1,5 +1,18 @@
 # Nightwatch agent guidance
 
+## No backward compatibility
+
+- Don’t support old data, settings, file formats, or behavior. When a shape
+  changes, change every place that writes and reads it, and delete the old path.
+- Don’t add migrations, fallbacks for missing fields, renamed-key checks,
+  version flags, or comments and tests about how things used to be.
+- Make a field optional only when current code can leave it out, never because
+  older records lack it.
+- Keep code that handles what still happens today: restarts and crashes, files
+  the user edits by hand, bad input, and output from models or other apps.
+- This covers code, not the user’s data. Don’t delete or reset stored data
+  unless the user asks. If a change would make existing data unreadable, say so.
+
 ## Settings pages
 
 - Follow the settings control rules on General, Instructions, Permissions,

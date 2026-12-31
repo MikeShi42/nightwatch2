@@ -181,7 +181,8 @@ export class Agents {
     this.#admitted.delete(agentId);
     this.#views.delete(agentId);
     // As Flue names them: a folder for the function, a file for each id.
-    const file = join(this.#folder, 'Worker', `${agentId}.sqlite`);
+    // Bundling can rename the function, so its name is read, not written here.
+    const file = join(this.#folder, this.#Worker.name, `${agentId}.sqlite`);
     for (const end of ['', '-wal', '-shm', '-journal'])
       rmSync(`${file}${end}`, { force: true });
   }

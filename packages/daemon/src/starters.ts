@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { Permissions } from '@nightwatch/shared';
 import { jobs } from '@nightwatch/shared';
 import type { Catalog } from './actions.ts';
@@ -135,17 +134,6 @@ const emailSteps = `Go through the new email now.
 7. Call archive_email once with every email that needs nothing, those included.
 8. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
-
-/** What the email steps used to be, by the start of their SHA-256. */
-const oldEmailSteps = ['3b8e90c99ad38cc8', '3f0e76af3da3fe5c'];
-
-/** Brings steps an earlier version wrote up to date, but not the user's own. */
-export const currentSteps = (steps: string) =>
-  oldEmailSteps.includes(
-    createHash('sha256').update(steps).digest('hex').slice(0, 16),
-  )
-    ? emailSteps
-    : steps;
 
 /** What every job that uses the web is told. */
 const webSteps = `Search first, then open the pages that look right. Say where each fact comes from, with its address. If a page doesn’t open, try another. Never guess a price, a date or a name.`;

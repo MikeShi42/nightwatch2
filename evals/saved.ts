@@ -68,12 +68,7 @@ const details = (entries: readonly ChatEntry[]) =>
 
 /** Says which emails had no way out that Nightwatch could use. */
 const refused = (detail: string, id: string) =>
-  detail.includes(`Manual ${id}:`) ||
-  detail.includes(`Skipped ${id}:`) ||
-  // How it was put before 30 December 2026.
-  (/Can’t be left this way: ([^.]*)\./.exec(detail)?.[1] ?? '')
-    .split(/[\s,]+/)
-    .includes(id);
+  detail.includes(`Manual ${id}:`) || detail.includes(`Skipped ${id}:`);
 
 /**
  * The email an agent saw, read back from its tool results. One it only listed

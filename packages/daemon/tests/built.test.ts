@@ -201,6 +201,92 @@ test('a run says why it started before anything it made', async () => {
   expect(made[0]?.run).toBe(made[1]?.run);
 });
 
+const report = {
+  name: 'China flights',
+  headline: 'Fly out March 29',
+  parts: ['Two stops.'],
+  on_list: true,
+};
+const idIn = (heard: string) => / page:([\w-]+)/.exec(heard)?.[1] ?? '';
+const pagesOf = async (h: Harness) =>
+  (await h.api.conversation({ agentId: 'inbox' })).entries.flatMap(entry =>
+    entry.kind === 'page' ? [entry.pageId] : [],
+  );
+
+test('a corrected page takes the place of the one before', async () => {
+  await using h = await ready();
+  const heard = await use(h, 'show_page', report);
+  // The agent is told how to correct it right where it gets the id.
+  expect(heard).toContain('replaces');
+  const first = idIn(heard);
+  const second = idIn(
+    await use(h, 'show_page', {
+      ...report,
+      name: 'China flights, fixed',
+      headline: 'Fly out March 30',
+      // It stays on the list without being asked to.
+      on_list: false,
+      replaces: first,
+    }),
+  );
+  expect(await pagesOf(h)).toEqual([second]);
+  expect(await h.pending()).toMatchObject([
+    { pageId: second, reason: 'Fly out March 30' },
+  ]);
+
+  // An agent that names the first page again means the one shown now.
+  const third = idIn(
+    await use(h, 'show_page', {
+      ...report,
+      headline: 'Fly out March 31',
+      replaces: `page:${first}`,
+    }),
+  );
+  expect(await pagesOf(h)).toEqual([third]);
+  expect(await h.pending()).toMatchObject([{ pageId: third }]);
+  expect(await h.api.searchConversations({ text: 'March 29' })).toEqual([]);
+
+  // A page about something else is one more.
+  await use(h, 'show_page', { ...report, name: 'Hotels', headline: 'Stay' });
+  expect(await pagesOf(h)).toHaveLength(2);
+  expect(await h.pending()).toHaveLength(2);
+});
+
+test('a page the user opened from the list still opens once corrected', async () => {
+  await using h = await ready();
+  const first = idIn(await use(h, 'show_page', report));
+  const [item] = await h.pending();
+  const heldId = item?.id ?? '';
+  await h.api.answer({ heldId, answer: 'Opened' });
+  const second = idIn(
+    await use(h, 'show_page', {
+      ...report,
+      headline: 'Fly out March 30',
+      on_list: false,
+      replaces: first,
+    }),
+  );
+  // It was dealt with, so it doesn't come back.
+  expect(await h.pending()).toEqual([]);
+  const held = h.api.state().held.find(({ id }) => id === heldId);
+  expect(held?.pageId).toBe(second);
+});
+
+test('an agent can only replace a page of its own', async () => {
+  await using h = await ready();
+  const first = idIn(await use(h, 'show_page', report));
+  for (const agent of ['Mailroom', 'Main'])
+    expect(
+      await use(
+        h,
+        'show_page',
+        { ...report, replaces: agent === 'Main' ? first : 'nope' },
+        agent,
+      ),
+    ).toMatch(/Not shown.*replaces/s);
+  expect(await pagesOf(h)).toEqual([first]);
+});
+
 test('a page has the agent’s own look, on the list and in its chat', async () => {
   await using h = await ready();
   expect(await use(h, 'build_component', look('Ahead by'))).toContain(

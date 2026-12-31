@@ -86,14 +86,15 @@ test('agent report renders a built-in table', async ({ night, open }) => {
     .getByRole('textbox', { name: 'Message' })
     .fill('Show my spending.');
   await page.keyboard.press('Enter');
-  const table = page.frameLocator('iframe').getByRole('table');
+  const table = page.getByRole('table');
   await expect(
     table.getByRole('columnheader', { name: 'Category' }),
   ).toBeVisible();
   await expect(table.getByRole('cell', { name: 'Groceries' })).toBeVisible();
-  // The frame can't open anything, so an address in the text isn't a link.
-  await expect(page.frameLocator('iframe').getByText('the bank')).toBeVisible();
-  await expect(page.frameLocator('iframe').getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'the bank' })).toHaveAttribute(
+    'href',
+    'https://bank.example/',
+  );
   await page.mouse.move(1, 1);
   await shot(page, 'agent-report-table');
   await table.screenshot({

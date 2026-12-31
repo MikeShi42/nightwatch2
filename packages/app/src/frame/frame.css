@@ -46,50 +46,6 @@ small,
   font-size: 14px;
 }
 
-.words > * {
-  margin: 0;
-}
-.words > * + * {
-  margin-top: 10px;
-}
-.words :is(h1, h2, h3, h4) {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.4;
-}
-.words > * + :is(h1, h2, h3, h4) {
-  margin-top: 20px;
-}
-.words :is(ul, ol) {
-  padding-left: 22px;
-}
-.words :is(li, td, blockquote) {
-  color: var(--soft);
-}
-.words :is(strong, td:first-child) {
-  color: var(--text);
-}
-.words strong {
-  font-weight: 600;
-}
-.words li + li {
-  margin-top: 4px;
-}
-.words blockquote {
-  padding-left: 14px;
-  border-left: 2px solid var(--line);
-}
-.words code {
-  font-size: 13px;
-}
-.words pre {
-  overflow-x: auto;
-}
-.words hr {
-  border: 0;
-  border-top: 1px solid var(--line);
-}
-
 .stats {
   display: flex;
   flex-wrap: wrap;
