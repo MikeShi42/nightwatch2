@@ -8,7 +8,7 @@ import { jobs, type Account, type ModelRef } from '@nightwatch/shared';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { join } from 'node:path';
 import { borrowChatGpt } from './chatgpt.ts';
-import { evalModel } from './model.ts';
+import { evalModel, type EvalModel } from './model.ts';
 import { buildApp, openInApp } from './open.ts';
 import { withProgress } from './progress.ts';
 
@@ -32,17 +32,17 @@ export interface EvalCase {
   run(context: EvalContext): Promise<void>;
 }
 
-async function chooseModel(h: Harness, given: ModelRef | undefined) {
+async function chooseModel(h: Harness, given: EvalModel | undefined) {
   const { groups } = await h.api.models();
   const installed =
     groups.find(group => group.provider === 'splash')?.models ?? [];
   const [only] = installed;
-  const ref: ModelRef | undefined =
+  const wanted: EvalModel | undefined =
     given ??
     (installed.length === 1 && only
       ? { provider: 'splash', id: only.id }
       : undefined);
-  if (!ref) {
+  if (!wanted) {
     const choices = installed.map(({ id }) => `splash/${id}`).join(', ');
     throw new Error(
       choices
@@ -51,12 +51,13 @@ async function chooseModel(h: Harness, given: ModelRef | undefined) {
     );
   }
   const model = groups
-    .find(group => group.provider === ref.provider)
-    ?.models.find(({ id }) => id === ref.id);
+    .find(group => group.provider === wanted.provider)
+    ?.models.find(({ id, best }) => (wanted.id ? id === wanted.id : best));
   if (model?.ready !== 'yes')
     throw new Error(
-      `${ref.provider}/${ref.id} is not available to run. Choose an installed model.`,
+      `${wanted.provider}/${wanted.id ?? 'recommended'} is not available to run. Choose an installed model.`,
     );
+  const ref: ModelRef = { ...wanted, id: model.id };
   console.log(
     `Loading ${ref.provider}/${ref.id}${ref.effort ? `, ${ref.effort} effort` : ''}…`,
   );

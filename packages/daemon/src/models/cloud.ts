@@ -121,9 +121,7 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
     const { id, name, cost, reasoning, thinkingLevelMap } = model;
     const recommended = id === usual?.id;
     const note = recommended
-      ? / Sol$/.test(name)
-        ? 'Recommended, moves to each newer Sol'
-        : 'Recommended'
+      ? 'Recommended'
       : Number(version(name).split('.')[0]) < Number(newest.split('.')[0])
         ? 'Older'
         : cost.output >= 40
@@ -134,7 +132,8 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
               ? 'Faster'
               : 'Fastest, uses the least of your plan';
     return {
-      ...choice(recommended ? 'best' : id, name, note),
+      ...choice(id, name, note),
+      best: recommended,
       featured: featured.includes(model),
       efforts: reasoning
         ? getSupportedThinkingLevels(model).filter(
@@ -262,8 +261,7 @@ export class CloudModels {
               : 'Add your Gemini key again.',
           );
         const catalog = await this.#available(providerId, true);
-        const real = id === 'best' ? usualChatGpt(catalog)?.id : id;
-        const model = catalog.find(each => each.id === real);
+        const model = catalog.find(each => each.id === id);
         const provider = this.#models.getProvider(providerId);
         if (!model || !provider)
           throw new Error(`${names[cloud]} no longer has that model.`);

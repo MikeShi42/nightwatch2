@@ -27,7 +27,10 @@ export function ChooseModel({ state }: { state: AppState }) {
   const cloud = (provider: Way) =>
     groups.find(group => group.provider === provider);
 
-  const chatGptReady = cloud('chatgpt')?.signedIn ?? false;
+  const chatGpt = cloud('chatgpt');
+  const chatGptModel = chatGpt?.signedIn
+    ? chatGpt.models.find(model => model.best)
+    : undefined;
   const own = groups.find(({ provider }) => provider === 'nightwatch');
   const rows: Partial<Record<Way, Row[]>> = {
     own: (own?.models ?? []).map(model => ({
@@ -120,12 +123,12 @@ export function ChooseModel({ state }: { state: AppState }) {
     call('chooseModel', { provider: 'gemini', id: 'gemini-flash-latest' });
   const next =
     way === 'chatgpt'
-      ? chatGptReady
+      ? chatGptModel
         ? {
             label: 'Use ChatGPT',
-            note: 'You’re signed in.',
+            note: `You’re signed in. Starts with ${chatGptModel.label}.`,
             go: () => {
-              choose({ provider: 'chatgpt', id: 'best' });
+              choose({ provider: 'chatgpt', id: chatGptModel.id });
             },
           }
         : {

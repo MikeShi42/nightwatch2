@@ -167,6 +167,16 @@ export class ModelDesk {
     };
   }
 
+  /** The one to start with in a place that suggests one. */
+  async recommended(provider: ModelRef['provider']): Promise<ModelRef> {
+    const { groups } = await this.#source.list(this.#files.settings());
+    const model = groups
+      .find(group => group.provider === provider)
+      ?.models.find(({ best }) => best);
+    if (!model) throw new Error('There is no model to use. Pick another one.');
+    return { provider, id: model.id };
+  }
+
   async start(provider: ModelRef['provider']) {
     if (!this.#source.start)
       throw new Error('Nightwatch can’t start that server.');

@@ -113,7 +113,7 @@ test('the effort popup and focused Settings search match the desktop controls', 
   night.model.signedIn.add('chatgpt');
   await night.api.chooseModel({
     provider: 'chatgpt',
-    id: 'best',
+    id: 'gpt-6.2-sol',
     effort: 'high',
   });
 

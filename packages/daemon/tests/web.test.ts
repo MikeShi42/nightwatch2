@@ -199,7 +199,7 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
   await h.api.signInToChatGpt();
   h.model.signIn.resolve();
   await h.daemon.idle();
-  await h.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  await h.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   const search = [{ call: 'search_web', args: { words: 'tents' } }];
   await h.api.setAccess({
     agentId: 'deal-watch',

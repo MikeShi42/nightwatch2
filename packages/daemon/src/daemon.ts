@@ -1842,7 +1842,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       desk.signInToChatGpt(async () => {
         // In setup, signing in was the choice.
         if (stage() === 'model')
-          await chooseModel({ provider: 'chatgpt', id: 'best' });
+          await chooseModel(await desk.recommended('chatgpt'));
         else if (files.settings().model?.provider === 'chatgpt')
           await desk.ready();
       });

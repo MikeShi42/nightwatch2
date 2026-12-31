@@ -583,7 +583,7 @@ test('a saved Codex credential requires signing in to ChatGPT again', async () =
   const cloud = new CloudModels({ secrets });
   const place = cloud.place('chatgpt');
   expect(await place.list()).toMatchObject({ signedIn: false });
-  await expect(place.open('best')).rejects.toThrow('Sign in to ChatGPT');
+  await expect(place.open('gpt-6.2-sol')).rejects.toThrow('Sign in to ChatGPT');
 });
 
 test('ChatGPT selects a visible plan model and clears credentials on sign-out', async () => {
@@ -608,8 +608,11 @@ test('ChatGPT selects a visible plan model and clears credentials on sign-out', 
     }),
   );
   const cloud = new CloudModels({ secrets, request });
-  expect(await cloud.place('chatgpt').list()).toMatchObject({ signedIn: true });
-  const chosen = await cloud.place('chatgpt').open('best');
+  expect(await cloud.place('chatgpt').list()).toMatchObject({
+    signedIn: true,
+    models: [{ id: 'gpt-6.2-sol', note: 'Recommended', best: true }],
+  });
+  const chosen = await cloud.place('chatgpt').open('gpt-6.2-sol');
   expect(chosen.id).toBe('gpt-6.2-sol');
   expect(chosen.provider.id).toBe('openai');
   const write = vi.spyOn(secrets, 'write');

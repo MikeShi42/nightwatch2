@@ -181,7 +181,8 @@ export class ScriptedModel implements ModelSource {
           signedIn: this.signedIn.has(provider),
           models: [
             {
-              id: provider === 'chatgpt' ? 'best' : 'gemini-flash-latest',
+              id: provider === 'chatgpt' ? SOL : 'gemini-flash-latest',
+              best: provider === 'chatgpt',
               efforts:
                 provider === 'chatgpt'
                   ? (['low', 'high'] satisfies ModelEffort[])
@@ -196,7 +197,7 @@ export class ScriptedModel implements ModelSource {
       ],
     });
 
-  open = ({ provider, id }: ModelRef) => {
+  open = ({ provider }: ModelRef) => {
     if (this.unavailable) return Promise.reject(new Error(this.unavailable));
     return Promise.resolve({
       provider: this.#faux.provider,
@@ -204,8 +205,8 @@ export class ScriptedModel implements ModelSource {
       label:
         provider === 'ollama'
           ? 'Test model'
-          : id === 'best'
-            ? 'Best'
+          : provider === 'chatgpt'
+            ? 'GPT-6.2 Sol'
             : 'Big model',
     });
   };
@@ -246,6 +247,7 @@ export class ScriptedModel implements ModelSource {
 }
 
 const BIG = 16e9;
+const SOL = 'gpt-6.2-sol';
 
 /** A download that moves only when the test says so. */
 class FakeDownloads {
