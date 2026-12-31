@@ -19,6 +19,19 @@ export interface EvalContext {
   check: (ok: boolean, label: string) => boolean;
 }
 
+/** Takes what it needs from a finished run, before its workspace is deleted. */
+export type Finished = (
+  test: EvalCase,
+  run: { harness: Harness; error: string | null; seconds: number },
+) => Promise<void>;
+
+interface RunOptions {
+  /** Shows each finished run in the app. */
+  open?: boolean;
+  /** Takes the finished run instead of printing its trace. The app must be built. */
+  finished?: Finished;
+}
+
 export interface EvalCase {
   name: string;
   start?: string;
@@ -130,14 +143,14 @@ async function showTrace(h: Harness) {
 async function runCase(
   test: EvalCase,
   model: string | undefined,
-  open: boolean,
+  { open = false, finished }: RunOptions,
 ) {
   const started = performance.now();
   const ref = model ? evalModel(model) : (test.model ?? undefined);
   const modelSecrets =
     ref?.provider === 'chatgpt' ? await borrowChatGpt() : undefined;
   await using h = await startHarness({
-    serve: open,
+    serve: open || finished !== undefined,
     ...(test.start ? { start: test.start } : {}),
   });
   await test.prepare?.(h);
@@ -163,6 +176,7 @@ async function runCase(
 
   let checks = 0;
   let failures = 0;
+  let problem: string | null = null;
   try {
     const context: EvalContext = {
       harness: h,
@@ -179,15 +193,16 @@ async function runCase(
   } catch (error) {
     failures++;
     checks++;
-    console.error('FAIL', error instanceof Error ? error.message : error);
+    problem = error instanceof Error ? error.message : String(error);
+    console.error('FAIL', problem);
   }
-  await showTrace(h);
+  const seconds = Math.round((performance.now() - ready) / 1000);
+  if (finished) await finished(test, { harness: h, error: problem, seconds });
+  else await showTrace(h);
   const result = checks
     ? `${checks - failures}/${checks} checks passed`
     : 'Trace only';
-  console.log(
-    `${result} in ${Math.round((performance.now() - ready) / 1000)} s`,
-  );
+  console.log(`${result} in ${seconds} s`);
   if (open) await openInApp(h, test.name, test.agent);
   return failures === 0;
 }
@@ -195,14 +210,14 @@ async function runCase(
 export async function runLive(
   tests: readonly EvalCase[],
   model?: string,
-  { open = false }: { open?: boolean } = {},
+  options: RunOptions = {},
 ) {
-  if (open) await buildApp();
+  if (options.open) await buildApp();
   let passed = true;
   for (const test of tests) {
     console.log(`\n=== ${test.name} ===`);
     try {
-      if (!(await runCase(test, model, open))) passed = false;
+      if (!(await runCase(test, model, options))) passed = false;
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       passed = false;
