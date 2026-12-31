@@ -272,9 +272,9 @@ export function ReceiptCard(props: {
             aria-label={title}
           >
             <span className="nw-grow">
-              <span className="nw-line nw-medium">{title}</span>
+              <span className="nw-text nw-medium">{title}</span>
               {now && (
-                <span className="nw-line nw-muted">
+                <span className="nw-text nw-muted">
                   {was} to {now}
                 </span>
               )}

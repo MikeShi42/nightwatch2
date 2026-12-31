@@ -5,7 +5,12 @@ import {
   Buttons,
   Switch,
 } from '@nightwatch/components';
-import { plural, type AgentDetail, type NewTime } from '@nightwatch/shared';
+import {
+  MOST_NAME,
+  plural,
+  type AgentDetail,
+  type NewTime,
+} from '@nightwatch/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import { call, useView } from './store.ts';
@@ -170,7 +175,7 @@ function Name({ agent }: { agent: AgentDetail }) {
         <TextField
           ref={input}
           id="agent-name"
-          maxLength={40}
+          maxLength={MOST_NAME}
           value={draft ?? agent.name}
           onChange={event => {
             setDraft(event.target.value);
@@ -692,7 +697,6 @@ function AddTime({
         aria-label="What to do"
         placeholder="What to do then, if it’s something special"
         value={task}
-        maxLength={200}
         onChange={event => {
           setTask(event.target.value);
         }}

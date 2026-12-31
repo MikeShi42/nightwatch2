@@ -5,3 +5,5 @@ playwright-report
 .DS_Store
 *.log
 vendor
+# Saved evals hold real email.
+evals/private

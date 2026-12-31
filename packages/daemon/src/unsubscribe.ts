@@ -175,7 +175,7 @@ export function unsubscribeFrom(
   const line = (name: string) =>
     (mail.searchParams.get(name) ?? '')
       .replaceAll(/[\r\n]+/g, ' ')
-      .slice(0, 300);
+      .slice(0, 5000);
   return {
     how: 'mail',
     to,

@@ -4,12 +4,13 @@ import {
   realModels,
   systemClock,
 } from '@nightwatch/daemon';
-import { jobs, type Account } from '@nightwatch/shared';
+import { jobs, type Account, type ModelRef } from '@nightwatch/shared';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { join } from 'node:path';
 import { borrowChatGpt } from './chatgpt.ts';
-import { evalModel } from './model.ts';
+import { evalModel, type EvalModel } from './model.ts';
 import { buildApp, openInApp } from './open.ts';
+import { withProgress } from './progress.ts';
 
 export interface EvalContext {
   harness: Harness;
@@ -22,17 +23,26 @@ export interface EvalCase {
   name: string;
   start?: string;
   realWeb?: boolean;
+  /** Whose chat the app opens on. Main unless set. */
+  agent?: string;
+  /** Used unless another is named. */
+  model?: ModelRef | null;
+  /** Fills the workspace before the real model is connected. */
+  prepare?(harness: Harness): Promise<void>;
   run(context: EvalContext): Promise<void>;
 }
 
-async function chooseModel(h: Harness, given: string | undefined) {
+async function chooseModel(h: Harness, given: EvalModel | undefined) {
   const { groups } = await h.api.models();
   const installed =
     groups.find(group => group.provider === 'splash')?.models ?? [];
   const [only] = installed;
-  const requested =
-    given ?? (installed.length === 1 && only ? `splash/${only.id}` : undefined);
-  if (!requested) {
+  const wanted: EvalModel | undefined =
+    given ??
+    (installed.length === 1 && only
+      ? { provider: 'splash', id: only.id }
+      : undefined);
+  if (!wanted) {
     const choices = installed.map(({ id }) => `splash/${id}`).join(', ');
     throw new Error(
       choices
@@ -40,15 +50,17 @@ async function chooseModel(h: Harness, given: string | undefined) {
         : 'No Splash model found. Install one or pass a model ID.',
     );
   }
-  const ref = evalModel(requested);
   const model = groups
-    .find(group => group.provider === ref.provider)
-    ?.models.find(({ id }) => id === ref.id);
+    .find(group => group.provider === wanted.provider)
+    ?.models.find(({ id, best }) => (wanted.id ? id === wanted.id : best));
   if (model?.ready !== 'yes')
     throw new Error(
-      `${ref.provider}/${ref.id} is not available to run. Choose an installed model.`,
+      `${wanted.provider}/${wanted.id ?? 'recommended'} is not available to run. Choose an installed model.`,
     );
-  console.log(`Loading ${ref.provider}/${ref.id}…`);
+  const ref: ModelRef = { ...wanted, id: model.id };
+  console.log(
+    `Loading ${ref.provider}/${ref.id}${ref.effort ? `, ${ref.effort} effort` : ''}…`,
+  );
   await h.api.chooseModel(ref);
 }
 
@@ -67,7 +79,8 @@ async function setupJob(h: Harness, jobId = 'inbox', details = '') {
   return agentId;
 }
 
-const turnTimeout = 180_000;
+/** Only for a run that is stuck. Research can take a real agent many minutes. */
+const turnTimeout = 30 * 60_000;
 
 async function settle(h: Harness, phase: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -79,7 +92,7 @@ async function settle(h: Harness, phase: string) {
           () =>
             reject(
               new Error(
-                `${phase} timed out after ${turnTimeout / 1000} seconds.`,
+                `${phase} timed out after ${turnTimeout / 60_000} minutes.`,
               ),
             ),
           turnTimeout,
@@ -120,13 +133,14 @@ async function runCase(
   open: boolean,
 ) {
   const started = performance.now();
-  const chatGpt =
-    model !== undefined && evalModel(model).provider === 'chatgpt';
-  const modelSecrets = chatGpt ? await borrowChatGpt() : undefined;
+  const ref = model ? evalModel(model) : (test.model ?? undefined);
+  const modelSecrets =
+    ref?.provider === 'chatgpt' ? await borrowChatGpt() : undefined;
   await using h = await startHarness({
     serve: open,
     ...(test.start ? { start: test.start } : {}),
   });
+  await test.prepare?.(h);
   await h.daemon.close();
   h.options.models = realModels({
     data: h.data,
@@ -143,14 +157,14 @@ async function runCase(
   await h.restart();
   if (process.env.MODEL_SERVER)
     await h.api.setModelServer({ address: process.env.MODEL_SERVER });
-  await chooseModel(h, model);
+  await withProgress(h, () => chooseModel(h, ref));
   const ready = performance.now();
   console.log(`Model ready in ${Math.round((ready - started) / 1000)} s`);
 
   let checks = 0;
   let failures = 0;
   try {
-    await test.run({
+    const context: EvalContext = {
       harness: h,
       setupJob: (id, details) => setupJob(h, id, details),
       settle: phase => settle(h, phase),
@@ -160,7 +174,8 @@ async function runCase(
         console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`);
         return ok;
       },
-    });
+    };
+    await withProgress(h, () => test.run(context));
   } catch (error) {
     failures++;
     checks++;
@@ -173,7 +188,7 @@ async function runCase(
   console.log(
     `${result} in ${Math.round((performance.now() - ready) / 1000)} s`,
   );
-  if (open) await openInApp(h);
+  if (open) await openInApp(h, test.name, test.agent);
   return failures === 0;
 }
 

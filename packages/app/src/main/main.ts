@@ -142,7 +142,11 @@ function openWindow() {
       answer(false);
     },
   );
-  void window.loadFile(join(__dirname, 'renderer/index.html'));
+  // Set when the eval runner opens a finished run, so it can't pass for real.
+  const { NIGHTWATCH_EVAL: name, NIGHTWATCH_EVAL_AGENT: agent } = process.env;
+  void window.loadFile(join(__dirname, 'renderer/index.html'), {
+    query: name ? { eval: name, agent: agent ?? 'main' } : {},
+  });
 }
 
 if (app.requestSingleInstanceLock()) {

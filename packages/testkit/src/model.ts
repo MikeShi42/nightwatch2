@@ -19,6 +19,8 @@ export interface Turn {
   system: string;
   seen: string;
   tools: string[];
+  /** What each tool takes, as JSON Schema: all the model knows about it. */
+  inputs: Record<string, unknown>;
   effort?: ModelEffort | undefined;
 }
 export type Script = (turn: Turn) => Reply | Promise<Reply>;
@@ -179,7 +181,8 @@ export class ScriptedModel implements ModelSource {
           signedIn: this.signedIn.has(provider),
           models: [
             {
-              id: provider === 'chatgpt' ? 'best' : 'gemini-flash-latest',
+              id: provider === 'chatgpt' ? SOL : 'gemini-flash-latest',
+              best: provider === 'chatgpt',
               efforts:
                 provider === 'chatgpt'
                   ? (['low', 'high'] satisfies ModelEffort[])
@@ -194,7 +197,7 @@ export class ScriptedModel implements ModelSource {
       ],
     });
 
-  open = ({ provider, id }: ModelRef) => {
+  open = ({ provider }: ModelRef) => {
     if (this.unavailable) return Promise.reject(new Error(this.unavailable));
     return Promise.resolve({
       provider: this.#faux.provider,
@@ -202,8 +205,8 @@ export class ScriptedModel implements ModelSource {
       label:
         provider === 'ollama'
           ? 'Test model'
-          : id === 'best'
-            ? 'Best'
+          : provider === 'chatgpt'
+            ? 'GPT-6.2 Sol'
             : 'Big model',
     });
   };
@@ -244,6 +247,7 @@ export class ScriptedModel implements ModelSource {
 }
 
 const BIG = 16e9;
+const SOL = 'gpt-6.2-sol';
 
 /** A download that moves only when the test says so. */
 class FakeDownloads {
@@ -286,17 +290,19 @@ function describe({ messages }: { messages: Message[] }): Turn {
   const text = (value: unknown): string =>
     typeof value === 'string' ? value : JSON.stringify(value ?? '');
   const sections = new Map<string, string | null>();
-  const tools = new Set<string>();
+  const tools = new Map<string, unknown>();
   for (const message of messages) {
     if (message.role !== 'system') continue;
     for (const [name, section] of Object.entries(message.sections ?? {}))
       sections.set(name, section);
     for (const { name } of message.toolsRemoved ?? []) tools.delete(name);
-    for (const { name } of message.toolsAdded ?? []) tools.add(name);
+    for (const { name, parameters } of message.toolsAdded ?? [])
+      tools.set(name, parameters);
   }
   return {
     system: [...sections.values()].filter(Boolean).join('\n'),
     seen: text(messages.filter(m => m.role !== 'system').at(-1)?.content),
-    tools: [...tools],
+    tools: [...tools.keys()],
+    inputs: Object.fromEntries(tools),
   };
 }

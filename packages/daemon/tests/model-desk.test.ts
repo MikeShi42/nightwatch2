@@ -121,7 +121,7 @@ test('signing in to ChatGPT happens in the browser and can be given up', async (
   // Signing in was the choice, so setup moves on by itself.
   expect(h.api.state()).toMatchObject({
     setup: { stage: 'job' },
-    model: { provider: 'chatgpt', id: 'best' },
+    model: { provider: 'chatgpt', id: 'gpt-6.2-sol' },
   });
   await expect(h.api.signOutOfModel({ provider: 'chatgpt' })).rejects.toThrow(
     'Pick another model first',
@@ -130,7 +130,11 @@ test('signing in to ChatGPT happens in the browser and can be given up', async (
 
 test('signing in reloads a ChatGPT model already selected in Settings', async () => {
   await using h = await startHarness();
-  const ref = { provider: 'chatgpt', id: 'best', effort: 'low' } as const;
+  const ref = {
+    provider: 'chatgpt',
+    id: 'gpt-6.2-sol',
+    effort: 'low',
+  } as const;
   await h.api.chooseModel(ref);
   h.model.unavailable = 'Sign in to ChatGPT again.';
   await h.restart();
@@ -146,7 +150,7 @@ test('signing in reloads a ChatGPT model already selected in Settings', async ()
 
 test('ChatGPT effort changes reach the same model on the next turn', async () => {
   await using h = await startHarness();
-  const sol = { provider: 'chatgpt', id: 'best' } as const;
+  const sol = { provider: 'chatgpt', id: 'gpt-6.2-sol' } as const;
   await h.api.chooseModel({ ...sol, effort: 'low' });
   await h.api.send({ agentId: 'main', text: 'Hi' });
   await h.daemon.idle();

@@ -199,7 +199,7 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
   await h.api.signInToChatGpt();
   h.model.signIn.resolve();
   await h.daemon.idle();
-  await h.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  await h.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   const search = [{ call: 'search_web', args: { words: 'tents' } }];
   await h.api.setAccess({
     agentId: 'deal-watch',
@@ -292,6 +292,26 @@ test('built-in mode uses local search for a cloud model without built-in search'
   await h.api.chooseModel({ provider: 'gemini', id: 'gemini-flash-latest' });
   await run(h, [{ call: 'search_web', args: { words: 'tents' } }], 'Done.');
   expect(h.web.searched).toEqual(['tents']);
+});
+
+test('marks ChatGPT leaves for its own app are kept out of what the user reads', async () => {
+  await using h = await dealWatch();
+  const mark = '\uE200cite\uE202turn708726search0\uE202turn492705view4\uE201';
+  await run(
+    h,
+    `The tent is $219. ${mark} | $239 ${mark} |\n\nIt ships free.${mark}\n\nStill writing \uE200cite\uE202turn7`,
+  );
+  const { entries, digests } = await h.api.conversation({
+    agentId: 'deal-watch',
+  });
+  expect(entries.findLast(({ kind }) => kind === 'agent')).toMatchObject({
+    text: 'The tent is $219. | $239 |\n\nIt ships free.\n\nStill writing',
+  });
+  await run(h, `${mark}Now $199.`);
+  const after = await h.api.conversation({ agentId: 'deal-watch' });
+  expect(JSON.stringify([entries, digests, after])).not.toMatch(
+    /[\uE200-\uE202]|turn\d+(?:search|view)/,
+  );
 });
 
 test('an agent can’t open an address it made up', async () => {

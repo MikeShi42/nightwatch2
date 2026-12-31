@@ -43,7 +43,7 @@ function results(provider: string, body: unknown): SearchResult[] {
   return parsed.output.results.map(({ title, url, excerpts, highlights }) => ({
     title: title?.trim() || url,
     url,
-    text: (excerpts ?? highlights ?? []).join(' ').slice(0, 1200),
+    text: (excerpts ?? highlights ?? []).join(' ').slice(0, 2000),
   }));
 }
 

@@ -63,6 +63,30 @@ test('switches modes with the same agent button and reveals lines on hover and f
   await expect(nav).toHaveAttribute('data-mode', 'list');
 });
 
+test('marks only windows that an eval opened', async ({ night, open }) => {
+  const app = await openApp(night.options, { NIGHTWATCH_EVAL: 'job/inbox' });
+  try {
+    const nav = app.page.getByRole('navigation', { name: 'Agents' });
+    await expect(nav.getByText('Eval', { exact: true })).toBeVisible();
+    await expect(app.page.getByRole('note')).toContainText('Eval: job/inbox');
+    if (process.env.SCREENS)
+      await app.page.screenshot({ path: `${process.env.SCREENS}/eval.png` });
+    await nav.getByRole('button', { name: 'Show constellations' }).click();
+    await expect(nav).toHaveAttribute('data-moving', 'false');
+    await expect(nav.getByText('Eval', { exact: true })).toBeVisible();
+    if (process.env.SCREENS)
+      await app.page.screenshot({
+        path: `${process.env.SCREENS}/eval-sky.png`,
+      });
+  } finally {
+    await app.close();
+  }
+  const page = await open();
+  const nav = page.getByRole('navigation', { name: 'Agents' });
+  await expect(nav.getByRole('button', { name: 'Nightwatch' })).toBeVisible();
+  await expect(nav.getByText('Eval', { exact: true })).toHaveCount(0);
+});
+
 test('remembers the mode after closing and reopening the window', async ({
   night,
   open,

@@ -19,7 +19,7 @@ import type {
   SetupStage,
   Time,
 } from '@nightwatch/shared';
-import { jobs, plural, TimeSchema } from '@nightwatch/shared';
+import { jobs, MOST_NAME, plural, TimeSchema } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import * as v from 'valibot';
@@ -959,7 +959,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       action: 'agents.create',
       component: 'message',
       topic: `create:${request.name.toLowerCase()}`,
-      title: () => `Create an agent called ${request.name}`.slice(0, 60),
+      title: () => `Create an agent called ${request.name}`,
       reason: request.temporaryUntil
         ? 'Temporary'
         : 'It stays until you stop it',
@@ -1006,7 +1006,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const { name, until } = files.agent(agentId);
     let free = name;
     for (let n = 2; names.includes(free.toLowerCase()); n += 1)
-      free = `${name.slice(0, 36)} ${n}`;
+      free = `${name.slice(0, MOST_NAME - 5)} ${n}`;
     files.updateAgent(agentId, {
       name: free,
       // A last day that has passed would put it straight back.
@@ -1843,7 +1843,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       desk.signInToChatGpt(async () => {
         // In setup, signing in was the choice.
         if (stage() === 'model')
-          await chooseModel({ provider: 'chatgpt', id: 'best' });
+          await chooseModel(await desk.recommended('chatgpt'));
         else if (files.settings().model?.provider === 'chatgpt')
           await desk.ready();
       });

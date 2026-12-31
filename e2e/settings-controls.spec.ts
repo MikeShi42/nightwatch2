@@ -69,7 +69,7 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   await night.api.signInToChatGpt();
   night.model.signIn.resolve();
   await night.daemon.idle();
-  await night.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   await expect(
     search.getByText(
       'Uses your ChatGPT plan. Manage the connection under Model.',
@@ -115,7 +115,7 @@ test('cloud search can use a standalone provider independently of local search',
   await night.api.signInToChatGpt();
   night.model.signIn.resolve();
   await night.daemon.idle();
-  await night.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   const page = await open();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const search = page.getByRole('region', { name: 'Web search' });

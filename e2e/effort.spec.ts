@@ -7,7 +7,7 @@ test('change Sol’s effort beside the chat model and see it in Settings', async
   await night.setUpInbox();
   await night.api.finishSetup();
   night.model.signedIn.add('chatgpt');
-  await night.api.chooseModel({ provider: 'chatgpt', id: 'best' });
+  await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
 
   const page = await open();
   const trigger = page.getByRole('button', {

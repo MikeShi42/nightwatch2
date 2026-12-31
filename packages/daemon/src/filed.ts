@@ -4,8 +4,10 @@ import type { Clock } from './clock.ts';
 import type { HeldRecord, Store } from './store.ts';
 
 const DAY = 24 * 60 * 60_000;
-/** An agent with more to say than this has to choose. */
-const MOST_WAITING = 6;
+/** With more than this, an agent is asked to choose. */
+const EASY_TO_READ = 6;
+/** Only an agent stuck in a loop files this many. */
+const MOST_WAITING = 100;
 /** Days between ideas after "Fewer ideas", and at most. */
 const FEWER_IDEAS_DAYS = 14;
 const FEWEST_IDEAS_DAYS = 56;
@@ -90,7 +92,7 @@ export class Filed {
       return 'The user has dealt with this. Leave it unless something changes.';
     const filed = waiting.filter(({ action }) => action === 'filed');
     if (!old && filed.length >= MOST_WAITING)
-      return `You already have ${MOST_WAITING} things on the list. Leave this out, or clear a less important one first.`;
+      return `You already have ${MOST_WAITING} things on the list, which is the most there can be. Clear some first.`;
     if (old)
       this.#store.saveHeld({ ...old, status: 'replaced', decidedAt: now });
     this.#store.saveHeld({
@@ -112,7 +114,10 @@ export class Filed {
       told: false,
     });
     this.#changed();
-    return filedOnList;
+    const count = filed.length + (old ? 0 : 1);
+    return count > EASY_TO_READ
+      ? `${filedOnList} You have ${count} things there now, and more than ${EASY_TO_READ} are hard to read. Clear what the user wouldn’t miss.`
+      : filedOnList;
   }
 
   /** An idea nobody asked for. Few of them, and never one refused before. */

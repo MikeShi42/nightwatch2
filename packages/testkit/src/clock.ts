@@ -10,8 +10,9 @@ export class FakeClock implements Clock {
     this.#now = new Date(start).getTime();
   }
 
+  /** Whole milliseconds, like the real one, however time was moved. */
   now() {
-    return this.#now;
+    return Math.floor(this.#now);
   }
 
   after(ms: number, run: () => void) {

@@ -8,7 +8,7 @@ import {
 } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import * as v from 'valibot';
-import { clip, tool, type AnyTool } from '../tool.ts';
+import { cut, prose, tool, type AnyTool } from '../tool.ts';
 import type { ToolContext } from '../tools.ts';
 import type { StoredPage } from './pages.ts';
 import { isAppDrawn, isReady, readySource, tryPage } from './render.ts';
@@ -21,13 +21,6 @@ import {
 
 const code = (about: string) =>
   v.pipe(v.string(), v.minLength(1), v.maxLength(40_000), v.description(about));
-const phrase = (most: number, about: string) =>
-  v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.transform(text => clip(text.trim(), most)),
-    v.description(about),
-  );
 
 const HOW_TO_CODE =
   'JavaScript. Call your other tools with `await tools.name({...})`, which gives you their text. End with `return`. No network, files or imports.';
@@ -118,8 +111,8 @@ export function buildTools(
           v.string(),
           v.regex(toolName, 'Use lower case and _, such as price_history.'),
         ),
-        title: phrase(60, 'What the user sees. Example: Price history lookup'),
-        about: phrase(500, 'What it does and when to use it'),
+        title: prose(60, 'What the user sees. Example: Price history lookup'),
+        about: prose(500, 'What it does and when to use it'),
         inputs: v.optional(v.array(MadeInputSchema), []),
         code: code(`${HOW_TO_CODE} What it is given is in \`input\`.`),
         example: v.pipe(
@@ -145,7 +138,7 @@ export function buildTools(
         if (error) return `Not saved. It failed with your example: ${error}`;
         made.save(agentId, 'tool', name, thing);
         changed();
-        return `Saved. You can call ${name} from your next step. With your example it gave:\n${clip(resultInWords(result), 1500)}`;
+        return `Saved. You can call ${name} from your next step. With your example it gave:\n${cut(resultInWords(result), 6000, 'The rest was checked too.')}`;
       },
     }),
     tool({
@@ -156,7 +149,7 @@ export function buildTools(
           v.string(),
           v.regex(componentName, 'Use a name such as SpendingBars.'),
         ),
-        about: phrase(500, 'What it shows and what each parameter is'),
+        about: prose(500, 'What it shows and what each parameter is'),
         code: code(
           'One function with the same name, written in JSX. Style it with inline styles. The ready components and React’s hooks are there without imports.',
         ),
@@ -180,19 +173,19 @@ export function buildTools(
           inputs: [],
         });
         changed();
-        return `Saved. Use it in show_page. With your example it reads:\n${clip(tried.text, 1500)}`;
+        return `Saved. Use it in show_page. With your example it reads:\n${cut(tried.text, 6000, 'The rest was checked too.')}`;
       },
     }),
     tool({
       name: 'show_page',
       description: `Show the user a report, plan or comparison as a page, made of components. Use it when a few lines won’t do. Ready components: ${READY}. You can use your own too.`,
       input: v.object({
-        name: phrase(50, 'What it is. Example: December report'),
-        headline: phrase(
+        name: prose(50, 'What it is. Example: December report'),
+        headline: prose(
           80,
           'The one thing to know. Example: You’re $96 ahead so far',
         ),
-        summary: v.optional(phrase(300, 'One or two sentences below it')),
+        summary: v.optional(prose(300, 'One or two sentences below it')),
         parts: v.pipe(
           v.array(
             v.object({
@@ -201,31 +194,31 @@ export function buildTools(
             }),
           ),
           v.minLength(1),
-          v.maxLength(20),
+          v.maxLength(100),
         ),
         buttons: v.pipe(
           v.optional(
-            v.pipe(v.array(phrase(40, 'A button')), v.maxLength(3)),
+            v.pipe(v.array(prose(40, 'A button')), v.maxLength(10)),
             [],
           ),
           v.description(
-            'What you can do next if they press it. Example: Raise dining to $450',
+            'Up to three things you can do next if they press it. Example: Raise dining to $450',
           ),
         ),
         links: v.optional(
           v.pipe(
             v.array(
               v.object({
-                label: phrase(40, 'Such as: Open the listing'),
+                label: prose(40, 'Such as: Open the listing'),
                 url: v.pipe(v.string(), v.url(), v.startsWith('https://')),
               }),
             ),
-            v.maxLength(6),
+            v.maxLength(50),
           ),
           [],
         ),
         from: v.optional(
-          phrase(120, 'What it is based on. Example: 3 months of receipts'),
+          prose(120, 'What it is based on. Example: 3 months of receipts'),
         ),
         on_list: v.pipe(
           v.optional(v.boolean(), false),
@@ -275,7 +268,7 @@ export function buildTools(
                 component: 'page',
                 topic: `page-${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`,
                 title: name,
-                reason: clip(headline, 60),
+                reason: headline,
                 pageId: page.id,
               })
             : '';
