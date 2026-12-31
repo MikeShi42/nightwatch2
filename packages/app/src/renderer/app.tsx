@@ -13,6 +13,7 @@ import { Settings } from './settings.tsx';
 import { SettingsTabs } from './settings-tabs.tsx';
 import { evalRun } from './eval-run.ts';
 import { OpenAgent } from './open-agent.ts';
+import { pageEntryId } from './results.ts';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
 
@@ -170,7 +171,16 @@ function Main({ state }: { state: AppState }) {
             onRestored={agentId => go({ agent: agentId })}
           />
         ) : (
-          <OpenAgent value={agentId => go({ agent: agentId })}>
+          <OpenAgent
+            value={(agentId, pageId) => {
+              if (pageId === undefined) go({ agent: agentId });
+              else
+                arrive({
+                  page: { agent: agentId },
+                  entryId: pageEntryId(pageId),
+                });
+            }}
+          >
             <Chat
               key={agent?.id ?? 'main'}
               agentId={agent?.id ?? 'main'}

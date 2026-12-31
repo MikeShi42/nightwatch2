@@ -31,9 +31,14 @@ export function inSections(held: HeldAction[], state: AppState): Section[] {
     .sort((a, b) => place(a) - place(b));
   const needed = ({ needsYou, topic }: HeldAction) =>
     needsYou || raised.includes(topic);
+  const needs = items.filter(needed);
   return [
-    { title: 'Needs you', items: items.filter(needed) },
-    { title: 'Good to know', items: items.filter(each => !needed(each)) },
+    { title: 'Needs you', items: needs },
+    {
+      // It only says what sets these apart from what needs the user.
+      title: needs.length ? 'Good to know' : null,
+      items: items.filter(each => !needed(each)),
+    },
   ].filter(section => section.items.length);
 }
 
@@ -189,8 +194,8 @@ export function ReviewItems({
         );
       }}
       drawPage={pageId => <PagePreview pageId={pageId} />}
-      onOpenPage={() => {
-        openAgent(held.agentId);
+      onOpenPage={pageId => {
+        openAgent(held.agentId, pageId);
       }}
       drawEmail={(source, archived) => (
         <EmailView

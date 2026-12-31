@@ -39,7 +39,7 @@ import { AgentText } from './agent-text.tsx';
 import { DigestCard, inBlocks } from './digest.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
-import { ActiveList, withResults, type Shown } from './results.ts';
+import { ActiveList, repeatsPage, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
 import { ChatModelPicker } from './chat-model-picker.tsx';
 import { EffortPicker } from './effort-picker.tsx';
@@ -153,14 +153,30 @@ export function Chat({
     fresh && state.setup.firstRun
       ? all.filter(held => held.agentId === state.setup.agentId)
       : [];
-  const { shown, rest } = withResults(
+  const placed = withResults(
     agentId,
     entries,
     settingUp ? [] : all.filter(held => !found.includes(held)),
     isMain ? state.list?.id : undefined,
   );
-  const times = timesIn(shown, conversation?.digests ?? []);
-  const blocks = inBlocks(shown, conversation?.digests ?? []);
+  const digests = conversation?.digests ?? [];
+  const rest = !isMain && repeatsPage(placed.rest, entries) ? [] : placed.rest;
+  // Only once the lists of several updates are one is it clear what is alone.
+  const blocks = inBlocks(placed.shown, digests).filter(
+    block =>
+      isMain ||
+      block.kind !== 'entry' ||
+      block.entry.kind !== 'results' ||
+      !repeatsPage(block.entry.items, entries),
+  );
+  const drawn = new Set(
+    blocks.flatMap(block => (block.kind === 'entry' ? [block.entry.id] : [])),
+  );
+  // Without the lists that were left out or became part of a later one.
+  const shown = placed.shown.filter(
+    ({ kind, id }) => kind !== 'results' || drawn.has(id),
+  );
+  const times = timesIn(shown, digests);
   // The newest list is open and has the keys, until the user picks another.
   const [using, setUsing] = useState<{ list: string; history: boolean }>();
   const waits = (items: HeldAction[]) =>
@@ -188,6 +204,8 @@ export function Chat({
       : lists.at(-1);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  /** Something the user asked for is in view, and stays until they move. */
+  const holding = useRef(false);
   const talked = entries.some(({ kind }) => kind === 'user');
   // Main's new list is read from its top. Everything else from its end.
   const fromEnd = !isMain || talked || fresh;
@@ -199,7 +217,7 @@ export function Chat({
   useLayoutEffect(() => {
     const at = scroller.current;
     const follow = () => {
-      if (tab === 'chat' && atEnd.current && fromEnd && at)
+      if (tab === 'chat' && atEnd.current && !holding.current && fromEnd && at)
         at.scrollTop = at.scrollHeight;
     };
     follow();
@@ -220,6 +238,7 @@ export function Chat({
     if (!message) return;
     if (message instanceof HTMLDetailsElement) message.open = true;
     atEnd.current = false;
+    holding.current = true;
     const show = () => {
       message.scrollIntoView({
         block: message.offsetHeight > at.clientHeight ? 'start' : 'center',
@@ -235,6 +254,7 @@ export function Chat({
     );
     // Reports get their height later and push it away, until the user moves.
     const leave = () => {
+      holding.current = false;
       at.removeEventListener(PAGE_GREW, show);
     };
     const signs = ['wheel', 'pointerdown', 'keydown'];
@@ -475,6 +495,9 @@ export function Chat({
                     : `Message ${name}`
         }
         onSent={() => {
+          // The answer comes at the end, wherever the user was reading.
+          atEnd.current = true;
+          holding.current = false;
           onTab('chat');
         }}
         state={state}
@@ -792,7 +815,7 @@ function TodaysList({
               state,
             )
               .flatMap(section => section.items)
-              .map(({ id, agentId, title }) => {
+              .map(({ id, agentId, title, component, pageId }) => {
                 const agent = state.agents.find(each => each.id === agentId);
                 return (
                   <UnstyledButton
@@ -800,7 +823,13 @@ function TodaysList({
                     key={id}
                     className="moved"
                     onClick={() => {
-                      openAgent(agentId);
+                      // Its own chat may not list a page it already shows.
+                      if (component === 'page')
+                        void call('answer', {
+                          heldId: id,
+                          answer: 'Opened',
+                        }).catch(() => undefined);
+                      openAgent(agentId, pageId);
                     }}
                   >
                     <AgentIcon icon={agent?.icon ?? ''} size={18} />
