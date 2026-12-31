@@ -3,7 +3,6 @@ import {
   loadQuickJSWasm,
   type CodemodeResult,
 } from '@earendil-works/pi-codemode';
-import type { MadeInput } from '@nightwatch/shared';
 import { pathToFileURL } from 'node:url';
 import { beside } from '../beside.ts';
 import { clip, cut, type AnyTool } from '../tool.ts';
@@ -79,49 +78,3 @@ export function resultInWords(result: CodemodeResult): string {
 
 export const scriptError = (result: CodemodeResult): string | null =>
   result.ok ? null : clip(result.error.message, 2000);
-
-/** The inputs a tool declared, as the schema models are shown. */
-export function inputSchema(inputs: MadeInput[]) {
-  const kinds = {
-    text: { type: 'string' },
-    number: { type: 'number' },
-    yes_no: { type: 'boolean' },
-    list: { type: 'array' },
-  } as const;
-  const schema = {
-    type: 'object',
-    properties: Object.fromEntries(
-      inputs.map(({ name, kind, about }) => [
-        name,
-        { ...kinds[kind], ...(about ? { description: about } : {}) },
-      ]),
-    ),
-    required: inputs.flatMap(({ name, optional }) => (optional ? [] : [name])),
-  };
-  const fits = {
-    text: (value: unknown) => typeof value === 'string',
-    number: (value: unknown) => typeof value === 'number',
-    yes_no: (value: unknown) => typeof value === 'boolean',
-    list: Array.isArray,
-  };
-  return {
-    '~standard': {
-      version: 1 as const,
-      vendor: 'nightwatch',
-      validate(value: unknown) {
-        const given = (value ?? {}) as Record<string, unknown>;
-        const wrong = inputs.filter(({ name, kind, optional }) =>
-          given[name] === undefined ? !optional : !fits[kind](given[name]),
-        );
-        return wrong.length
-          ? {
-              issues: wrong.map(({ name, kind }) => ({
-                message: `${name} has to be ${kind.replace('_', ' or ')}.`,
-              })),
-            }
-          : { value: given };
-      },
-      jsonSchema: { input: () => schema, output: () => schema },
-    },
-  };
-}

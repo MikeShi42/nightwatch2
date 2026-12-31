@@ -20,7 +20,20 @@ const report = (code: string): Calls => [
     call: 'build_component',
     args: {
       name: 'MonthReport',
-      about: 'rows: spending by kind',
+      about: 'Spending by kind',
+      inputs: [
+        {
+          name: 'rows',
+          kind: 'rows',
+          columns: [
+            { name: 'name', kind: 'text' },
+            { name: 'value', kind: 'number' },
+            { name: 'plan', kind: 'number', optional: true },
+            { name: 'label', kind: 'text', optional: true },
+            { name: 'note', kind: 'text', optional: true },
+          ],
+        },
+      ],
       code,
       example: { rows: [{ name: 'Dining', value: 1 }] },
     },
@@ -62,12 +75,7 @@ const show = (extra: { on_list?: boolean } = {}): Calls => [
             ],
           },
         },
-        {
-          component: 'Text',
-          params: {
-            text: 'Four delivery orders came to $148, all on weeknights.',
-          },
-        },
+        'Four delivery orders came to $148, all on weeknights.',
       ],
       buttons: ['Warn me at $300 next month', 'Raise dining to $450'],
       from: '3 months of receipts',

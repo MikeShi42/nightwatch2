@@ -136,8 +136,17 @@ export const Well = ({
   </Paper>
 );
 
-export const Fact = ({ name, value }: { name: string; value: ReactNode }) => (
-  <div className="nw-fact">
+export const Fact = ({
+  name,
+  value,
+  stacked,
+}: {
+  name: string;
+  value: ReactNode;
+  /** Puts the value under its name, for text too long to sit beside it. */
+  stacked?: boolean | undefined;
+}) => (
+  <div className="nw-fact" data-stacked={stacked || undefined}>
     <span>{name}</span>
     <span className="nw-muted">{value}</span>
   </div>

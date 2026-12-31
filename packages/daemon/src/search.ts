@@ -5,10 +5,19 @@ const BEFORE = 40;
 const AFTER = 140;
 
 /** What an agent wrote, close to how it reads on screen. */
-const withoutMarkdown = (text: string) =>
+export const withoutMarkdown = (text: string) =>
   text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^\s*(?:#+|>|[-*])\s+/gm, '')
+    // The line under a table's head, then the bars around its cells.
+    .replace(/^\s*\|?(?:\s*:?-+:?\s*\|)+(?:\s*:?-+:?\s*)?$\n?/gm, '')
+    .replace(/^\s*\|.*$/gm, row =>
+      row
+        .split('|')
+        .map(cell => cell.trim())
+        .filter(Boolean)
+        .join(' '),
+    )
     .replace(/\*\*|`/g, '');
 
 type Report = { title: string; text: string } | undefined;

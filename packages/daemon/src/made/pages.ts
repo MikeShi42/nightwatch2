@@ -25,7 +25,12 @@ export const pageText = (page: StoredPage): string =>
   [
     page.title,
     page.summary,
-    page.text ?? wordsIn(page.blocks.map(({ params }) => params)).join('\n'),
+    page.text ??
+      wordsIn(
+        page.blocks.map(block =>
+          typeof block === 'string' ? block : block.params,
+        ),
+      ).join('\n'),
     ...page.buttons,
     ...page.links.map(({ label }) => label),
     page.name,

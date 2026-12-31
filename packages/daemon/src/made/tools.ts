@@ -5,6 +5,7 @@ import {
   plural,
   toolName,
   type Block,
+  type MadeInput,
 } from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import * as v from 'valibot';
@@ -12,21 +13,64 @@ import { cut, prose, tool, type AnyTool } from '../tool.ts';
 import type { ToolContext } from '../tools.ts';
 import type { StoredPage } from './pages.ts';
 import { isAppDrawn, isReady, readySource, tryPage } from './render.ts';
-import {
-  inputSchema,
-  resultInWords,
-  runScript,
-  scriptError,
-} from './scripts.ts';
+import { resultInWords, runScript, scriptError } from './scripts.ts';
+import { declared, inWords, misfit, undeclared } from './shapes.ts';
 
 const code = (about: string) =>
   v.pipe(v.string(), v.minLength(1), v.maxLength(40_000), v.description(about));
 
 const HOW_TO_CODE =
   'JavaScript. Call your other tools with `await tools.name({...})`, which gives you their text. End with `return`. No network, files or imports.';
-const READY = Object.entries(library)
-  .map(([name, params]) => `${name} (${params})`)
-  .join('; ');
+const READY = Object.keys(library).join(', ');
+const inputs = (whose: string) =>
+  v.optional(
+    v.pipe(
+      v.array(MadeInputSchema),
+      v.description(`Everything ${whose} takes. Calls are checked against it.`),
+    ),
+    [],
+  );
+
+/** Whether a model wrote its list of parts out as text. */
+const isJson = (text: string) => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'object' && value !== null;
+  } catch {
+    return false;
+  }
+};
+
+/** The exact shape of each ready component, then the agent's own by name. */
+const PartSchema = v.union([
+  v.pipe(
+    v.string(),
+    v.description(
+      'Markdown, for words, lists and tables. Its links can’t be pressed, so put those in links.',
+    ),
+  ),
+  ...Object.entries(library).map(([name, params]) =>
+    v.object({ component: v.literal(name), params }),
+  ),
+  v.object({
+    component: v.pipe(
+      v.string(),
+      v.description('One you made with build_component'),
+    ),
+    params: v.record(v.string(), v.unknown()),
+  }),
+]);
+
+/** What a thing takes has to be clear, and its example has to show it. */
+const badExample = (thing: {
+  inputs: MadeInput[];
+  example: Record<string, unknown>;
+}): string | null => {
+  const vague = undeclared(thing.inputs);
+  if (vague) return vague;
+  const wrong = misfit(declared(thing.inputs), thing.example);
+  return wrong && `The example doesn’t fit: ${wrong}`;
+};
 
 /** An agent's own tools, ready to call like any other. */
 export const savedTools = (
@@ -40,7 +84,7 @@ export const savedTools = (
       {
         name,
         description: `${thing.title}. ${thing.about} You built this tool.`,
-        input: inputSchema(thing.inputs),
+        input: declared(thing.inputs),
         async run({ data }: { data: unknown }) {
           const result = await runScript(thing.code, others(), { input: data });
           const error = scriptError(result);
@@ -63,19 +107,41 @@ export function buildTools(
   const { agentId, made, data, store, filed, now, changed } = context;
   const own = (name: string) => made.get(agentId, 'component', name);
 
+  /**
+   * What is wrong with one part before it is drawn. The last shape in
+   * PartSchema lets any name through, so the ready ones are checked here too,
+   * where the answer can say what is wrong with that very part.
+   */
+  const wrongWith = (part: Block): string | null => {
+    if (typeof part === 'string')
+      return isJson(part)
+        ? 'This is JSON in a text. Pass parts as a list, not as text.'
+        : null;
+    const { component, params } = part;
+    if (isReady(component)) return misfit(library[component], params);
+    const thing = own(component);
+    if (thing) return misfit(declared(thing.inputs), params);
+    const names = [
+      ...Object.keys(library),
+      ...made.names(agentId, 'component'),
+    ];
+    return `There is no component ${component}. Write words and tables as Markdown, or use: ${names.join(', ')}.`;
+  };
+  const naming = (part: Block | undefined, at: number) =>
+    `Part ${at + 1}${part && typeof part !== 'string' ? `, ${part.component}` : ''}`;
+
   /** The code of every component of its own that these use. */
   const sources = (blocks: Block[]) =>
     Object.fromEntries(
-      blocks.flatMap(({ component }) => {
-        if (isReady(component)) return [];
-        const thing = own(component);
-        if (!thing)
-          throw new Error(
-            `There is no component ${component}. Ready to use: ${[...Object.keys(library), ...made.names(agentId, 'component')].join(', ')}.`,
-          );
-        return [[component, thing.code]];
+      blocks.flatMap(block => {
+        const thing = typeof block !== 'string' && own(block.component);
+        return thing ? [[block.component, thing.code]] : [];
       }),
     );
+  const mine = made.names(agentId, 'component').flatMap(name => {
+    const thing = own(name);
+    return thing ? [`${name} ${inWords(declared(thing.inputs))}`] : [];
+  });
 
   return [
     tool({
@@ -113,7 +179,7 @@ export function buildTools(
         ),
         title: prose(60, 'What the user sees. Example: Price history lookup'),
         about: prose(500, 'What it does and when to use it'),
-        inputs: v.optional(v.array(MadeInputSchema), []),
+        inputs: inputs('the tool'),
         code: code(`${HOW_TO_CODE} What it is given is in \`input\`.`),
         example: v.pipe(
           v.optional(v.record(v.string(), v.unknown()), {}),
@@ -126,11 +192,8 @@ export function buildTools(
           builders.includes(name)
         )
           return `${name} is taken. Pick another name.`;
-        const checked = inputSchema(thing.inputs)['~standard'].validate(
-          thing.example,
-        );
-        if (checked.issues)
-          return `Not saved. The example doesn’t fit: ${checked.issues.map(({ message }) => message).join(' ')}`;
+        const wrong = badExample(thing);
+        if (wrong) return `Not saved. ${wrong}`;
         const result = await runScript(thing.code, others(), {
           input: thing.example,
         });
@@ -143,13 +206,14 @@ export function buildTools(
     }),
     tool({
       name: 'build_component',
-      description: `Write a React component for your pages, when the ready ones don’t fit or the user wants another look. Use see_built with a ready one’s name to copy its code and change it. Ready ones: ${READY}.`,
+      description: `Write a React component for your pages, when Markdown and the ready ones don’t fit or the user wants another look. Use see_built with a ready one’s name to copy its code and change it. Ready ones: ${READY}.`,
       input: v.object({
         name: v.pipe(
           v.string(),
           v.regex(componentName, 'Use a name such as SpendingBars.'),
         ),
-        about: prose(500, 'What it shows and what each parameter is'),
+        about: prose(500, 'What it shows and when to use it'),
+        inputs: inputs('the component'),
         code: code(
           'One function with the same name, written in JSX. Style it with inline styles. The ready components and React’s hooks are there without imports.',
         ),
@@ -161,6 +225,8 @@ export function buildTools(
       async run({ name, ...thing }) {
         if (isReady(name) || isAppDrawn(name))
           return `${name} belongs to the app. Pick another name, such as My${name}.`;
+        const wrong = badExample(thing);
+        if (wrong) return `Not saved. ${wrong}`;
         const tried = await tryPage(
           [{ component: name, params: thing.example }],
           { [name]: thing.code },
@@ -170,7 +236,6 @@ export function buildTools(
         made.save(agentId, 'component', name, {
           ...thing,
           title: name,
-          inputs: [],
         });
         changed();
         return `Saved. Use it in show_page. With your example it reads:\n${cut(tried.text, 6000, 'The rest was checked too.')}`;
@@ -178,7 +243,7 @@ export function buildTools(
     }),
     tool({
       name: 'show_page',
-      description: `Show the user a report, plan or comparison as a page, made of components. Use it when a few lines won’t do. Ready components: ${READY}. You can use your own too.`,
+      description: `Show the user a report, plan or comparison as a page, in Markdown, with components for numbers and charts. Use it when a few lines won’t do.${mine.length ? ` You also built: ${mine.join('; ')}.` : ''}`,
       input: v.object({
         name: prose(50, 'What it is. Example: December report'),
         headline: prose(
@@ -186,16 +251,7 @@ export function buildTools(
           'The one thing to know. Example: You’re $96 ahead so far',
         ),
         summary: v.optional(prose(300, 'One or two sentences below it')),
-        parts: v.pipe(
-          v.array(
-            v.object({
-              component: v.string(),
-              params: v.record(v.string(), v.unknown()),
-            }),
-          ),
-          v.minLength(1),
-          v.maxLength(100),
-        ),
+        parts: v.pipe(v.array(PartSchema), v.minLength(1), v.maxLength(100)),
         buttons: v.pipe(
           v.optional(
             v.pipe(v.array(prose(40, 'A button')), v.maxLength(10)),
@@ -236,8 +292,16 @@ export function buildTools(
         from = '',
         ...rest
       }) {
+        const wrong = parts.flatMap((part, at) => {
+          const problem = wrongWith(part);
+          return problem ? [`${naming(part, at)}: ${problem}`] : [];
+        });
+        if (wrong.length) return `Not shown. ${wrong.join('\n')}`;
         const tried = await tryPage(parts, sources(parts));
-        if ('error' in tried) return `Not shown. A part failed: ${tried.error}`;
+        if ('error' in tried) {
+          const { error, part } = tried;
+          return `Not shown. ${part === undefined ? '' : `${naming(parts[part], part)}: `}${error}`;
+        }
         const page: StoredPage = {
           ...rest,
           summary,
@@ -249,7 +313,9 @@ export function buildTools(
           blocks: parts,
           text: tried.text,
           looks: Object.fromEntries(
-            parts.flatMap(({ component }) => {
+            parts.flatMap(part => {
+              if (typeof part === 'string') return [];
+              const { component } = part;
               const version =
                 !isReady(component) &&
                 made.current(agentId, 'component', component);
@@ -291,6 +357,7 @@ export function buildTools(
           if (!thing) return `You have nothing called ${name}.`;
           return [
             `${thing.title}: ${thing.about}`,
+            `Takes ${inWords(declared(thing.inputs))}.`,
             `Used ${plural(thing.uses, 'time')}.`,
             ...made
               .versions(agentId, thing.kind, name)

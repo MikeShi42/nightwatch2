@@ -66,21 +66,17 @@ test('agent report renders a built-in table', async ({ night, open }) => {
         headline: 'You’re $96 ahead so far',
         summary: 'Through December 26.',
         parts: [
-          {
-            component: 'Table',
-            params: {
-              columns: ['Category', 'Spent', 'Plan'],
-              rows: [
-                ['Dining', 539, 327],
-                ['Groceries', 612, 650],
-                ['Home', 241, 300],
-              ],
-            },
-          },
-          {
-            component: 'Text',
-            params: { text: 'Four delivery orders came to $148.' },
-          },
+          `## By category
+
+| Category | Spent | Plan |
+|---|---:|---:|
+| Dining | $539 | $327 |
+| Groceries | $612 | $650 |
+| Home | $241 | $300 |
+
+- **Dining** went over
+- See [the bank](https://bank.example/)`,
+          'Four delivery orders came to $148.',
         ],
       },
     },
@@ -95,6 +91,9 @@ test('agent report renders a built-in table', async ({ night, open }) => {
     table.getByRole('columnheader', { name: 'Category' }),
   ).toBeVisible();
   await expect(table.getByRole('cell', { name: 'Groceries' })).toBeVisible();
+  // The frame can't open anything, so an address in the text isn't a link.
+  await expect(page.frameLocator('iframe').getByText('the bank')).toBeVisible();
+  await expect(page.frameLocator('iframe').getByRole('link')).toHaveCount(0);
   await page.mouse.move(1, 1);
   await shot(page, 'agent-report-table');
   await table.screenshot({

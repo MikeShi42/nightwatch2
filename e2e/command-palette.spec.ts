@@ -177,12 +177,7 @@ test('finds words inside a report and brings the report into view', async ({
         args: {
           name: 'December report',
           headline: 'You’re $96 ahead so far',
-          parts: [
-            {
-              component: 'Text',
-              params: { text: 'Four delivery orders came to $148.' },
-            },
-          ],
+          parts: ['Four delivery orders came to $148.'],
         },
       },
     ],

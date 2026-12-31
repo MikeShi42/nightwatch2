@@ -152,10 +152,11 @@ test('a query that never ends is stopped, and only that', async () => {
 
 const look = (words: string) => ({
   name: 'MonthReport',
-  about: 'left: money left',
+  about: 'Money left this month',
+  inputs: [{ name: 'left', kind: 'number' }],
   code: `export default function MonthReport({ left }: { left: number }) {
   const [open] = useState(true);
-  return <div>{open && <strong>${words} {left}</strong>}<Facts rows={[{ name: 'Left', value: left }]} /></div>;
+  return <div>{open && <strong>${words} {left}</strong>}<Stats items={[{ name: 'Left', value: left }]} /></div>;
 }`,
   example: { left: 96 },
 });
@@ -177,7 +178,7 @@ test('a run says why it started before anything it made', async () => {
     args: {
       name: 'Flights',
       headline: 'Fly into Shanghai',
-      parts: [{ component: 'Text', params: { text: 'Two stops.' } }],
+      parts: ['Two stops.'],
     },
   };
   h.model.script('Mailroom', [show], 'Done.');
@@ -295,19 +296,118 @@ export default function Hello() {
   expect(plain).toContain("useState('Mia')");
 });
 
+test('words and tables are Markdown, between components', async () => {
+  await using h = await ready();
+  const parts = [
+    'Start with **Mar 29**.\n\n| Route | For two |\n|---|---:|\n| Shanghai | $2,014 |',
+    { component: 'Stats', params: { items: [{ name: 'saved', value: 96 }] } },
+    'Book the [coach](https://coach.example/) separately, for <$50.',
+  ];
+  expect(await use(h, 'show_page', { ...page, parts })).toContain(
+    'The user can see it now',
+  );
+  const pageId = (await h.pending())[0]?.pageId ?? '';
+  expect((await h.api.page({ pageId })).blocks).toEqual(parts);
+  // Found by the words on it, not by its marks.
+  for (const text of ['Start with Mar 29.', 'Shanghai $2,014', 'the coach'])
+    expect(await h.api.searchConversations({ text })).toHaveLength(1);
+});
+
+test('a part with the wrong shape is refused, saying which and where', async () => {
+  await using h = await ready();
+  await use(h, 'build_component', look('Ahead by'));
+  const heard = await use(h, 'show_page', {
+    ...page,
+    parts: [
+      'Fine.',
+      { component: 'Bars', params: { rows: [{ name: 'A', value: 'lots' }] } },
+      { component: 'Stats', params: { items: 'none' } },
+      { component: 'MonthReport', params: { left: '96', right: 1 } },
+      { component: 'Text', params: { text: 'Hello' } },
+      '[{"component":"Bars"}]',
+    ],
+  });
+  expect(heard).toContain('Not shown');
+  expect(heard).not.toContain('Part 1');
+  expect(heard).toContain('Part 2, Bars: rows.0.value');
+  expect(heard).toContain('{name: text, value: number, plan?: number');
+  expect(heard).toContain('Part 3, Stats: items');
+  expect(heard).toContain('Part 4, MonthReport: left');
+  expect(heard).toContain('It takes {left: number}');
+  expect(heard).toContain('Part 5, Text: There is no component Text');
+  expect(heard).toContain('Part 6');
+  expect(await h.pending()).toEqual([]);
+});
+
+test('a part that breaks while it is drawn is named', async () => {
+  await using h = await ready();
+  await use(h, 'build_component', {
+    ...look('x'),
+    code: `function MonthReport({ left }) { if (left > 100) throw new Error('Too much'); return <p>{left}</p>; }`,
+  });
+  expect(
+    await use(h, 'show_page', {
+      ...page,
+      parts: ['Fine.', { component: 'MonthReport', params: { left: 101 } }],
+    }),
+  ).toContain('Not shown. Part 2, MonthReport: Too much');
+});
+
+test('a component says what it takes, down to what is in each row', async () => {
+  await using h = await ready();
+  const fares = {
+    name: 'FareList',
+    about: 'Fares by route',
+    inputs: [
+      {
+        name: 'rows',
+        kind: 'rows',
+        columns: [
+          { name: 'route', kind: 'text' },
+          { name: 'price', kind: 'number' },
+          { name: 'stops', kind: 'text_list', optional: true },
+        ],
+      },
+    ],
+    code: `function FareList({ rows }) { return <ul>{rows.map(r => <li key={r.route}>{r.route} {r.price}</li>)}</ul>; }`,
+    example: { rows: [{ route: 'Shanghai', price: 2014 }] },
+  };
+  expect(await use(h, 'build_component', { ...fares, inputs: [] })).toContain(
+    'Not saved. The example doesn’t fit',
+  );
+  expect(
+    await use(h, 'build_component', {
+      ...fares,
+      inputs: [{ name: 'rows', kind: 'rows' }],
+    }),
+  ).toContain('Say what is in each of rows');
+  expect(await use(h, 'build_component', fares)).toContain('Shanghai 2014');
+  const show = (rows: object[]) =>
+    use(h, 'show_page', {
+      ...page,
+      parts: [{ component: 'FareList', params: { rows } }],
+    });
+  expect(await show([{ route: 'Shanghai', cost: 2014 }])).toContain(
+    'It takes {rows: [{route: text, price: number, stops?: [text]}]}',
+  );
+  expect(await show([{ route: 'Shanghai', price: 2014 }])).toContain(
+    'The user can see it now',
+  );
+  expect(await use(h, 'see_built', { name: 'FareList' })).toContain(
+    'Takes {rows: [{route: text',
+  );
+});
+
 test('every ready component draws what it is given', async () => {
   await using h = await ready();
   const heard = await use(h, 'show_page', {
     ...page,
     parts: [
-      { component: 'Text', params: { text: 'One.\n\nTwo.' } },
-      { component: 'Facts', params: { rows: [{ name: 'Gate', value: 'B4' }] } },
       { component: 'Stats', params: { items: [{ name: 'left', value: 96 }] } },
       {
         component: 'Bars',
         params: { rows: [{ name: 'Dining', value: 539, plan: 327 }] },
       },
-      { component: 'Table', params: { columns: ['A'], rows: [['1']] } },
       {
         component: 'Line',
         params: { title: 'Price', points: [{ name: 'May', value: 3 }] },

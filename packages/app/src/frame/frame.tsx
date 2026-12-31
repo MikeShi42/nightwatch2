@@ -3,18 +3,19 @@
  * that has nothing in common with the app: no network, no storage, no way to
  * go anywhere, and no way to the app except the three messages below.
  */
-import { HeadlessMantineProvider } from '@mantine/core';
 import * as library from '@nightwatch/components/library';
+import type { Block, ReadyName, ReadyParams } from '@nightwatch/shared';
 import * as React from 'react';
 import { Component, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Table } from './table.tsx';
+import { Words } from './words.tsx';
 
-// The portable source remains available to the daemon and to agents.
-const ready = { ...library, Table };
+/** Each one has to take what the daemon lets through for it. */
+const ready: { [Name in ReadyName]: (params: ReadyParams<Name>) => ReactNode } =
+  library;
 
 interface Page {
-  blocks: { component: string; params: Record<string, unknown> }[];
+  blocks: Block[];
   code: Record<string, string>;
 }
 type Draw = (params: Record<string, unknown>) => ReactNode;
@@ -101,13 +102,24 @@ if (root) {
     if (event.source !== window.parent) return;
     const { blocks, code } = event.data as Page;
     page.render(
-      <HeadlessMantineProvider>
-        {blocks.map(({ component, params }, index) => (
-          <Guard key={`${index}-${code[component] ?? ''}`} name={component}>
-            <Part name={component} code={code[component]} params={params} />
+      blocks.map((block, index) =>
+        typeof block === 'string' ? (
+          <Guard key={`${index}-words`} name="Markdown">
+            <Words text={block} />
           </Guard>
-        ))}
-      </HeadlessMantineProvider>,
+        ) : (
+          <Guard
+            key={`${index}-${code[block.component] ?? ''}`}
+            name={block.component}
+          >
+            <Part
+              name={block.component}
+              code={code[block.component]}
+              params={block.params}
+            />
+          </Guard>
+        ),
+      ),
     );
   });
   tell({ ready: true });
