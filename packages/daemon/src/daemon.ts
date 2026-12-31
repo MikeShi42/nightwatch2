@@ -2321,6 +2321,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
             : actOn(heldId, held.agentId, said),
         );
     }),
+    answerForm: later(async ({ heldId, values }) => {
+      const held = store.held(heldId);
+      await desk.need();
+      const said = filed.answerForm(heldId, values);
+      if (held) inBackground(actOn(heldId, held.agentId, said));
+    }),
     archive: later(({ heldId }) => approvals.archive(heldId)),
     seen: later(seen),
     read: later(({ agentId }) => {

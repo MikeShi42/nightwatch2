@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import type { HeldAction } from '@nightwatch/shared';
+import type { FormField, HeldAction } from '@nightwatch/shared';
 import type { Filed } from './filed.ts';
 import { prose, tool, type AnyTool } from './tool.ts';
 
@@ -32,6 +32,43 @@ const endOf = (day: string | undefined) => {
   end.setDate(end.getDate() + 1);
   return end.getTime();
 };
+
+const fieldTypes = {
+  text: 'text',
+  number: 'number',
+  date: 'date',
+  yes_or_no: 'yes-no',
+  choice: 'choice',
+  choices: 'choices',
+} as const;
+const fieldInput = v.object({
+  label: prose(60, 'What to fill in. Example: Budget in dollars'),
+  type: v.pipe(
+    v.picklist(Object.keys(fieldTypes) as (keyof typeof fieldTypes)[]),
+    v.description('choice picks one, and choices picks any number'),
+  ),
+  choices: v.optional(
+    v.pipe(
+      v.array(prose(60, 'A choice')),
+      v.minLength(1),
+      v.maxLength(50),
+      v.description('Only for choice and choices'),
+    ),
+  ),
+  optional: v.optional(v.boolean()),
+});
+
+/** Gives the field, or what the agent has to change. */
+function fieldFrom(
+  { label, type, choices, optional }: v.InferOutput<typeof fieldInput>,
+  at: number,
+): FormField | string {
+  const field = { name: `field${at + 1}`, label, required: !optional };
+  const kind = fieldTypes[type];
+  if (kind !== 'choice' && kind !== 'choices') return { ...field, type: kind };
+  if (!choices) return `Not added: “${label}” needs choices.`;
+  return { ...field, type: kind, choices: [...new Set(choices)] };
+}
 
 /** How an agent puts something in front of the user. */
 export const listTools = (
@@ -115,19 +152,31 @@ export const listTools = (
   tool({
     name: 'ask_user',
     description:
-      'Put a question on the user’s list, with 2 to 6 answers to pick from. Their answer reaches you later, so carry on with other work.',
+      'Put a question on the user’s list. Give answers, 2 to 6 to pick from, or fields to ask for several things at once. Never both. Their answer reaches you later, so carry on with other work. Never ask for a password or a card number.',
     input: v.object({
       ...item,
-      answers: v.pipe(
-        v.array(
-          v.object({
-            name: prose(50, 'The answer'),
-            detail: v.optional(prose(60, 'One fact that sets it apart')),
-            value: v.optional(prose(20, 'Such as a price')),
-          }),
+      answers: v.optional(
+        v.pipe(
+          v.array(
+            v.object({
+              name: prose(50, 'The answer'),
+              detail: v.optional(prose(60, 'One fact that sets it apart')),
+              value: v.optional(prose(20, 'Such as a price')),
+            }),
+          ),
+          v.minLength(2),
+          v.maxLength(50),
         ),
-        v.minLength(2),
-        v.maxLength(50),
+      ),
+      fields: v.optional(
+        v.pipe(
+          v.array(fieldInput),
+          v.minLength(1),
+          v.maxLength(20),
+          v.description(
+            'What to fill in, in one go. Only what you can’t work out or look up yourself.',
+          ),
+        ),
       ),
       button: v.optional(
         prose(30, 'What happens to the picked one. Example: Accept by email'),
@@ -140,7 +189,22 @@ export const listTools = (
       ),
       until,
     }),
-    run({ answers, button, other_button: other, until: day, ...rest }) {
+    run({ answers, fields, button, other_button: other, until: day, ...rest }) {
+      if (fields && !answers) {
+        const made = fields.map(fieldFrom);
+        const wrong = made.find(field => typeof field === 'string');
+        if (wrong) return wrong;
+        return filed.file({
+          ...rest,
+          agentId,
+          component: 'form',
+          form: { fields: made.filter(field => typeof field !== 'string') },
+          button: button ?? 'Send',
+          expiresAt: endOf(day),
+        });
+      }
+      if (!answers || fields)
+        return 'Not added: give either answers to pick from, or fields to fill in.';
       const choice =
         button ?? answers.some(({ detail, value }) => detail ?? value);
       return filed.file({

@@ -1,15 +1,18 @@
 import { UnstyledButton } from '@mantine/core';
 import { Field, Button, Buttons, Card, Fact, Well } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
-import type { HeldAction } from '@nightwatch/shared';
+import type { FormValues, HeldAction } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows, type DrawEmail } from './emails.tsx';
+import { FormBody } from './form.tsx';
 import { ExternalLinkIcon } from './icons.tsx';
 
 interface FiledProps {
   held: HeldAction;
   busy: boolean | undefined;
   onAnswer: (answer: string, button?: string) => void;
+  /** The user filled in what was asked. */
+  onFill?: ((values: FormValues) => void) | undefined;
   onDecline: () => void;
   onArchive?: (() => void) | undefined;
   /** The agent's name, to say who does what. */
@@ -30,6 +33,16 @@ export function FiledBody(props: FiledProps) {
       return <Choice {...props} />;
     case 'question':
       return <Question {...props} />;
+    case 'form':
+      return (
+        <FormBody
+          held={props.held}
+          open={canAnswer(props.held)}
+          busy={props.busy}
+          onFill={values => props.onFill?.(values)}
+          onDecline={props.onDecline}
+        />
+      );
     case 'problem':
       return <Problem {...props} />;
     case 'page':

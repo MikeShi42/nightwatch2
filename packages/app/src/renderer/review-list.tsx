@@ -173,6 +173,9 @@ export function ReviewItems({
           call('answer', { heldId: held.id, answer: text, button }),
         );
       }}
+      onFill={values => {
+        answer(held, () => call('answerForm', { heldId: held.id, values }));
+      }}
       drawAgent={({ proposedAgent, createdAgentId }) => {
         if (
           createdAgentId &&

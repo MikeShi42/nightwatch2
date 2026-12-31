@@ -1,7 +1,12 @@
 import { UnstyledButton } from '@mantine/core';
 import { Field, TextArea, Button, Buttons } from './ui.tsx';
 import type { AgentIconValue } from '@nightwatch/shared';
-import type { HeldAction, HeldItem, NextChoice } from '@nightwatch/shared';
+import type {
+  FormValues,
+  HeldAction,
+  HeldItem,
+  NextChoice,
+} from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailRows, type DrawEmail } from './emails.tsx';
 import { Changes, EventMove, FiledBody } from './filed.tsx';
@@ -23,6 +28,8 @@ export interface ReviewItemProps {
   onDecline: (answer?: string) => void;
   /** The user's answer to something an agent told or asked them. */
   onAnswer: (answer: string, button?: string) => void;
+  /** What the user filled in, when several things were asked. */
+  onFill: (values: FormValues) => void;
   /** Archives the emails it is about. */
   onArchive?: (() => void) | undefined;
   /** Goes to the agent's chat, when this isn't it. */
@@ -141,6 +148,7 @@ export function ReviewItem(props: ReviewItemProps) {
             drawEmail={drawEmail}
             onArchive={props.onArchive}
             onAnswer={onAnswer}
+            onFill={props.onFill}
             drawPage={props.drawPage}
             onOpenPage={props.onOpenPage}
             onDecline={() => {

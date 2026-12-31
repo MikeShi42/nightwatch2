@@ -157,6 +157,18 @@ export const AppMethods = {
     answer: words,
     button: v.optional(words),
   }),
+  answerForm: v.object({
+    heldId: id,
+    values: v.record(
+      v.string(),
+      v.union([
+        v.pipe(v.string(), v.maxLength(MOST_TEXT)),
+        v.number(),
+        v.boolean(),
+        v.pipe(v.array(v.string()), v.maxLength(300)),
+      ]),
+    ),
+  }),
   archive: v.object({ heldId: id }),
   seen: none,
   read: v.object({ agentId: v.string() }),

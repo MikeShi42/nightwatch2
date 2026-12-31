@@ -8,8 +8,8 @@ description:
 ## Steps
 
 1. Look in your memory for what is already decided. If you don’t know who is
-   going, the budget or the pace they like, ask for what is missing in one short
-   message, and stop there until they answer.
+   going, the budget or the pace they like, ask for all that is missing in one
+   ask_user with fields, and stop there until they answer.
 2. If the dates are open, compare two or three, with flights and a place to stay
    for each. If you have list_events, use only dates the user is free.
 3. Ask the user to choose the dates, with the total for each and your pick.

@@ -1,7 +1,13 @@
-import type { HeldAction } from '@nightwatch/shared';
+import {
+  checkForm,
+  formAnswers,
+  type FormValues,
+  type HeldAction,
+} from '@nightwatch/shared';
 import { randomUUID } from 'node:crypto';
 import type { Clock } from './clock.ts';
 import type { HeldRecord, Store } from './store.ts';
+import { clip } from './tool.ts';
 
 const DAY = 24 * 60 * 60_000;
 /** With more than this, an agent is asked to choose. */
@@ -21,6 +27,7 @@ export type FileRequest = Pick<
   | 'reason'
   | 'rows'
   | 'options'
+  | 'form'
   | 'link'
   | 'other'
   | 'does'
@@ -28,7 +35,13 @@ export type FileRequest = Pick<
   | 'pageId'
 > & {
   component:
-    'update' | 'question' | 'choice' | 'problem' | 'suggestion' | 'page';
+    | 'update'
+    | 'question'
+    | 'choice'
+    | 'form'
+    | 'problem'
+    | 'suggestion'
+    | 'page';
   /** The main button. */
   button?: string | undefined;
   needsYou?: boolean | undefined;
@@ -75,6 +88,7 @@ export class Filed {
       reason,
       rows,
       options,
+      form,
       link,
     }: Partial<HeldAction>) =>
       JSON.stringify([
@@ -82,6 +96,7 @@ export class Filed {
         reason,
         rows,
         options,
+        form?.fields,
         needsYou ? link?.url : undefined,
       ]);
     if (
@@ -102,7 +117,7 @@ export class Filed {
       action: 'filed',
       needsYou:
         needsYou ??
-        ['question', 'choice', 'problem'].includes(request.component),
+        ['question', 'choice', 'form', 'problem'].includes(request.component),
       verb: { one: button ?? '', many: '', past: '' },
       items: [],
       args: {},
@@ -118,6 +133,39 @@ export class Filed {
     return count > EASY_TO_READ
       ? `${filedOnList} You have ${count} things there now, and more than ${EASY_TO_READ} are hard to read. Clear what the user wouldn’t miss.`
       : filedOnList;
+  }
+
+  /** Like `answer`, for several things filled in at once. */
+  answerForm(id: string, values: FormValues): string {
+    const held = this.#answerable(id);
+    if (!held.form) throw new Error('There is nothing to fill in here.');
+    const { fields } = held.form;
+    const form = { fields, values: checkForm(fields, values) };
+    const answers = formAnswers(form);
+    delete held.result;
+    this.#store.saveHeld({
+      ...held,
+      form,
+      status: 'executing',
+      answer: clip(answers.map(({ value }) => value).join(', '), 80),
+      decidedAt: this.#clock.now(),
+      // The agent hears it right away.
+      told: true,
+    });
+    this.#changed();
+    return [
+      held.title,
+      ...answers.map(({ name, value }) => `${name}: ${value}`),
+    ].join('\n');
+  }
+
+  #answerable(id: string): HeldRecord {
+    const held = this.#store.held(id);
+    if (!held) throw new Error('That isn’t on the list anymore.');
+    // What didn't work can be tried again.
+    if (!['pending', 'failed'].includes(held.status) || held.action !== 'filed')
+      throw new Error('That was already answered.');
+    return held;
   }
 
   /** An idea nobody asked for. Few of them, and never one refused before. */
@@ -159,11 +207,7 @@ export class Filed {
    * words, when there is something for it to do.
    */
   answer(id: string, answer: string, button?: string): string | null {
-    const held = this.#store.held(id);
-    if (!held) throw new Error('That isn’t on the list anymore.');
-    // What didn't work can be tried again.
-    if (!['pending', 'failed'].includes(held.status) || held.action !== 'filed')
-      throw new Error('That was already answered.');
+    const held = this.#answerable(id);
     const { component, verb, other, link, title, options = [] } = held;
     const offered =
       component === 'update' || component === 'page'

@@ -1,3 +1,4 @@
+import type { Form, FormValues } from './form.ts';
 import type {
   Access,
   AgentIconValue,
@@ -103,6 +104,8 @@ export interface HeldAction {
     | 'update'
     | 'question'
     | 'choice'
+    /** Several things to fill in. */
+    | 'form'
     | 'problem'
     | 'suggestion'
     /** A page an agent made. */
@@ -122,6 +125,7 @@ export interface HeldAction {
     detail?: string | undefined;
     value?: string | undefined;
   }[];
+  form?: Form;
   link?: { label: string; url: string };
   pageId?: string;
   /** A second thing the user can do with it. */
@@ -643,6 +647,7 @@ export interface Api {
     answer: string;
     button?: string | undefined;
   }): void;
+  answerForm(input: { heldId: string; values: FormValues }): void;
   /** Archives the emails an item is about, which settles it. */
   archive(input: { heldId: string }): void;
   /** The user is at the app. Without this, the list goes quiet. */
