@@ -1,6 +1,5 @@
 import { agentSettings, expect, test } from './app.ts';
 import { formatTokens } from '@nightwatch/shared';
-import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -367,67 +366,23 @@ test('permission choices use colored outlines for mixed groups and fills for uni
   }
 });
 
-test('token usage shows recovered counts in dot tooltips and fills every dot', async ({
+test('token usage shows counts in dot tooltips and fills every dot', async ({
   night,
   open,
 }) => {
   const db = new DatabaseSync(join(night.data, 'nightwatch.sqlite'));
   try {
-    const add = db.prepare('INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-    add.run(
-      '2026-12-27',
-      'old-agent',
-      'Old agent',
-      'ollama',
-      'Test model',
-      1025,
-      98,
-      2,
+    const add = db.prepare(
+      `INSERT INTO model_calls
+       (at, agent_id, agent, provider, model, input, cached, output)
+       VALUES (?, 'old-agent', 'Old agent', 'ollama', 'Test model', ?, ?, ?)`,
     );
-    add.run(
-      '2026-12-26',
-      'old-agent',
-      'Old agent',
-      'ollama',
-      'Test model',
-      80,
-      19,
-      1,
-    );
-    db.prepare('DELETE FROM facts WHERE key = ?').run(
-      'usageQuartersBackfilled',
-    );
+    add.run(new Date(2026, 11, 26, 8, 0).getTime(), 80, 19, 1);
+    add.run(new Date(2026, 11, 27, 9, 0).getTime(), 125, 0, 0);
+    add.run(new Date(2026, 11, 27, 21, 37).getTime(), 900, 98, 2);
   } finally {
     db.close();
   }
-  const logs = join(night.data, 'conversations', 'Worker2');
-  mkdirSync(logs, { recursive: true });
-  const log = new DatabaseSync(join(logs, 'old-agent.sqlite'));
-  try {
-    log.exec(
-      'CREATE TABLE entries (id INTEGER PRIMARY KEY, record TEXT NOT NULL)',
-    );
-    log.prepare('INSERT INTO entries (record) VALUES (?)').run(
-      JSON.stringify({
-        model: [
-          {
-            role: 'assistant',
-            timestamp: new Date(2026, 11, 27, 21, 37).getTime(),
-            usage: {
-              input: 900,
-              cacheWrite: 0,
-              cacheRead: 98,
-              output: 2,
-              totalTokens: 1000,
-            },
-          },
-        ],
-      }),
-    );
-  } finally {
-    log.close();
-  }
-  await night.restart();
   night.clock.sleepUntil(new Date(2026, 11, 28, 10, 15).getTime());
   await night.api.send({ agentId: 'main', text: 'Hello' });
   await night.daemon.idle();
@@ -441,16 +396,12 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('tab', { name: 'Usage' }).click();
   const chart = page.getByRole('region', { name: 'Usage by day' });
-  const recovered = chart.getByRole('group', { name: /December 27/ });
-  const recorded = recovered.getByRole('button', {
+  const yesterday = chart.getByRole('group', { name: /December 27/ });
+  const recorded = yesterday.getByRole('button', {
     name: /^9:30 PM – 9:45 PM, 1,000 tokens, 98 from cache/,
   });
   await expect(recorded).toBeVisible();
   const tooltip = page.getByRole('tooltip');
-  await expect(chart.getByText('Partial', { exact: true })).toHaveCount(0);
-  await expect(
-    chart.getByText(/detail unavailable|only a daily total/),
-  ).toHaveCount(0);
   await expect(chart.getByText('1,125 tokens')).toHaveCount(0);
   await expect(tooltip).toHaveCount(0);
   await recorded.hover();
@@ -470,9 +421,9 @@ test('token usage shows recovered counts in dot tooltips and fills every dot', a
 
   const historical = chart.getByRole('group', { name: /December 26/ });
   await expect(historical.getByRole('button')).toHaveCount(96);
-  const dailyOnly = historical.getByRole('button', { name: /^12:00 AM/ });
-  await expect(dailyOnly).toHaveCSS('background-color', 'rgb(238, 252, 255)');
-  await dailyOnly.hover();
+  const unused = historical.getByRole('button', { name: /^12:00 AM/ });
+  await expect(unused).toHaveCSS('background-color', 'rgb(238, 252, 255)');
+  await unused.hover();
   await expect(tooltip.getByText('100 tokens for the day')).toBeVisible();
 
   const today = chart.getByRole('group', { name: /December 28/ });

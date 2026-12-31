@@ -45,7 +45,7 @@ const dayStamp = (day: string) => Date.parse(`${day}T00:00:00Z`);
 interface Day {
   date: number;
   total: number;
-  quarters: (TokenCount | null)[];
+  quarters: TokenCount[];
 }
 
 function visibleDays(history: TokenHistory, offset: number): Day[] {
@@ -58,27 +58,14 @@ function visibleDays(history: TokenHistory, offset: number): Day[] {
   const days: Day[] = [];
   for (let date = start; date <= end; date += dayLength) {
     const key = new Date(date).toISOString().slice(0, 10);
-    const daily = stored.get(key);
-    const total = daily?.total ?? 0;
     const recorded = new Map(
-      daily?.quarters.map(quarter => [quarter.quarter, quarter]),
+      stored.get(key)?.quarters.map(quarter => [quarter.quarter, quarter]),
     );
-    const tracked = [...recorded.values()].reduce(
-      (sum, quarter) => sum + totalTokens(quarter),
-      0,
+    const quarters = Array.from(
+      { length: quartersPerDay },
+      (_, quarter) => recorded.get(quarter) ?? emptyQuarter,
     );
-    const unplaced = Math.max(0, total - tracked);
-    const quarters = Array.from({ length: quartersPerDay }, (_, quarter) => {
-      const known = recorded.get(quarter);
-      if (known) return known;
-      if (
-        unplaced > 0 &&
-        (key !== history.trackingFrom.day ||
-          quarter <= history.trackingFrom.quarter)
-      )
-        return null;
-      return emptyQuarter;
-    });
+    const total = quarters.reduce((sum, use) => sum + totalTokens(use), 0);
     days.push({ date, total, quarters });
   }
   return days;
@@ -134,12 +121,10 @@ const DayBlock = memo(function DayBlock({
     >
       <div className="token-day-grid">
         {day.quarters.map((use, quarter) => {
-          const tokens = use ? totalTokens(use) : 0;
+          const tokens = totalTokens(use);
           const select = (target: HTMLButtonElement) =>
             show({ date: day.date, quarter, target });
-          const count = use
-            ? `${formatTokens(tokens)} tokens, ${formatTokens(use.cached)} from cache`
-            : '0 recorded tokens';
+          const count = `${formatTokens(tokens)} tokens, ${formatTokens(use.cached)} from cache`;
           return (
             <Button
               key={quarter}
@@ -218,7 +203,7 @@ export function UsageChart({ history }: { history: TokenHistory }) {
   );
   const selectedDay = days.find(day => day.date === selected?.date);
   const selectedUse = selected && selectedDay?.quarters[selected.quarter];
-  const tooltipOpen = Boolean(selected && selectedDay);
+  const tooltipOpen = Boolean(selectedUse);
   useEffect(() => {
     if (!tooltipOpen) return;
     const escape = (event: globalThis.KeyboardEvent) => {
@@ -240,7 +225,7 @@ export function UsageChart({ history }: { history: TokenHistory }) {
         <div
           className="usage-scale"
           role="img"
-          aria-label="Soft white is zero recorded tokens. Darker blue is more tokens."
+          aria-label="Soft white is zero tokens. Darker blue is more tokens."
         >
           <span>0</span>
           <span className="usage-scale-ramp" aria-hidden="true" />
@@ -258,7 +243,7 @@ export function UsageChart({ history }: { history: TokenHistory }) {
           />
         ))}
       </div>
-      {selected && selectedDay && (
+      {selected && selectedDay && selectedUse && (
         <Tooltip
           opened
           interactive
@@ -279,14 +264,8 @@ export function UsageChart({ history }: { history: TokenHistory }) {
                 {quarterRange(selected.quarter)}
               </span>
               <div className="usage-tooltip-count">
-                <strong>
-                  {selectedUse
-                    ? `${formatTokens(totalTokens(selectedUse))} tokens`
-                    : '0 recorded tokens'}
-                </strong>
-                {selectedUse && (
-                  <span>{formatTokens(selectedUse.cached)} from cache</span>
-                )}
+                <strong>{formatTokens(totalTokens(selectedUse))} tokens</strong>
+                <span>{formatTokens(selectedUse.cached)} from cache</span>
               </div>
               <span className="usage-tooltip-day">
                 {formatTokens(selectedDay.total)} tokens for the day

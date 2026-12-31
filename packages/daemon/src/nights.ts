@@ -132,9 +132,10 @@ export function scheduleInWords(
 }
 
 export const dayOf = dayId;
-export const daysAgo = (now: number, days: number) =>
-  dayOf(at(new Date(now), '00:00', -days));
-export const startOfYesterday = (now: number) => at(new Date(now), '00:00', -1);
+/** When the day this many days ago began. */
+export const startOfDay = (now: number, daysAgo = 0) =>
+  at(new Date(now), '00:00', -daysAgo);
+export const startOfYesterday = (now: number) => startOfDay(now, 1);
 
 export const clockTime = (time: number) =>
   new Date(time)

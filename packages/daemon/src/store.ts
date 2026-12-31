@@ -3,11 +3,12 @@ import type {
   HeldStatus,
   MadeKind,
   TokenCount,
+  TokenHistory,
 } from '@nightwatch/shared';
 import { mkdirSync } from 'node:fs';
 import type { StoredPage } from './made/pages.ts';
 import { dirname } from 'node:path';
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 
 export interface HeldRecord extends HeldAction {
   /** The exact arguments for each item, by key. */
@@ -26,7 +27,6 @@ export interface RunRecord {
   night: string | null;
   startedAt: number;
   endedAt: number | null;
-  tokens: number;
   /** Emails it read. */
   read: number;
   error: string | null;
@@ -64,9 +64,8 @@ export interface Edit {
   undone: boolean;
 }
 
-/** Tokens one agent used with one model in one day. */
+/** Tokens one agent used with one model. */
 export interface UsageRow extends TokenCount {
-  day: string;
   /** Empty when it can't be told whose they were. */
   agentId: string;
   /** Its name at the time, for after it's gone. */
@@ -75,17 +74,16 @@ export interface UsageRow extends TokenCount {
   model: string;
 }
 
-export interface UsageQuarter extends TokenCount {
-  day: string;
-  quarter: number;
+/** One request to a model, and the reply it gave. */
+export interface ModelCall extends UsageRow {
+  at: number;
+  /** Null for chats and other work outside a run. */
+  runId: string | null;
 }
-
-const usageQuartersBackfilled = 'usageQuartersBackfilled';
 
 /** Everything that changes while agents work. */
 export class Store {
   #db: DatabaseSync;
-  #writeQuarter: StatementSync;
 
   constructor(path: string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -100,7 +98,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS runs (
         id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, cause TEXT NOT NULL,
         night TEXT, started_at INTEGER NOT NULL, ended_at INTEGER,
-        tokens INTEGER NOT NULL, read INTEGER NOT NULL, error TEXT
+        read INTEGER NOT NULL, error TEXT
       ) STRICT;
       CREATE INDEX IF NOT EXISTS runs_night ON runs (night);
       CREATE TABLE IF NOT EXISTS facts (
@@ -114,29 +112,20 @@ export class Store {
         name TEXT NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL,
         uses INTEGER NOT NULL DEFAULT 0, error TEXT, error_at INTEGER
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS usage (
-        day TEXT NOT NULL, agent_id TEXT NOT NULL, agent TEXT NOT NULL,
+      CREATE TABLE IF NOT EXISTS model_calls (
+        id INTEGER PRIMARY KEY, at INTEGER NOT NULL, run_id TEXT,
+        agent_id TEXT NOT NULL, agent TEXT NOT NULL,
         provider TEXT NOT NULL, model TEXT NOT NULL,
         input INTEGER NOT NULL, cached INTEGER NOT NULL,
-        output INTEGER NOT NULL,
-        PRIMARY KEY (day, agent_id, provider, model)
+        output INTEGER NOT NULL
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS usage_quarters (
-        day TEXT NOT NULL, quarter INTEGER NOT NULL CHECK (quarter BETWEEN 0 AND 95),
-        input INTEGER NOT NULL, cached INTEGER NOT NULL, output INTEGER NOT NULL,
-        PRIMARY KEY (day, quarter)
-      ) STRICT;
+      CREATE INDEX IF NOT EXISTS model_calls_at ON model_calls (at);
+      CREATE INDEX IF NOT EXISTS model_calls_run ON model_calls (run_id);
       CREATE TABLE IF NOT EXISTS pages (
         id TEXT PRIMARY KEY, agent_id TEXT NOT NULL,
         created_at INTEGER NOT NULL, data TEXT NOT NULL
       ) STRICT;
     `);
-    this.#writeQuarter = this.#db.prepare(
-      `INSERT INTO usage_quarters (day, quarter, input, cached, output)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET input = input + excluded.input,
-         cached = cached + excluded.cached, output = output + excluded.output`,
-    );
   }
 
   get<T>(key: string, missing: T): T {
@@ -213,8 +202,8 @@ export class Store {
     this.#db
       .prepare(
         `INSERT OR REPLACE INTO runs
-         (id, agent_id, cause, night, started_at, ended_at, tokens, read, error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, agent_id, cause, night, started_at, ended_at, read, error)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         run.id,
@@ -223,7 +212,6 @@ export class Store {
         run.night,
         run.startedAt,
         run.endedAt,
-        run.tokens,
         run.read,
         run.error,
       );
@@ -243,7 +231,6 @@ export class Store {
         night: row.night === null ? null : String(row.night),
         startedAt: Number(row.started_at),
         endedAt: row.ended_at === null ? null : Number(row.ended_at),
-        tokens: Number(row.tokens),
         read: Number(row.read),
         error: row.error === null ? null : String(row.error),
       }));
@@ -336,83 +323,48 @@ export class Store {
       .run(error, at, id);
   }
 
-  addUsage(use: UsageRow, quarter?: number) {
-    const daily = this.#db.prepare(
-      `INSERT INTO usage
-       (day, agent_id, agent, provider, model, input, cached, output)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET agent = excluded.agent,
-         input = input + excluded.input, cached = cached + excluded.cached,
-         output = output + excluded.output`,
-    );
-    const counts = [use.input, use.cached, use.output];
-    const saveDay = () =>
-      daily.run(
-        use.day,
-        use.agentId,
-        use.agent,
-        use.provider,
-        use.model,
-        ...counts,
-      );
-    if (quarter === undefined) {
-      saveDay();
-      return;
-    }
-    this.#usageTransaction(() => {
-      saveDay();
-      this.#writeQuarter.run(use.day, quarter, ...counts);
-    });
-  }
-
-  #usageTransaction(save: () => void) {
-    this.#db.exec('BEGIN');
-    try {
-      save();
-      this.#db.exec('COMMIT');
-    } catch (error) {
-      this.#db.exec('ROLLBACK');
-      throw error;
-    }
-  }
-
-  /** Save recovered usage once, before new model calls start recording quarters. */
-  startUsageQuarters(
-    start: Pick<UsageQuarter, 'day' | 'quarter'>,
-    recover: () => UsageQuarter[],
-  ): Pick<UsageQuarter, 'day' | 'quarter'> {
-    const saved = this.get<typeof start | null>(usageQuartersBackfilled, null);
-    if (saved) return saved;
-    const recovered = recover();
-    this.#usageTransaction(() => {
-      for (const { day, quarter, input, cached, output } of recovered)
-        this.#writeQuarter.run(day, quarter, input, cached, output);
-      this.set(usageQuartersBackfilled, start);
-    });
-    return start;
-  }
-
-  usageQuarters = (from: string, through: string): UsageQuarter[] =>
+  addCall(call: ModelCall) {
     this.#db
       .prepare(
-        'SELECT * FROM usage_quarters WHERE day BETWEEN ? AND ? ORDER BY day, quarter',
+        `INSERT INTO model_calls
+         (at, run_id, agent_id, agent, provider, model, input, cached, output)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .all(from, through)
-      .map(row => ({
-        day: String(row.day),
-        quarter: Number(row.quarter),
-        input: Number(row.input),
-        cached: Number(row.cached),
-        output: Number(row.output),
-      }));
+      .run(
+        call.at,
+        call.runId,
+        call.agentId,
+        call.agent,
+        call.provider,
+        call.model,
+        call.input,
+        call.cached,
+        call.output,
+      );
+  }
 
-  /** From this day on. Days sort as text. */
-  usage = (day: string): UsageRow[] =>
+  runTokens = (runId: string): number =>
+    Number(
+      this.#db
+        .prepare(
+          `SELECT coalesce(sum(input + cached + output), 0) AS tokens
+           FROM model_calls WHERE run_id = ?`,
+        )
+        .get(runId)?.tokens,
+    );
+
+  /** Since this time, by agent and model, the last used at the end. */
+  usage = (since: number): UsageRow[] =>
     this.#db
-      .prepare('SELECT * FROM usage WHERE day >= ? ORDER BY day')
-      .all(day)
+      .prepare(
+        // With max(), SQLite takes the agent's name from its newest call.
+        `SELECT agent_id, agent, provider, model, max(at) AS last,
+           sum(input) AS input, sum(cached) AS cached, sum(output) AS output
+         FROM model_calls WHERE at >= ?
+         GROUP BY agent_id, provider, model ORDER BY last`,
+      )
+      .all(since)
       .map(row => ({
-        day: String(row.day),
         agentId: String(row.agent_id),
         agent: String(row.agent),
         provider: String(row.provider),
@@ -421,6 +373,33 @@ export class Store {
         cached: Number(row.cached),
         output: Number(row.output),
       }));
+
+  /** Since this time, by local day and quarter of an hour. */
+  usageByDay(since: number): TokenHistory['days'] {
+    const days = new Map<string, TokenHistory['days'][number]>();
+    const rows = this.#db
+      .prepare(
+        `SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch', 'localtime') AS day,
+           strftime('%H', at / 1000, 'unixepoch', 'localtime') * 4 +
+             strftime('%M', at / 1000, 'unixepoch', 'localtime') / 15 AS quarter,
+           sum(input) AS input, sum(cached) AS cached, sum(output) AS output
+         FROM model_calls WHERE at >= ?
+         GROUP BY day, quarter ORDER BY day, quarter`,
+      )
+      .all(since);
+    for (const row of rows) {
+      const day = String(row.day);
+      const daily = days.get(day) ?? { day, quarters: [] };
+      daily.quarters.push({
+        quarter: Number(row.quarter),
+        input: Number(row.input),
+        cached: Number(row.cached),
+        output: Number(row.output),
+      });
+      days.set(day, daily);
+    }
+    return [...days.values()];
+  }
 
   savePage(page: StoredPage) {
     this.#db
@@ -452,7 +431,7 @@ export class Store {
   /** Tokens stay counted. They were used, whatever happens to the agents. */
   clear() {
     this.#db.exec(
-      `DELETE FROM held; DELETE FROM runs; DELETE FROM facts WHERE key != '${usageQuartersBackfilled}';
+      `DELETE FROM held; DELETE FROM runs; DELETE FROM facts;
        DELETE FROM edits; DELETE FROM versions; DELETE FROM pages;`,
     );
   }

@@ -28,18 +28,6 @@ export function tokensUsed(view: ConversationView): number {
   return Object.values(models).reduce((sum, use) => sum + use.totalTokens, 0);
 }
 
-/** The same, by "provider/model". */
-export function usageOf(view: ConversationView) {
-  const usage = view.docs['pi.usage'] as UsageState | undefined;
-  return Object.entries(usage?.models ?? {}).map(([key, use]) => ({
-    provider: key.slice(0, key.indexOf('/')),
-    model: key.slice(key.indexOf('/') + 1),
-    input: use.input + use.cacheWrite,
-    cached: use.cacheRead,
-    output: use.output,
-  }));
-}
-
 /** Whether the user's own message set off what the agent is doing now. */
 export function askedByUser(view: ConversationView | undefined): boolean {
   const last = view

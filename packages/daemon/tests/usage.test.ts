@@ -1,82 +1,98 @@
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { startHarness } from '@nightwatch/testkit';
 import { expect, test } from 'vitest';
 import { Store } from '../src/store.ts';
-import { tokenHistory, tokenUse } from '../src/usage.ts';
 
-test('tokens from before count under the same provider and model', () => {
-  const row = {
-    day: '2026-12-28',
-    agentId: 'inbox',
-    agent: 'Mailroom',
-    input: 10,
-    cached: 5,
-    output: 1,
-  };
-  const { providers } = tokenUse(
-    [
-      { ...row, provider: 'openai-codex', model: 'gpt-6.2-sol' },
-      { ...row, provider: 'chatgpt', model: 'ChatGPT, GPT-6.2 Sol' },
-    ],
-    { inbox: 'Mailroom' },
-  );
-  const twice = { input: 20, cached: 10, output: 2 };
-  expect(providers).toEqual([
-    {
-      id: 'chatgpt',
-      name: 'ChatGPT',
-      ...twice,
-      models: [{ name: 'GPT-6.2 Sol', ...twice }],
-    },
-  ]);
-});
+const counts = { input: 10, cached: 5, output: 1 };
+const twice = { input: 20, cached: 10, output: 2 };
 
-test('recovered and live quarters preserve daily totals through a reset', () => {
+test('model calls add up by model, quarter and run', () => {
   const store = new Store(':memory:');
   try {
-    const day = '2026-12-28';
-    const counts = { input: 10, cached: 5, output: 1 };
-    const use = {
-      day,
-      agentId: 'main',
-      agent: 'Main',
+    const at = (hour: number, minute: number) =>
+      new Date(2026, 11, 28, hour, minute).getTime();
+    const call = {
+      runId: null,
+      agentId: 'inbox',
+      agent: 'Inbox',
       provider: 'ollama',
       model: 'Test model',
       ...counts,
     };
-    store.addUsage(use);
-    const tracked = store.startUsageQuarters({ day, quarter: 40 }, () => [
-      { day, quarter: 39, ...counts },
-    ]);
-    store.addUsage(use, 40);
-    store.addUsage({ ...use, agentId: 'inbox', agent: 'Mailroom' }, 40);
-    store.addUsage(use, 41);
-    expect(() => store.addUsage(use, 96)).toThrow();
+    store.addCall({ ...call, at: at(0, 0) - 1 });
+    store.addCall({ ...call, at: at(9, 59), runId: 'first' });
+    store.addCall({ ...call, at: at(10, 0), runId: 'first' });
+    store.addCall({ ...call, at: at(10, 14), agent: 'Mailroom' });
 
-    const through = '2026-12-29';
-    store.clear();
-    expect(
-      store.startUsageQuarters({ day: through, quarter: 0 }, () => {
-        throw new Error('Recovery should already be complete.');
-      }),
-    ).toEqual(tracked);
-    const history = tokenHistory(
-      store.usage(day),
-      store.usageQuarters(day, through),
-      day,
-      through,
-      tracked,
-    );
-    expect(history.days).toEqual([
+    expect(store.usage(at(10, 0))).toEqual([
       {
-        day,
-        total: 64,
+        agentId: 'inbox',
+        agent: 'Mailroom',
+        provider: 'ollama',
+        model: 'Test model',
+        ...twice,
+      },
+    ]);
+    expect(store.usageByDay(at(0, 0))).toEqual([
+      {
+        day: '2026-12-28',
         quarters: [
           { quarter: 39, ...counts },
-          { quarter: 40, input: 20, cached: 10, output: 2 },
-          { quarter: 41, ...counts },
+          { quarter: 40, ...twice },
         ],
       },
     ]);
+    expect(store.usageByDay(0)).toHaveLength(2);
+    expect(store.runTokens('first')).toBe(32);
+    expect(store.runTokens('second')).toBe(0);
+
+    store.forgetAgent('inbox');
+    store.clear();
+    expect(store.usageByDay(0)).toHaveLength(2);
   } finally {
     store.close();
   }
+});
+
+test('a run counts its own calls, and usage outlives the agent', async () => {
+  await using h = await startHarness();
+  await h.setUpInbox();
+  await h.api.finishSetup();
+  await h.daemon.idle();
+  const { agentId } = await h.api.createAgent({ job: 'watch the bike' });
+  const used = async () => {
+    const { agents } = await h.api.usage({ days: null });
+    const own = agents.find(({ id }) => id === agentId);
+    return own ? own.input + own.cached + own.output : 0;
+  };
+  const runTokens = () => {
+    using db = new DatabaseSync(join(h.data, 'nightwatch.sqlite'));
+    const row = db
+      .prepare(
+        `SELECT sum(input + cached + output) AS tokens FROM model_calls
+         WHERE run_id = (SELECT id FROM runs WHERE agent_id = ?)`,
+      )
+      .get(agentId);
+    return Number(row?.tokens);
+  };
+
+  h.model.script('Watch the bike', 'It’s $1,180 today.', 'Still $1,180.');
+  const before = await used();
+  await h.api.runAgent({ agentId });
+  await h.daemon.idle();
+  const afterRun = await used();
+  expect(runTokens()).toBeGreaterThan(0);
+  expect(runTokens()).toBe(afterRun - before);
+
+  await h.api.send({ agentId, text: 'And now?' });
+  await h.daemon.idle();
+  const afterChat = await used();
+  expect(afterChat).toBeGreaterThan(afterRun);
+  expect(runTokens()).toBe(afterRun - before);
+
+  await h.api.archiveAgent({ agentId });
+  await h.api.deleteAgent({ agentId });
+  await h.daemon.idle();
+  expect(await used()).toBe(afterChat);
 });

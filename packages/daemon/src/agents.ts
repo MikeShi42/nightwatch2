@@ -17,7 +17,6 @@ import {
 } from '@flue/sdk';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tokensUsed } from './conversation.ts';
 import { inputWithoutMarks, withoutMarks } from './web/openai-search.ts';
 
 export interface AgentSetup {
@@ -123,10 +122,6 @@ export class Agents {
   view = (agentId: string) => this.#views.get(agentId);
   busy = (agentId: string) =>
     this.#views.get(agentId)?.docs['pi.live']?.run !== undefined;
-  tokens = (agentId: string) => {
-    const view = this.#views.get(agentId);
-    return view ? tokensUsed(view) : 0;
-  };
 
   #watch(agentId: string) {
     if (this.#watching.has(agentId)) return;
