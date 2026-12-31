@@ -291,7 +291,7 @@ test('an agent knows whether an email it writes goes out at once', async () => {
     await h.daemon.idle();
     return h.model.turns.at(-1)?.about['send_email'];
   };
-  const asks = 'Nightwatch asks the user first, so don’t ask them yourself.';
+  const asks = 'The user approves it before it goes out.';
   const goes = 'It goes out right away, so be sure the user wants it sent.';
   expect(await about('ask', 'ask')).toBe(
     `Write a new email that is not a reply, ready to send. ${asks}`,

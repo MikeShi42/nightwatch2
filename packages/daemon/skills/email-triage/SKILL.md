@@ -16,9 +16,10 @@ Leave the user with only the email they have to deal with themselves.
    first, and offer only times that are free.
 4. Call reply_email for emails from a person that need an answer you can write.
    Put all replies in one call when there are several.
-5. For an email the user has to know about or act on themselves, call tell_user
-   with its id in emails, and an offer if you can do the next step. Say in the
-   reason what they should do.
+5. For an email the user has to know about or act on themselves, such as a bill
+   to pay or anything else with a deadline, call tell_user with its id in
+   emails, and an offer if you can do the next step. Say in the reason what they
+   should do.
 6. Some emails just let the user know that something happened, like a sign-in, a
    delivery or a changed setting. If it looks like something the user did,
    archive it. If it looks like someone else did it, tell the user.

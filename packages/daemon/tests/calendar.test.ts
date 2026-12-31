@@ -61,7 +61,9 @@ test('it sees events, and guests only when that is allowed', async () => {
     [{ call: 'list_events', args: { from: '2026-12-31', to: '2026-12-31' } }],
     'You’re busy at 2.',
   );
-  expect(h.model.turns.at(-1)?.seen).toContain('2026-12-31T14:00');
+  expect(h.model.turns.at(-1)?.seen).toContain(
+    'Thu 2026-12-31, 14:00 to 15:00 | Design review',
+  );
   expect(h.model.turns.at(-1)?.seen).not.toContain('sam@');
 
   const event = await read();
@@ -97,6 +99,26 @@ test('a repeating event says when it began, not how long ago', async () => {
   const seen = h.model.turns.at(-1)?.seen;
   expect(seen).toContain('first on Mon 2026-03-02, 09:00 to 09:15');
   expect(seen).not.toContain('days ago');
+});
+
+test('it sees which days have nothing on, on one line', async () => {
+  await using h = await ready();
+  // It ends on Sunday, so nothing is on again from Monday.
+  h.calendar.block('Trip', '2027-01-02', '2027-01-04');
+  Object.assign(h.calendar.events.at(-1) ?? {}, { allDay: true });
+  const list = async (from: string, to: string) => {
+    await ask(h, [{ call: 'list_events', args: { from, to } }], 'OK.');
+    return h.model.turns.at(-1)?.seen ?? '';
+  };
+  const seen = await list('2026-12-28', '2027-01-05');
+  expect(seen).toContain('Sat 2027-01-02 to Sun 2027-01-03, all day | Trip');
+  expect(seen).toContain(
+    'Nothing on: Mon 2026-12-28 to Wed 2026-12-30, Fri 2027-01-01, Mon 2027-01-04 to Tue 2027-01-05.',
+  );
+  expect(await list('2026-12-31', '2026-12-31')).not.toContain('Nothing on');
+  expect(await list('2027-01-05', '2027-01-05')).toContain(
+    'Nothing on: Tue 2027-01-05.',
+  );
 });
 
 test('it finds an event by name, however far away', async () => {
