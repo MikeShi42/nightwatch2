@@ -26,7 +26,7 @@ test('change the model from the chat without leaving it', async ({
   await expect(local).toBeFocused();
   // Downloads and signed-out accounts are for Settings.
   await expect(menu.getByRole('button', { name: 'Big model' })).toHaveCount(0);
-  await expect(menu.getByRole('button', { name: 'Gemini Flash' })).toHaveCount(
+  await expect(menu.getByRole('button', { name: 'Gemini Helium' })).toHaveCount(
     0,
   );
   const triggerBox = await trigger.boundingBox();

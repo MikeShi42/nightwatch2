@@ -5,4 +5,5 @@ allowBuilds:
   electron: true
   protobufjs: false
 patchedDependencies:
+  '@earendil-works/pi-ai@1.8.0': patches/@earendil-works__pi-ai@1.8.0.patch
   mailauth@8.2.5: patches/mailauth@8.2.5.patch

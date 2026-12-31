@@ -236,7 +236,7 @@ export interface ModelChoice {
   ready: 'yes' | 'download' | 'too big';
   /** The one to suggest first. */
   best?: boolean | undefined;
-  /** Shown in the collapsed ChatGPT list. */
+  /** Shown before the full list is opened. */
   featured?: boolean;
   efforts?: ModelEffort[];
 }

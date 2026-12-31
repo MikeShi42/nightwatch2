@@ -5,7 +5,7 @@ import {
   type CloudSearchProvider,
   type SearchProvider,
 } from '@nightwatch/shared';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Row } from './setting-row.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -95,22 +95,18 @@ function ExaKey({ saved }: { saved: boolean }) {
 }
 
 export function WebSearchSettings({ state }: { state: AppState }) {
-  const heading = useId();
   const { problem, act } = useAction();
   const change = (next: Partial<AppState['settings']>) => {
     act(() => call('updateSettings', next));
   };
   const { cloudSearchProvider, searchProvider } = state.settings;
-  const usesOpenAi =
-    state.model?.provider === 'chatgpt' && cloudSearchProvider === 'model';
   const providers = Object.entries(searchProviderNames).map(([id, name]) => (
     <option key={id} value={id}>
       {name}
     </option>
   ));
   return (
-    <section className="rows" aria-labelledby={heading}>
-      <h2 id={heading}>Web search</h2>
+    <>
       <Row
         title="Cloud model search"
         note={
@@ -146,12 +142,6 @@ export function WebSearchSettings({ state }: { state: AppState }) {
           {providers}
         </Menu>
       </Row>
-      {usesOpenAi && (
-        <Row
-          title="OpenAI"
-          note="Uses your ChatGPT plan. Manage the connection in Settings → Model."
-        />
-      )}
       {(searchProvider === 'exa' || cloudSearchProvider === 'exa') && (
         <ExaKey saved={state.exaKeySaved} />
       )}
@@ -160,6 +150,6 @@ export function WebSearchSettings({ state }: { state: AppState }) {
           {problem}
         </p>
       )}
-    </section>
+    </>
   );
 }

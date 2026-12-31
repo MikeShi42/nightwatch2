@@ -120,7 +120,7 @@ export function ChooseModel({ state }: { state: AppState }) {
     act(() => call('chooseModel', { provider: ref.provider, id: ref.id }));
   };
   const chooseGemini = () =>
-    call('chooseModel', { provider: 'gemini', id: 'gemini-flash-latest' });
+    call('chooseModel', { provider: 'gemini', id: 'gemini-helium' });
   const next =
     way === 'chatgpt'
       ? chatGptModel

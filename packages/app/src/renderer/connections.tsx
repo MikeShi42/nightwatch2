@@ -1,18 +1,11 @@
 import { UnstyledButton } from '@mantine/core';
-import {
-  Field,
-  TextField,
-  AgentIcon,
-  Button,
-  Chevron,
-  Switch,
-} from '@nightwatch/components';
+import { Field, TextField, Button, Chevron } from '@nightwatch/components';
 import {
   searchProviderNames,
   type Account,
   type AppState,
 } from '@nightwatch/shared';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { accounts } from './accounts.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
@@ -22,8 +15,10 @@ interface Row {
   id: string;
   name: string;
   note: string;
-  /** What takes it away, for what can be taken away. */
-  remove?: { label: string; does: () => Promise<unknown>; means: string };
+  /** What else finds it in search. */
+  words?: string[];
+  /** Shown under it once it is opened. */
+  manage: ReactNode;
 }
 
 export function Connections({
@@ -42,11 +37,8 @@ export function Connections({
         ?.focus();
   }, [control]);
   const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const [users, setUsers] = useState<Record<string, string[]>>({});
-  useEffect(() => {
-    void call('whoUses').then(setUsers, () => undefined);
-  }, [state]);
+  // The only controls there are to go to are the ones for searching the web.
+  const [open, setOpen] = useState<string | null>(control ? 'web' : null);
   const wanted = (...words: string[]) =>
     words.join(' ').toLowerCase().includes(search.trim().toLowerCase());
 
@@ -59,36 +51,47 @@ export function Connections({
               id,
               name,
               note: address,
-              remove: {
-                label: 'Disconnect',
-                does: () => call('disconnect', { account: id }),
-                means: `Takes the sign-in off this Mac. Agents that need ${name} stop until you connect it again.`,
-              },
+              manage: (
+                <TakeAway
+                  label="Disconnect"
+                  means={`Takes the sign-in off this Mac. Agents that need ${name} stop until you connect it again.`}
+                  does={() => call('disconnect', { account: id })}
+                />
+              ),
             },
           ]
         : [];
     }),
-    { id: 'web', name: 'Web', note: 'Built in. Search and public pages.' },
+    {
+      id: 'web',
+      name: 'Web',
+      note: 'Built in. Search and public pages.',
+      words: [
+        'Web search',
+        'Cloud model search',
+        'Local model search',
+        ...Object.values(searchProviderNames),
+      ],
+      manage: <WebSearchSettings state={state} />,
+    },
     ...state.servers.map(({ id, name, address }): Row => ({
       id,
       name,
       note: address,
-      remove: {
-        label: 'Remove',
-        does: () => call('removeServer', { id }),
-        means: 'Forgets the server, its key, and what agents may do with it.',
-      },
+      manage: (
+        <TakeAway
+          label="Remove"
+          means="Forgets the server, its key, and what agents may do with it."
+          does={() => call('removeServer', { id })}
+        />
+      ),
     })),
   ];
-  const shown = rows.filter(({ name, note }) => wanted(name, note));
+  const shown = rows.filter(({ name, note, words = [] }) =>
+    wanted(name, note, ...words),
+  );
   const more = accounts.filter(
     ({ id, name, note }) => !state[id] && wanted(name, note),
-  );
-  const webSearch = wanted(
-    'Web search',
-    'Cloud model search',
-    'Local model search',
-    ...Object.values(searchProviderNames),
   );
   return (
     <div className="scroll">
@@ -112,8 +115,6 @@ export function Connections({
               <Connected
                 key={row.id}
                 row={row}
-                state={state}
-                users={users[row.id] ?? []}
                 open={open === row.id}
                 onOpen={() => {
                   setOpen(open === row.id ? null : row.id);
@@ -130,95 +131,63 @@ export function Connections({
             ))}
           </section>
         )}
-        {!shown.length && !more.length && !webSearch && <p>Nothing matches.</p>}
+        {!shown.length && !more.length && <p>Nothing matches.</p>}
         <AddServer state={state} />
-        {webSearch && <WebSearchSettings state={state} />}
       </div>
     </div>
   );
 }
 
-function Connected(props: {
-  row: Row;
-  state: AppState;
-  users: string[];
-  open: boolean;
-  onOpen: () => void;
-}) {
-  const { row, state, users, open, onOpen } = props;
-  const { id, name, note, remove } = row;
-  const { busy, problem, act } = useAction();
-  const using = state.agents.filter(agent => users.includes(agent.id));
+function Connected(props: { row: Row; open: boolean; onOpen: () => void }) {
+  const { row, open, onOpen } = props;
+  const { name, note, manage } = row;
   return (
     <div className="connection" role="group" aria-label={name}>
       <div className="connection-row">
         <span className="nw-grow">
-          <strong>{name}</strong>
+          <Button
+            className="nw-accordion"
+            aria-expanded={open}
+            onClick={onOpen}
+          >
+            <Chevron open={open} />
+            <strong>{name}</strong>
+          </Button>
           <small>{note}</small>
         </span>
-        <span className="connection-users">
-          {using.map(agent => (
-            <span
-              key={agent.id}
-              role="img"
-              aria-label={agent.name}
-              title={agent.name}
-            >
-              <AgentIcon icon={agent.icon} size={18} />
-            </span>
-          ))}
-        </span>
-        <Button kind="quiet" aria-expanded={open} onClick={onOpen}>
-          {open ? 'Done' : 'Manage'}
+      </div>
+      {open && <div className="connection-more">{manage}</div>}
+    </div>
+  );
+}
+
+function TakeAway(props: {
+  label: string;
+  /** What taking it away does. */
+  means: string;
+  does: () => Promise<unknown>;
+}) {
+  const { label, means, does } = props;
+  const { busy, problem, act } = useAction();
+  return (
+    <>
+      <div className="connection-end">
+        <small className="nw-grow">{means}</small>
+        <Button
+          disabled={busy}
+          onClick={() => {
+            act(does);
+          }}
+        >
+          {label}
         </Button>
       </div>
-      {open && (
-        <div className="connection-more">
-          {state.agents.map(agent => {
-            const on = users.includes(agent.id);
-            return (
-              <div className="access-row" key={agent.id}>
-                <AgentIcon icon={agent.icon} size={18} />
-                <span className="nw-grow">{agent.name}</span>
-                <Switch
-                  aria-label={`${agent.name} can use ${name}`}
-                  checked={on}
-                  aria-disabled={busy}
-                  onClick={() => {
-                    if (busy) return;
-                    act(() =>
-                      call('switchConnection', {
-                        agentId: agent.id,
-                        connection: id,
-                        on: !on,
-                      }),
-                    );
-                  }}
-                />
-              </div>
-            );
-          })}
-          {remove && (
-            <div className="connection-end">
-              <small className="nw-grow">{remove.means}</small>
-              <Button
-                disabled={busy}
-                onClick={() => {
-                  act(remove.does);
-                }}
-              >
-                {remove.label}
-              </Button>
-            </div>
-          )}
-          {problem && (
-            <p className="nw-problem" role="alert">
-              {problem}
-            </p>
-          )}
-        </div>
+      {problem && (
+        <p className="nw-problem" role="alert">
+          {problem}
+        </p>
       )}
-    </div>
+    </>
   );
 }
 
@@ -380,7 +349,7 @@ export function MoreConnections({
 
 function AddServer({
   state,
-  note = 'New connections start off for every agent. You turn them on here, or in each agent’s permissions.',
+  note = 'New connections start off for every agent. Turn them on in each agent’s permissions.',
 }: {
   state: AppState;
   note?: string;
