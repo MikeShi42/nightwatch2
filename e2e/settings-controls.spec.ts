@@ -39,7 +39,15 @@ test('search settings keep the local provider when switching to ChatGPT', async 
 }) => {
   const page = await open();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
-  const search = page.getByRole('region', { name: 'Web search' });
+  const search = page.getByRole('group', { name: 'Web', exact: true });
+  const web = search.getByRole('button', { name: 'Web', exact: true });
+  await expect(web).toHaveAttribute('aria-expanded', 'false');
+  await web.press('Enter');
+  await expect(web).toHaveAttribute('aria-expanded', 'true');
+  await web.press('Space');
+  await expect(web).toHaveAttribute('aria-expanded', 'false');
+  await expect(web).toBeFocused();
+  await web.press('Enter');
   const provider = search.getByRole('combobox', { name: 'Local model search' });
   await expect(provider).toHaveValue('duckduckgo');
   await provider.focus();
@@ -69,13 +77,8 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   night.model.signIn.resolve();
   await night.daemon.idle();
   await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
-  await expect(
-    search.getByText(
-      'Uses your ChatGPT plan. Manage the connection in Settings → Model.',
-    ),
-  ).toBeVisible();
   await expect(provider).toHaveValue('exa');
-  await expect(search.getByRole('button', { name: /ChatGPT/ })).toHaveCount(0);
+  await expect(page.getByText(/ChatGPT|OpenAI/)).toHaveCount(0);
 
   await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await expect(provider).toHaveValue('exa');
@@ -87,13 +90,13 @@ test('searching connections finds the web search settings', async ({
 }) => {
   const page = await open();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
-  const search = page.getByRole('region', { name: 'Web search' });
+  const web = page.getByRole('group', { name: 'Web', exact: true });
   const words = page.getByRole('searchbox', { name: 'Search connections' });
   await words.fill('parallel');
-  await expect(search).toBeVisible();
+  await expect(web).toBeVisible();
   await expect(page.getByText('Nothing matches.')).toHaveCount(0);
   await words.fill('gmail');
-  await expect(search).toHaveCount(0);
+  await expect(web).toHaveCount(0);
 });
 
 test('the model picker manages one ChatGPT connection from the keyboard', async ({
@@ -131,7 +134,8 @@ test('cloud search can use a standalone provider independently of local search',
   await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   const page = await open();
   await page.getByRole('button', { name: 'Connections', exact: true }).click();
-  const search = page.getByRole('region', { name: 'Web search' });
+  const search = page.getByRole('group', { name: 'Web', exact: true });
+  await search.getByRole('button', { name: 'Web', exact: true }).press('Enter');
   const cloud = search.getByRole('combobox', { name: 'Cloud model search' });
   const local = search.getByRole('combobox', { name: 'Local model search' });
   await expect(cloud).toHaveValue('model');

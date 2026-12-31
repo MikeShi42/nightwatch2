@@ -268,7 +268,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           return parallelSearch(words, options.search?.request);
         case 'exa':
           if (!exaKey)
-            throw new Error('Add an Exa API key in Connections → Web search.');
+            throw new Error('Add an Exa API key in Connections → Web.');
           return exaSearch(words, exaKey, options.search?.request);
       }
     },

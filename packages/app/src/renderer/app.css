@@ -1484,12 +1484,15 @@ strong {
   font-size: 13px;
   color: var(--muted);
 }
-.connection-users {
-  display: flex;
-  gap: 8px;
+.connection .nw-accordion {
+  min-height: 24px;
+}
+.connection .nw-accordion + small {
+  display: block;
+  padding-left: 20px;
 }
 .connection-more {
-  padding: 0 0 14px;
+  padding: 0 0 14px 20px;
 }
 .connection-end {
   display: flex;

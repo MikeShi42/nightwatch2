@@ -1,9 +1,9 @@
 import { tasksServer } from '@nightwatch/testkit';
-import { expect, test } from './app.ts';
+import { agentSettings, expect, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 
-test('a long account address fits beside Manage at the minimum window size', async ({
+test('a long account address fits at the minimum window size', async ({
   night,
   open,
 }) => {
@@ -25,8 +25,8 @@ test('a long account address fits beside Manage at the minimum window size', asy
   expect(
     await row.evaluate(element => element.scrollWidth - element.clientWidth),
   ).toBeLessThanOrEqual(1);
-  await gmail.getByRole('button', { name: 'Manage' }).click();
-  await expect(gmail.getByRole('button', { name: 'Done' })).toBeVisible();
+  await gmail.getByRole('button', { name: 'Gmail', exact: true }).click();
+  await expect(gmail.getByRole('button', { name: 'Disconnect' })).toBeVisible();
 });
 
 test('a job that needs a question answered, from pick to result', async ({
@@ -108,7 +108,7 @@ test('more can be connected in the first conversation', async ({
   expect(users[server?.id ?? '']).toEqual(['deal-watch']);
 });
 
-test('add a server of your own, switch it on, and take it away', async ({
+test('add a server of your own, switch it on for an agent, and take it away', async ({
   night,
   open,
 }) => {
@@ -117,9 +117,6 @@ test('add a server of your own, switch it on, and take it away', async ({
   await night.api.finishSetup();
   const page = await open();
   await page.getByRole('button', { name: 'Connections' }).click();
-  const gmail = page.getByRole('group', { name: 'Gmail', exact: true });
-  await expect(gmail.getByRole('img', { name: 'Mailroom' })).toBeVisible();
-
   const address = page.getByLabel('MCP server address');
   await address.fill('http://tasks.example');
   await address.press('Enter');
@@ -133,11 +130,21 @@ test('add a server of your own, switch it on, and take it away', async ({
 
   const server = page.getByRole('group', { name: 'Tasks', exact: true });
   await expect(server).toContainText('127.0.0.1');
-  await server.getByRole('button', { name: 'Manage' }).click();
-  const use = server.getByRole('switch', { name: 'Mailroom can use Tasks' });
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: 'Mailroom' })
+    .click();
+  await agentSettings(page, 'Permissions');
+  const use = page.getByRole('switch', { name: 'Tasks', exact: true });
   await expect(use).not.toBeChecked();
   await use.click();
   await expect(use).toBeChecked();
+
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await server
+    .getByRole('button', { name: 'Tasks', exact: true })
+    .press('Enter');
+  await expect(server.getByRole('switch')).toHaveCount(0);
   if (shots) await page.screenshot({ path: `${shots}/69-connections.png` });
   await server.getByRole('button', { name: 'Remove' }).click();
   await expect(server).toBeHidden();

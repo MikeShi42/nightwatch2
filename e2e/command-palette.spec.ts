@@ -100,7 +100,9 @@ test('finds agent settings, app settings, and single controls', async ({
   }
 
   await pick(page, 'web search', 'Connections');
-  await expect(page.getByRole('region', { name: 'Web search' })).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'Web', exact: true }),
+  ).toBeVisible();
   await pick(page, 'gmail', 'Connections');
   await expect(
     page.getByRole('button', { name: 'Connections', exact: true }),
