@@ -406,7 +406,7 @@ export function toConversation(
       if (work) {
         work.tokens += message.message.usage.totalTokens;
         const last = message.tools.at(-1)?.result?.timestamp ?? at;
-        if (!message.streaming) work.endedAt = Math.max(at, last);
+        work.endedAt = message.streaming ? null : Math.max(at, last);
       }
       const text = withSources(
         spoken(message.message.content),

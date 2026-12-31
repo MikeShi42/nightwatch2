@@ -44,6 +44,40 @@ test('what is still being made doesn’t look like it failed', () => {
   ]);
 });
 
+test('work isn’t over while the model writes a later step', () => {
+  const search = (id: string, words: string, stopReason: string) => ({
+    role: 'assistant',
+    content: [
+      { type: 'toolCall', id, name: 'search_web', arguments: { words } },
+    ],
+    usage: { totalTokens: 0 },
+    stopReason,
+    timestamp: 1,
+  });
+  const first = {
+    id: 1,
+    kind: 'pi.assistant',
+    model: [search('first', 'SFO to Shanghai', 'toolUse')],
+  };
+  const work = (generation?: object) =>
+    toConversation('inbox', {
+      conversation: {},
+      entries: [first],
+      docs: { 'pi.live': { run: { taskId: 1 }, generation } },
+    } as unknown as ConversationView).entries;
+
+  expect(work()).toMatchObject([{ kind: 'work', endedAt: 1 }]);
+  expect(
+    work({ attempt: 1, message: search('second', 'SFO to Cheng', 'pending') }),
+  ).toMatchObject([
+    {
+      kind: 'work',
+      steps: [{ id: 'first' }, { id: 'second' }],
+      endedAt: null,
+    },
+  ]);
+});
+
 test('a page that was refused says it didn’t work', async () => {
   await using h = await startHarness();
   await h.setUpInbox();
