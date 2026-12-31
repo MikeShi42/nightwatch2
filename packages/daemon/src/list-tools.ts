@@ -1,12 +1,12 @@
 import * as v from 'valibot';
 import type { FormField, HeldAction } from '@nightwatch/shared';
-import type { Filed } from './filed.ts';
+import { filedOnList, type Filed, type FileRequest } from './filed.ts';
 import { prose, tool, type AnyTool } from './tool.ts';
 
 const item = {
   title: prose(
     50,
-    'The fact or the decision. Example: Electric bill is due Friday',
+    'The fact or the decision. Write a day as its date, because the user may read this later. Example: Passport expires March 4',
   ),
   reason: prose(160, 'One short line on why now. Example: $84'),
   topic: v.pipe(
@@ -69,6 +69,9 @@ function fieldFrom(
   if (!choices) return `Not added: “${label}” needs choices.`;
   return { ...field, type: kind, choices: [...new Set(choices)] };
 }
+
+/** Small models have answered their own questions without this. */
+const unanswered = 'The user hasn’t answered yet, so don’t pick for them.';
 
 /** How an agent puts something in front of the user. */
 export const listTools = (
@@ -190,11 +193,17 @@ export const listTools = (
       until,
     }),
     run({ answers, fields, button, other_button: other, until: day, ...rest }) {
+      const asked = (request: FileRequest) => {
+        const result = filed.file(request);
+        return result.startsWith(filedOnList)
+          ? result.replace(filedOnList, `${filedOnList} ${unanswered}`)
+          : result;
+      };
       if (fields && !answers) {
         const made = fields.map(fieldFrom);
         const wrong = made.find(field => typeof field === 'string');
         if (wrong) return wrong;
-        return filed.file({
+        return asked({
           ...rest,
           agentId,
           component: 'form',
@@ -207,7 +216,7 @@ export const listTools = (
         return 'Not added: give either answers to pick from, or fields to fill in.';
       const choice =
         button ?? answers.some(({ detail, value }) => detail ?? value);
-      return filed.file({
+      return asked({
         ...rest,
         agentId,
         component: choice ? 'choice' : 'question',

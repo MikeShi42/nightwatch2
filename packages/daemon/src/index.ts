@@ -33,6 +33,7 @@ export {
   type System,
 } from './system.ts';
 export type * from './calendar.ts';
+export { isNamed } from './calendar.ts';
 export { calendula } from './calendula.ts';
 export { himalaya } from './himalaya.ts';
 export { folders, sockets } from './paths.ts';

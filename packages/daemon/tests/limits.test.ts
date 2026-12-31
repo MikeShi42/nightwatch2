@@ -123,3 +123,29 @@ test('a summary covers the end of a long update, and isn’t cut', async () => {
   const { digests } = await h.api.conversation({ agentId: 'inbox' });
   expect(digests.at(-1)).toMatchObject({ summary });
 });
+
+test('an agent that asks is told there is no answer yet', async () => {
+  await using h = await ready();
+  const ask = (more: object) => ({
+    call: 'ask_user',
+    args: { title: 'Which plumber?', reason: 'Two are free.', ...more },
+  });
+  const unanswered =
+    'It’s on the list. The user hasn’t answered yet, so don’t pick for them.';
+  await run(
+    h,
+    [ask({ topic: 'plumber', answers: [{ name: 'Ana' }, { name: 'Bo' }] })],
+    'OK.',
+  );
+  expect(seen(h)).toContain(unanswered);
+  await run(
+    h,
+    [ask({ topic: 'day', fields: [{ label: 'Day', type: 'text' }] })],
+    'OK.',
+  );
+  expect(seen(h)).toContain(unanswered);
+  // Nothing is on the list to answer.
+  await run(h, [ask({ topic: 'neither' })], 'OK.');
+  expect(seen(h)).toContain('Not added');
+  expect(seen(h)).not.toContain(unanswered);
+});

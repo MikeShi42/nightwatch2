@@ -12,8 +12,8 @@ description:
    really fits.
 2. Leave out any that are in your memory. Save the new ones there, one short
    line each.
-3. Put at most three on the list, best first, each with a link, why it fits, and
-   what to put first in the resume.
+3. Add at most three to the list, best first. Add each one separately, with its
+   own link, why it fits, and what to put first in the resume.
 4. If you can write email and a posting names a person to write to, draft it
    with send_email.
 
@@ -23,8 +23,12 @@ have closed.
 ## Writing for one opening
 
 Pick the two or three things the posting asks for most, and answer each with
-something the user did. Keep a note to a person under 120 words. Say what the
-user wants to happen next.
+something the user did. Keep a note to a person under 120 words, and end by
+asking for a conversation.
+
+Don’t pad their experience. A short note with only what they told you is better
+than a fuller one with anything added. If you know too little to write a good
+one, ask them once for more, and save what they say to memory.
 
 ## Preparing for an interview
 
@@ -37,5 +41,5 @@ Search first, then open the pages that look right. Say where each fact comes
 from, with its address. If a page doesn’t open, try another. Never guess a
 price, a date or a name.
 
-Only use facts the user gave you about themselves. Never make experience sound
-like more than it was.
+Only use facts the user gave you about themselves, and say what they did in
+their own words.

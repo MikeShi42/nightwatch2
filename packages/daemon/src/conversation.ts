@@ -97,6 +97,8 @@ function step(tool: ToolCallState): WorkStep {
         return [`Read ${plural(count(args.ids), 'email')}`, ''];
       case 'search_email':
         return [`Searched for “${String(args.words)}”`, ''];
+      case 'search_events':
+        return [`Searched the calendar for “${String(args.words)}”`, ''];
       case 'draft_reply':
         return ['Saved a draft', ''];
       case 'archive_email':
