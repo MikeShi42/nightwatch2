@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import * as v from 'valibot';
 import { cut, prose, tool, type AnyTool } from '../tool.ts';
 import type { ToolContext } from '../tools.ts';
+import { readMdx, type Part } from './mdx.ts';
 import type { StoredPage } from './pages.ts';
 import { isAppDrawn, isReady, readySource, tryPage } from './render.ts';
 import { resultInWords, runScript, scriptError } from './scripts.ts';
@@ -31,35 +32,12 @@ const inputs = (whose: string) =>
     [],
   );
 
-/** Whether a model wrote its list of parts out as text. */
-const isJson = (text: string) => {
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === 'object' && value !== null;
-  } catch {
-    return false;
-  }
-};
-
-/** The exact shape of each ready component, then the agent's own by name. */
-const PartSchema = v.union([
-  v.pipe(
-    v.string(),
-    v.description(
-      'Markdown, for words, lists and tables. Link a fact to its source right where you state it, as in [Cathay’s fares](https://…). Only https links open.',
-    ),
-  ),
-  ...Object.entries(library).map(([name, params]) =>
-    v.object({ component: v.literal(name), params }),
-  ),
-  v.object({
-    component: v.pipe(
-      v.string(),
-      v.description('One you made with build_component'),
-    ),
-    params: v.record(v.string(), v.unknown()),
-  }),
-]);
+/** What a component takes, told in few words. */
+const componentLine = (name: string, takes: v.GenericSchema, about: string) =>
+  `- ${name} ${inWords(takes)}: ${about}`;
+const READY_LINES = Object.entries(library).map(([name, takes]) =>
+  componentLine(name, takes, v.getDescription(takes) ?? ''),
+);
 
 /** What a thing takes has to be clear, and its example has to show it. */
 const badExample = (thing: {
@@ -107,16 +85,9 @@ export function buildTools(
   const { agentId, made, data, store, filed, now, changed } = context;
   const own = (name: string) => made.get(agentId, 'component', name);
 
-  /**
-   * What is wrong with one part before it is drawn. The last shape in
-   * PartSchema lets any name through, so the ready ones are checked here too,
-   * where the answer can say what is wrong with that very part.
-   */
+  /** What is wrong with a component before it is drawn. */
   const wrongWith = (part: Block): string | null => {
-    if (typeof part === 'string')
-      return isJson(part)
-        ? 'This is JSON in a text. Pass parts as a list, not as text.'
-        : null;
+    if (typeof part === 'string') return null;
     const { component, params } = part;
     if (isReady(component)) return misfit(library[component], params);
     const thing = own(component);
@@ -127,8 +98,8 @@ export function buildTools(
     ];
     return `There is no component ${component}. Write words and tables as Markdown, or use: ${names.join(', ')}.`;
   };
-  const naming = (part: Block | undefined, at: number) =>
-    `Part ${at + 1}${part && typeof part !== 'string' ? `, ${part.component}` : ''}`;
+  const naming = ({ block, line }: Part) =>
+    `Line ${line}${typeof block === 'string' ? '' : `, ${block.component}`}`;
 
   /** The code of every component of its own that these use. */
   const sources = (blocks: Block[]) =>
@@ -140,7 +111,9 @@ export function buildTools(
     );
   const mine = made.names(agentId, 'component').flatMap(name => {
     const thing = own(name);
-    return thing ? [`${name} ${inWords(declared(thing.inputs))}`] : [];
+    return thing
+      ? [componentLine(name, declared(thing.inputs), thing.about)]
+      : [];
   });
 
   return [
@@ -243,15 +216,27 @@ export function buildTools(
     }),
     tool({
       name: 'show_page',
-      description: `Show the user a report, plan or comparison as a page, in Markdown, with components for numbers and charts. Use it when a few lines won’t do. Finish checking your facts first, then call it once for each report, because every call shows the user another page. To correct or update a page you already showed, call it again with replaces, and they see only the new version.${mine.length ? ` You also built: ${mine.join('; ')}.` : ''}`,
+      description: `Show the user a report, plan or comparison as a page, written in MDX. Use it when a few lines won’t do. Finish checking your facts first, then call it once for each report, because every call shows the user another page. To correct or update a page you already showed, call it again with replaces, and they see only the new version.`,
       input: v.object({
         name: prose(50, 'What it is. Example: December report'),
         headline: prose(
           80,
           'The one thing to know. Example: You’re $96 ahead so far',
         ),
-        summary: v.optional(prose(300, 'One or two sentences below it')),
-        parts: v.pipe(v.array(PartSchema), v.minLength(1), v.maxLength(100)),
+        body: v.pipe(
+          v.string(),
+          v.trim(),
+          v.minLength(1),
+          v.maxLength(40_000),
+          v.description(
+            [
+              'The page below the headline, in MDX: Markdown for words, lists and tables, with components between them for numbers and charts, such as <Stats items={[{ value: 96, name: "Left" }]} />. Give components plain values only. No imports, variables or code. Link to sources inline, where you use them. Only https links open.',
+              'Components, with what they take:',
+              ...READY_LINES,
+              ...mine,
+            ].join('\n'),
+          ),
+        ),
         buttons: v.pipe(
           v.optional(
             v.pipe(v.array(prose(40, 'A button')), v.maxLength(10)),
@@ -260,24 +245,6 @@ export function buildTools(
           v.description(
             'Up to three things you can do next if they press it. Example: Raise dining to $450',
           ),
-        ),
-        links: v.optional(
-          v.pipe(
-            v.array(
-              v.object({
-                label: prose(40, 'Such as: Open the listing'),
-                url: v.pipe(v.string(), v.url(), v.startsWith('https://')),
-              }),
-            ),
-            v.maxLength(50),
-            v.description(
-              'A small menu below the page, for the few things they would open next, such as a listing. Sources belong in the text instead',
-            ),
-          ),
-          [],
-        ),
-        from: v.optional(
-          prose(120, 'What it is based on. Example: 3 months of receipts'),
         ),
         replaces: v.optional(
           v.pipe(
@@ -294,44 +261,38 @@ export function buildTools(
           ),
         ),
       }),
-      async run({
-        name,
-        headline,
-        on_list: onList,
-        parts,
-        replaces,
-        summary = '',
-        from = '',
-        ...rest
-      }) {
+      async run({ name, headline, on_list: onList, body, buttons, replaces }) {
         const replacedId = replaces?.trim().replace(/^page:/, '');
         const old = replacedId ? store.latestPage(replacedId) : undefined;
         if (replacedId && old?.agentId !== agentId)
           return `Not shown. You have no page ${replacedId}. Set replaces to the id show_page gave you after “page:”, or leave it out if this is a new report.`;
-        const wrong = parts.flatMap((part, at) => {
-          const problem = wrongWith(part);
-          return problem ? [`${naming(part, at)}: ${problem}`] : [];
-        });
+        const { parts, problems } = readMdx(body);
+        const wrong = [
+          ...problems.map(({ line, text }) => `Line ${line}: ${text}`),
+          ...parts.flatMap(part => {
+            const problem = wrongWith(part.block);
+            return problem ? [`${naming(part)}: ${problem}`] : [];
+          }),
+        ];
         if (wrong.length) return `Not shown. ${wrong.join('\n')}`;
-        const tried = await tryPage(parts, sources(parts));
+        const blocks = parts.map(({ block }) => block);
+        const tried = await tryPage(blocks, sources(blocks));
         if ('error' in tried) {
-          const { error, part } = tried;
-          return `Not shown. ${part === undefined ? '' : `${naming(parts[part], part)}: `}${error}`;
+          const broken = tried.part === undefined ? null : parts[tried.part];
+          return `Not shown. ${broken ? `${naming(broken)}: ` : ''}${tried.error}`;
         }
         const page: StoredPage = {
-          ...rest,
-          summary,
-          from,
           id: randomUUID(),
           agentId,
           name,
           title: headline,
-          blocks: parts,
+          blocks,
+          buttons,
           text: tried.text,
           looks: Object.fromEntries(
-            parts.flatMap(part => {
-              if (typeof part === 'string') return [];
-              const { component } = part;
+            blocks.flatMap(block => {
+              if (typeof block === 'string') return [];
+              const { component } = block;
               const version =
                 !isReady(component) &&
                 made.current(agentId, 'component', component);

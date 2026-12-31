@@ -1,4 +1,8 @@
-import type { ChatEntry, HeldAction } from '@nightwatch/shared';
+import {
+  startsTurn,
+  type ChatEntry,
+  type HeldAction,
+} from '@nightwatch/shared';
 import { createContext } from 'react';
 
 /** What an agent came back with, where that happened in the chat. */
@@ -10,14 +14,6 @@ export interface Results {
   run?: undefined;
 }
 export type Shown = ChatEntry | Results;
-
-/** Where someone or something else starts to speak. */
-const startsTurn = (entry: ChatEntry) =>
-  entry.kind === 'user' ||
-  entry.kind === 'note' ||
-  (entry.kind === 'agent-message' && entry.direction === 'incoming') ||
-  entry.kind === 'list' ||
-  (entry.kind === 'work' && entry.cause !== null);
 
 /**
  * Puts results after what was said when they came, once that turn is over, so

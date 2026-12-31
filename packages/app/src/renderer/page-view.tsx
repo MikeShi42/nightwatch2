@@ -3,7 +3,6 @@ import { Button, Buttons } from '@nightwatch/components';
 import type { Block, Drawn, PageView } from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AgentText } from './agent-text.tsx';
-import { PageLinks } from './page-links.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -166,12 +165,11 @@ export function PageCard({ pageId }: { pageId: string }) {
   if (!page) return null;
   const agent = state?.agents.find(({ id }) => id === page.agentId);
   const name = agent?.name ?? 'an agent';
-  const { versions, buttons, links } = page;
+  const { versions, buttons } = page;
   return (
     <>
       <section className="page-card" aria-label={page.title}>
         <h2>{page.title}</h2>
-        {page.summary && <p>{page.summary}</p>}
         <Drawing page={page} trying={look !== undefined} />
         {buttons.length > 0 && (
           <Buttons>
@@ -189,13 +187,9 @@ export function PageCard({ pageId }: { pageId: string }) {
             ))}
           </Buttons>
         )}
-        <PageLinks links={links} />
       </section>
       <div className="page-foot">
-        <span className="nw-grow">
-          Page made by {name}
-          {page.from && `, from ${page.from}`}.
-        </span>
+        <span className="nw-grow">Page made by {name}.</span>
         {versions.length > 1 && (
           <UnstyledButton
             type="button"

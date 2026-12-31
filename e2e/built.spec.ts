@@ -45,40 +45,16 @@ const show = (extra: { on_list?: boolean } = {}): Calls => [
     args: {
       name: 'December report',
       headline: 'You’re $96 ahead so far',
-      summary: 'Through December 26. Dining went over; the rest is under.',
-      parts: [
-        {
-          component: 'MonthReport',
-          params: {
-            rows: [
-              {
-                name: 'Dining',
-                value: 539,
-                plan: 327,
-                label: '$539',
-                note: '$212 over',
-              },
-              {
-                name: 'Groceries',
-                value: 612,
-                plan: 650,
-                label: '$612',
-                note: '$38 under',
-              },
-              {
-                name: 'Home',
-                value: 241,
-                plan: 300,
-                label: '$241',
-                note: '$59 under',
-              },
-            ],
-          },
-        },
-        'Four delivery orders came to $148, all on weeknights.',
-      ],
+      body: `Through December 26. Dining went over; the rest is under.
+
+<MonthReport rows={[
+  { name: "Dining", value: 539, plan: 327, label: "$539", note: "$212 over" },
+  { name: "Groceries", value: 612, plan: 650, label: "$612", note: "$38 under" },
+  { name: "Home", value: 241, plan: 300, label: "$241", note: "$59 under" },
+]} />
+
+Four delivery orders came to $148, all on weeknights.`,
       buttons: ['Warn me at $300 next month', 'Raise dining to $450'],
-      from: '3 months of receipts',
       ...extra,
     },
   },
@@ -144,10 +120,6 @@ test('words on a page are drawn by the app, so their links open', async ({
   open,
 }) => {
   await ready(night);
-  const stats = (name: string) => ({
-    component: 'Stats',
-    params: { items: [{ name, value: 1 }] },
-  });
   night.model.script(
     'Mailroom',
     [
@@ -156,13 +128,18 @@ test('words on a page are drawn by the app, so their links open', async ({
         args: {
           name: 'Flights',
           headline: 'Fly into Shanghai',
-          parts: [
-            '## Fares\n\nFrom $2,014, says [Cathay](https://cathay.example/fares).',
-            stats('Stops'),
-            stats('Bags'),
-            '![Map](https://cathay.example/map.png)\n\n[Run](javascript:alert(1)) <b>raw</b>',
-            stats('Hours'),
-          ],
+          body: `## Fares
+
+From $2,014, says [Cathay](https://cathay.example/fares).
+
+<Stats items={[{ name: "Stops", value: 1 }]} />
+<Stats items={[{ name: "Bags", value: 1 }]} />
+
+![Map](https://cathay.example/map.png)
+
+[Run](javascript:alert(1)) <b>raw</b>
+
+<Stats items={[{ name: "Hours", value: 1 }]} />`,
           on_list: true,
         },
       },
@@ -529,7 +506,7 @@ test('what another program changed is in Settings, and can be undone', async ({
   expect(instructions).toContain('Keep the inbox down');
 });
 
-test('a page’s links sit behind one pill that opens on hover or by keyboard', async ({
+test('a turn ends with one pill for its links, which opens on hover or by keyboard', async ({
   night,
   open,
 }) => {
@@ -544,7 +521,7 @@ test('a page’s links sit behind one pill that opens on hover or by keyboard', 
       ['Fast Shanghai–Shenzhen schedules', 'www.trip.com'],
       ['MTR fare chart, May 2026', 'www.highspeed.mtr.com.hk'],
     ] as const
-  ).map(([label, host], at) => ({ label, url: `https://${host}/${at}` }));
+  ).map(([label, host], at) => `[${label}](https://${host}/${at})`);
   night.model.script(
     'Mailroom',
     [
@@ -553,23 +530,26 @@ test('a page’s links sit behind one pill that opens on hover or by keyboard', 
         args: {
           name: 'Trip options',
           headline: 'Shanghai to Shenzhen',
-          summary: 'Flights and trains, compared.',
-          parts: ['The train is simplest.'],
-          links,
+          body: `The train is simplest.\n\n${links.slice(0, 5).join(', ')}`,
         },
       },
     ],
-    'Done.',
+    // The first is on the page already, so it is listed once.
+    `Also see ${links[5]}, ${links[6]} and ${links[0]}.`,
   );
   await night.api.send({ agentId: 'inbox', text: 'Compare my options' });
   await night.daemon.idle();
   const page = await open();
   await page.getByRole('button', { name: 'Open Mailroom' }).click();
   const card = page.getByRole('region', { name: 'Shanghai to Shenzhen' });
-  const pill = card.getByRole('button', {
+  const pill = page.getByRole('button', {
     name: 'flights.cathaypacific.com +6 more',
   });
-  const list = card.getByRole('group', { name: 'Links' });
+  const list = page.getByRole('group', { name: 'Links' });
+  // Under what was said, not on the page.
+  await expect(card.getByRole('button')).toHaveCount(0);
+  const said = await page.getByText('Also see').boundingBox();
+  expect((await pill.boundingBox())?.y).toBeGreaterThan(said?.y ?? Infinity);
   const link = list.getByRole('link', { name: /United checked bag/ });
   await expect(pill).toHaveAttribute('aria-expanded', 'false');
   await expect(list).toBeHidden();
@@ -578,7 +558,7 @@ test('a page’s links sit behind one pill that opens on hover or by keyboard', 
   await pill.hover();
   await expect(list.getByRole('link')).toHaveCount(7);
   await expect(pill).toHaveAttribute('aria-expanded', 'true');
-  if (shots) await page.screenshot({ path: `${shots}/72-page-links.png` });
+  if (shots) await page.screenshot({ path: `${shots}/72-turn-links.png` });
   // It opens right by the pill, not in a corner of the window.
   const near = await pill.boundingBox();
   const box = await list.boundingBox();

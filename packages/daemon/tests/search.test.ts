@@ -95,14 +95,7 @@ test('finds reports by their title and by what they say', async () => {
         args: {
           name: 'December report',
           headline: 'You’re $96 ahead',
-          summary: 'Through December 26.',
-          parts: [
-            {
-              component: 'MonthReport',
-              params: { rows: [{ name: 'Dining' }] },
-            },
-            'Four delivery orders.',
-          ],
+          body: 'Through December 26.\n\n<MonthReport rows={[{ name: "Dining" }]} />\n\nFour delivery orders.',
         },
       },
     ],

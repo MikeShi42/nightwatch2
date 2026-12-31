@@ -120,9 +120,7 @@ test('everything agents build with is in the app', async () => {
       args: {
         name: 'Report',
         headline: 'It all works',
-        parts: [
-          { component: 'Stats', params: { items: [{ name: 'A', value: 42 }] } },
-        ],
+        body: '<Stats items={[{ name: "A", value: 42 }]} />',
       },
     },
   ]);

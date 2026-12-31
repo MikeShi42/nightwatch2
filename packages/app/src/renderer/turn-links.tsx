@@ -1,22 +1,20 @@
 import { UnstyledButton } from '@mantine/core';
-import type { PageView } from '@nightwatch/shared';
+import type { ChatLink } from '@nightwatch/shared';
 import { useEffect, useRef, useState } from 'react';
-
-type Link = PageView['links'][number];
 
 const site = (url: string) => new URL(url).host.replace(/^www\./, '');
 
-function PageLink({ label, url }: Link) {
+function TurnLink({ label, url }: ChatLink) {
   return (
     <a href={url} title={url} target="_blank" rel="noreferrer">
-      <span className="page-link-label">{label}</span>{' '}
-      <span className="page-link-host">{site(url)}</span>
+      <span className="turn-link-label">{label}</span>{' '}
+      <span className="turn-link-host">{site(url)}</span>
     </a>
   );
 }
 
-/** One pill for all of a page's links. Pointing at it lists them. */
-export function PageLinks({ links }: { links: Link[] }) {
+/** One pill for all the links of a turn. Pointing at it lists them. */
+export function TurnLinks({ links }: { links: ChatLink[] }) {
   const pill = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const timer = useRef<number>(undefined);
@@ -33,8 +31,8 @@ export function PageLinks({ links }: { links: Link[] }) {
   if (!first) return null;
   if (links.length === 1)
     return (
-      <div className="page-links">
-        <PageLink {...first} />
+      <div className="turn-links">
+        <TurnLink {...first} />
       </div>
     );
 
@@ -57,11 +55,11 @@ export function PageLinks({ links }: { links: Link[] }) {
     }, 200);
   };
   return (
-    <div className="page-links" onPointerEnter={enter} onPointerLeave={leave}>
+    <div className="turn-links" onPointerEnter={enter} onPointerLeave={leave}>
       <UnstyledButton
         ref={pill}
         type="button"
-        className="page-links-pill"
+        className="turn-links-pill"
         aria-expanded={open}
         onClick={() => {
           if (pinned.current) {
@@ -72,13 +70,13 @@ export function PageLinks({ links }: { links: Link[] }) {
           show();
         }}
       >
-        <span className="page-link-label">{site(first.url)}</span>{' '}
-        <span className="page-link-more">+{links.length - 1} more</span>
+        <span className="turn-link-label">{site(first.url)}</span>{' '}
+        <span className="turn-link-more">+{links.length - 1} more</span>
       </UnstyledButton>
       <div
         ref={list}
         popover="auto"
-        className="page-links-list"
+        className="turn-links-list"
         role="group"
         aria-label="Links"
         onToggle={event => {
@@ -88,7 +86,7 @@ export function PageLinks({ links }: { links: Link[] }) {
         }}
       >
         {links.map(link => (
-          <PageLink key={link.url} {...link} />
+          <TurnLink key={link.url} {...link} />
         ))}
       </div>
     </div>

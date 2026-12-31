@@ -56,7 +56,7 @@ test('a page that was refused says it didn’t work', async () => {
         args: {
           name: 'Flights',
           headline: 'Fly out March 29',
-          parts: ['Two stops.'],
+          body: 'Two stops.',
           replaces: 'nothing',
         },
       },

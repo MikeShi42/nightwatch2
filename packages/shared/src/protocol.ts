@@ -366,6 +366,11 @@ export interface ChatCauseDetails {
   causeDetails?: string;
 }
 
+export interface ChatLink {
+  label: string;
+  url: string;
+}
+
 export type ChatEntry = (
   | { kind: 'user'; id: string; text: string; at: number }
   | {
@@ -399,6 +404,8 @@ export type ChatEntry = (
   | ({ kind: 'note'; id: string; text: string; at: number } & ChatCauseDetails)
   | { kind: 'list'; id: string; listId: string; at: number }
   | { kind: 'page'; id: string; pageId: string; at: number }
+  /** Every link in what the agent said and showed in one turn, at its end. */
+  | { kind: 'links'; id: string; links: ChatLink[]; at: number }
   /** What the agent changed about Nightwatch. */
   | { kind: 'receipt'; id: string; changes: number[]; at: number }
   | { kind: 'error'; id: string; text: string; at: number }
@@ -406,6 +413,14 @@ export type ChatEntry = (
   /** The run it belongs to, if nobody asked for it in the chat. */
   run?: string;
 };
+
+/** Where someone or something else starts to speak. */
+export const startsTurn = (entry: ChatEntry) =>
+  entry.kind === 'user' ||
+  entry.kind === 'note' ||
+  (entry.kind === 'agent-message' && entry.direction === 'incoming') ||
+  entry.kind === 'list' ||
+  (entry.kind === 'work' && entry.cause !== null);
 
 /** Updates that came while the user was away, shown as one. */
 export interface Digest {

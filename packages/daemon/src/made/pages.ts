@@ -26,7 +26,6 @@ const wordsIn = (value: unknown): string[] =>
 export const pageText = (page: StoredPage): string =>
   [
     page.title,
-    page.summary,
     page.text ??
       wordsIn(
         page.blocks.map(block =>
@@ -34,9 +33,7 @@ export const pageText = (page: StoredPage): string =>
         ),
       ).join('\n'),
     ...page.buttons,
-    ...page.links.map(({ label }) => label),
     page.name,
-    page.from,
   ]
     .filter(Boolean)
     .join('\n');

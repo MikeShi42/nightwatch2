@@ -492,10 +492,7 @@ test('the model is told what each piece of text is for and how long to make it',
     ['build_tool', 'about'],
     ['build_component', 'about'],
     ['show_page', 'headline'],
-    ['show_page', 'summary'],
     ['show_page', 'buttons.items'],
-    ['show_page', 'links.items.properties.label'],
-    ['show_page', 'from'],
   ] as const)
     expect
       .soft(hint(tool, path), `${tool} ${path}`)

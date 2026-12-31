@@ -115,7 +115,7 @@ test('of a report made twice, only the newest is shown', async () => {
     args: {
       name: 'December report',
       headline,
-      parts: [headline],
+      body: headline,
     },
   });
   for (const headline of ['Spent $10', 'Spent $20']) {

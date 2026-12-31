@@ -64,9 +64,9 @@ test('agent report renders a built-in table', async ({ night, open }) => {
       args: {
         name: 'Spending report',
         headline: 'You’re $96 ahead so far',
-        summary: 'Through December 26.',
-        parts: [
-          `## By category
+        body: `Through December 26.
+
+## By category
 
 | Category | Spent | Plan |
 |---|---:|---:|
@@ -75,9 +75,9 @@ test('agent report renders a built-in table', async ({ night, open }) => {
 | Home | $241 | $300 |
 
 - **Dining** went over
-- See [the bank](https://bank.example/)`,
-          'Four delivery orders came to $148.',
-        ],
+- See [the bank](https://bank.example/)
+
+Four delivery orders came to $148.`,
       },
     },
   ]);
@@ -91,10 +91,9 @@ test('agent report renders a built-in table', async ({ night, open }) => {
     table.getByRole('columnheader', { name: 'Category' }),
   ).toBeVisible();
   await expect(table.getByRole('cell', { name: 'Groceries' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'the bank' })).toHaveAttribute(
-    'href',
-    'https://bank.example/',
-  );
+  await expect(
+    page.getByRole('region').getByRole('link', { name: 'the bank' }),
+  ).toHaveAttribute('href', 'https://bank.example/');
   await page.mouse.move(1, 1);
   await shot(page, 'agent-report-table');
   await table.screenshot({

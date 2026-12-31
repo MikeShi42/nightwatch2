@@ -77,11 +77,11 @@ export const library = {
         ),
         v.minLength(1),
       ),
-      legend: v.exactOptional(
-        v.pipe(words, v.description('What the plan mark means')),
-      ),
+      legend: v.exactOptional(words),
     }),
-    v.description('A bar for each row, against a plan if there is one'),
+    v.description(
+      'A bar for each row, against a plan if there is one. legend says what the plan mark means',
+    ),
   ),
   Line: v.pipe(
     v.strictObject({
@@ -90,11 +90,11 @@ export const library = {
         v.array(v.strictObject({ name: words, value: v.number() })),
         v.minLength(1),
       ),
-      unit: v.exactOptional(
-        v.pipe(words, v.description('Goes before each value, such as $')),
-      ),
+      unit: v.exactOptional(words),
     }),
-    v.description('How one number changed over time'),
+    v.description(
+      'How one number changed over time. unit goes before each value, such as $',
+    ),
   ),
   Timeline: v.pipe(
     v.strictObject({
@@ -135,11 +135,7 @@ export interface PageSummary {
   id: string;
   agentId: string;
   title: string;
-  summary: string;
   buttons: string[];
-  links: { label: string; url: string }[];
-  /** What it was made from, in the agent's words. */
-  from: string;
   createdAt: number;
 }
 

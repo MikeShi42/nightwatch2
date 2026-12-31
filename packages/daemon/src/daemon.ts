@@ -76,6 +76,7 @@ import { Filed } from './filed.ts';
 import { Edits, type Target } from './edits.ts';
 import { AgentData } from './made/data.ts';
 import { Made } from './made/made.ts';
+import { withLinks } from './links.ts';
 import { pageText, pageView, type StoredPage } from './made/pages.ts';
 import { settingsList } from './settings-list.ts';
 import { KeyNeeded, OwnServers } from './servers.ts';
@@ -1086,11 +1087,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     return {
       ...rest,
       ...(instructions ? { instructions } : {}),
-      entries: entries.filter(entry => {
-        if (corrected(entry)) return false;
-        const name = nameOfPage(entry);
-        return !name || newest.get(name) === entry.id;
-      }),
+      entries: withLinks(
+        entries.filter(entry => {
+          if (corrected(entry)) return false;
+          const name = nameOfPage(entry);
+          return !name || newest.get(name) === entry.id;
+        }),
+        pageId => store.page(pageId)?.blocks ?? [],
+        rest.busy,
+      ),
       digests: shown,
     };
   };

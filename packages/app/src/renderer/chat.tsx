@@ -39,6 +39,7 @@ import { AgentText } from './agent-text.tsx';
 import { DigestCard, inBlocks } from './digest.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
+import { TurnLinks } from './turn-links.tsx';
 import { ActiveList, repeatsPage, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
 import { ChatModelPicker } from './chat-model-picker.tsx';
@@ -1083,6 +1084,8 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
           <PageCard pageId={entry.pageId} />
         </div>
       );
+    case 'links':
+      return <TurnLinks links={entry.links} />;
     case 'receipt':
       return <Receipt ids={entry.changes} />;
     case 'note':
