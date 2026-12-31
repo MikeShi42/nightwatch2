@@ -78,7 +78,8 @@ async function setupJob(h: Harness, jobId = 'inbox', details = '') {
   return agentId;
 }
 
-const turnTimeout = 180_000;
+/** Only for a run that is stuck. Research can take a real agent many minutes. */
+const turnTimeout = 30 * 60_000;
 
 async function settle(h: Harness, phase: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -90,7 +91,7 @@ async function settle(h: Harness, phase: string) {
           () =>
             reject(
               new Error(
-                `${phase} timed out after ${turnTimeout / 1000} seconds.`,
+                `${phase} timed out after ${turnTimeout / 60_000} minutes.`,
               ),
             ),
           turnTimeout,

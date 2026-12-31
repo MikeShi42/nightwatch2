@@ -1,4 +1,5 @@
-import type { SearchActivity } from './web/openai-search.ts';
+import { withoutMarks, type SearchActivity } from './web/openai-search.ts';
+import type { AssistantMessage } from '@earendil-works/pi-ai';
 import {
   conversationMessages,
   type ConversationView,
@@ -45,6 +46,18 @@ const resultText = (tool: ToolCallState) =>
   tool.result?.content
     .flatMap(part => (part.type === 'text' ? [part.text] : []))
     .join('\n') ?? '';
+
+/**
+ * What a reply says. ChatGPT can send several messages in one reply, each with
+ * a signature of its own, and they are paragraphs apart.
+ */
+const spoken = (content: AssistantMessage['content']) =>
+  content
+    .flatMap(part => (part.type === 'text' ? [part] : []))
+    .map(({ text, textSignature }, index) =>
+      index && textSignature?.includes('"id":"msg_') ? `\n\n${text}` : text,
+    )
+    .join('');
 
 const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
 
@@ -352,10 +365,7 @@ export function toConversation(
         const last = message.tools.at(-1)?.result?.timestamp ?? at;
         if (!message.streaming) work.endedAt = Math.max(at, last);
       }
-      const text = message.message.content
-        .flatMap(part => (part.type === 'text' ? [part.text] : []))
-        .join('')
-        .trim();
+      const text = withoutMarks(spoken(message.message.content)).trim();
       const citations =
         activity?.citations.filter(url => !text.includes(url)) ?? [];
       if (text && !listShown) {
