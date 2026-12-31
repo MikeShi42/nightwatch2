@@ -594,7 +594,7 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
     new CloudModels({
       secrets,
       checkKey: key =>
-        key === 'good'
+        key.startsWith('good')
           ? Promise.resolve()
           : Promise.reject(new Error('Google didn’t accept that key.')),
     });
@@ -618,24 +618,83 @@ test('a Gemini key is checked, kept in the Keychain, and forgotten on request', 
     signal: new AbortController().signal,
   });
   expect(found?.auth.apiKey).toBe('good');
+
+  // A model that's already open answers with the new key. A bad one changes nothing.
+  const open = await cloud.place('gemini').open('gemini-helium');
+  const keyInUse = async () =>
+    (
+      await open.provider.auth.apiKey?.resolve({
+        ctx: {
+          env: () => Promise.resolve(undefined),
+          fileExists: () => Promise.resolve(false),
+        },
+        signal: new AbortController().signal,
+      })
+    )?.auth.apiKey;
+  await expect(cloud.addGeminiKey('bad')).rejects.toThrow('didn’t accept');
+  expect(await keyInUse()).toBe('good');
+  await cloud.addGeminiKey('good-new');
+  expect(await keyInUse()).toBe('good-new');
   await cloud.signOut('gemini');
   expect(kept.size).toBe(0);
 });
 
-test('Gemini lists Google’s current models and suggests Helium', async () => {
+test('Gemini features Google’s current models and lists the rest after them', async () => {
   const { secrets } = memorySecrets();
   const group = await new CloudModels({ secrets }).place('gemini').list();
   const models = group?.models ?? [];
-  expect(models.map(({ id, label, note }) => [id, label, note])).toEqual([
+  const current = models.filter(({ featured }) => featured);
+  expect(current.map(({ id, label, note }) => [id, label, note])).toEqual([
     ['gemini-4-carbon', 'Gemini 4 Carbon', 'Most capable, slower'],
     ['gemini-4-neon', 'Gemini 4 Neon', 'Capable'],
     ['gemini-helium', 'Gemini Helium', 'Recommended, fast'],
     ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'Fastest, cheapest'],
   ]);
+  expect(models.slice(0, current.length)).toEqual(current);
   expect(models.filter(({ best }) => best).map(({ id }) => id)).toEqual([
     'gemini-helium',
   ]);
-  expect(models.every(({ featured }) => featured)).toBe(true);
+  const rest = models.slice(current.length);
+  expect(rest).toContainEqual(
+    expect.objectContaining({ id: 'gemini-4-argon', note: '' }),
+  );
+  expect(rest).toContainEqual(
+    expect.objectContaining({ id: 'gemini-2.5-pro', note: 'Older' }),
+  );
+  const ids = models.map(({ id }) => id);
+  expect(new Set(ids).size).toBe(ids.length);
+  // These can't do an agent's work.
+  expect(ids.filter(id => /^deep-research|robotics/.test(id))).toEqual([]);
+});
+
+test('Gemini models offer the effort levels Google accepts for each', async () => {
+  const { secrets } = memorySecrets();
+  const group = await new CloudModels({ secrets }).place('gemini').list();
+  const efforts = Object.fromEntries(
+    (group?.models ?? []).map(model => [model.id, model.efforts]),
+  );
+  expect(efforts).toMatchObject({
+    'gemini-helium': ['minimal', 'low', 'medium', 'high', 'xhigh'],
+    'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+    'gemini-4-carbon': ['low', 'medium', 'high'],
+    'gemini-3.5-flash-lite': ['minimal', 'low', 'medium', 'high'],
+    'gemini-2.5-flash': ['off', 'minimal', 'low', 'medium', 'high'],
+    // Google refuses to turn reasoning off for this one.
+    'gemini-2.5-pro': ['minimal', 'low', 'medium', 'high'],
+    'gemma-4-31b-it': ['minimal', 'high'],
+  });
+});
+
+test('a model alias that can change is neither listed nor opened', async () => {
+  const { secrets } = memorySecrets();
+  const cloud = new CloudModels({ secrets, checkKey: () => Promise.resolve() });
+  await cloud.addGeminiKey('good');
+  const gemini = cloud.place('gemini');
+  const ids = (await gemini.list())?.models.map(({ id }) => id);
+  expect(ids?.filter(id => id.endsWith('-latest'))).toEqual([]);
+  await expect(gemini.open('gemini-flash-lite-latest')).rejects.toThrow(
+    'no longer has that model',
+  );
 });
 
 test('Gemini Helium is sent thinking levels and tool call IDs', () => {

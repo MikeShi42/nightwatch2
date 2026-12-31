@@ -1,3 +1,4 @@
+import type { ModelList } from '@nightwatch/shared';
 import { agentSettings, expect, test } from './app.ts';
 import { formatTokens } from '@nightwatch/shared';
 import { join } from 'node:path';
@@ -122,6 +123,79 @@ test('the model picker manages one ChatGPT connection from the keyboard', async 
   await signOut.press('Enter');
   await expect(signIn).toBeFocused();
   await expect(signOut).toHaveCount(0);
+});
+
+test('the model picker shows more Gemini models and changes the key in use', async ({
+  night,
+  open,
+}) => {
+  const listModels = night.model.list;
+  night.model.list = async () => {
+    const list: ModelList = await listModels();
+    const gemini = list.groups.find(({ provider }) => provider === 'gemini');
+    const helium = gemini?.models[0];
+    if (!helium) throw new Error('Missing Gemini fixture');
+    helium.featured = true;
+    helium.efforts = ['low', 'high'];
+    gemini.models.push(
+      { ...helium, id: 'argon', label: 'Gemini 4 Argon', featured: false },
+      { ...helium, id: 'pro', label: 'Gemini 2.5 Pro', featured: false },
+    );
+    return list;
+  };
+  const openModel = night.model.open;
+  night.model.open = async ref => ({
+    ...(await openModel(ref)),
+    label: ref.id === 'argon' ? 'Gemini, Gemini 4 Argon' : 'Gemini Helium',
+  });
+  await night.api.addGeminiKey({ key: 'good-old' });
+  await night.api.chooseModel({ provider: 'gemini', id: 'gemini-helium' });
+
+  const page = await open();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const models = page
+    .getByRole('radiogroup', { name: 'Gemini' })
+    .getByRole('radio');
+  await expect(models).toHaveCount(1);
+  await page.getByRole('button', { name: 'View more' }).press('Enter');
+  await expect(models).toHaveCount(3);
+  await page.getByRole('radio', { name: 'Gemini 4 Argon' }).press('Space');
+  await expect.poll(() => night.api.state().model?.id).toBe('argon');
+  await expect(
+    page.getByText('Using Gemini, Gemini 4 Argon for everything'),
+  ).toBeVisible();
+  // The one in use stays in the short list.
+  await page.getByRole('button', { name: 'Show fewer' }).press('Enter');
+  await expect(models).toHaveCount(2);
+  await expect(
+    page.getByRole('radio', { name: 'Gemini 4 Argon' }),
+  ).toBeChecked();
+
+  await page.getByRole('button', { name: 'Reasoning effort, Default' }).click();
+  await page.getByRole('button', { name: 'High', exact: true }).press('Enter');
+  await expect.poll(() => night.api.state().model?.effort).toBe('high');
+
+  const change = page.getByRole('button', { name: 'Change your key' });
+  const key = page.getByLabel('Your Gemini API key');
+  await change.press('Enter');
+  await expect(key).toBeFocused();
+  await page
+    .getByRole('button', { name: 'Cancel', exact: true })
+    .press('Enter');
+  await expect(change).toBeFocused();
+
+  await change.press('Space');
+  await key.fill('wrong');
+  await key.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('didn’t accept');
+  if (process.env.SCREENS)
+    await page.screenshot({ path: `${process.env.SCREENS}/gemini-key.png` });
+  await key.fill('good-new');
+  await key.press('Enter');
+  await expect(change).toBeFocused();
+  expect(night.model.keys).toEqual(['good-old', 'good-new']);
+  if (process.env.SCREENS)
+    await page.screenshot({ path: `${process.env.SCREENS}/gemini-more.png` });
 });
 
 test('cloud search can use a standalone provider independently of local search', async ({

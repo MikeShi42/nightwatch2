@@ -96,6 +96,20 @@ const geminiNotes = {
   'gemini-helium': 'Recommended, fast',
   'gemini-3.5-flash-lite': 'Fastest, cheapest',
 };
+/** Google's models that can't do an agent's work. */
+const notForAgents = /^deep-research|robotics/;
+
+/** The reasoning levels a model really has. */
+const effortsOf = (model: Model<never>) =>
+  model.reasoning
+    ? getSupportedThinkingLevels(model).filter(
+        level =>
+          // ChatGPT sends these as "low", which is already there.
+          !(level === 'minimal' && model.thinkingLevelMap?.minimal === 'low') &&
+          // Google refuses to turn reasoning off for this one.
+          !(level === 'off' && model.id === 'gemini-2.5-pro'),
+      )
+    : [];
 
 /** Chat models worth showing, with the current ones first. */
 function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
@@ -106,19 +120,32 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
     size: null,
     ready: 'yes',
   });
-  if (cloud === 'gemini')
-    return Object.entries(geminiNotes).flatMap(([id, note]) =>
-      models
-        .filter(model => model.id === id)
-        .map(({ name }) => ({
-          ...choice(id, name, note),
-          best: id === 'gemini-helium',
-          featured: true,
-        })),
-    );
-  const sorted = [...models].sort(newestFirst);
-  const usual = usualChatGpt(sorted);
+  const sorted = models
+    .filter(({ id }) => !notForAgents.test(id))
+    .sort(newestFirst);
   const newest = version(sorted[0]?.name ?? '');
+  const isOlder = (name: string) =>
+    Number(version(name).split('.')[0]) < Number(newest.split('.')[0]);
+  if (cloud === 'gemini')
+    return [
+      ...Object.entries(geminiNotes).flatMap(([id, note]) =>
+        models
+          .filter(model => model.id === id)
+          .map(model => ({
+            ...choice(id, model.name, note),
+            efforts: effortsOf(model),
+            best: id === 'gemini-helium',
+            featured: true,
+          })),
+      ),
+      ...sorted
+        .filter(({ id }) => !(id in geminiNotes))
+        .map(model => ({
+          ...choice(model.id, model.name, isOlder(model.name) ? 'Older' : ''),
+          efforts: effortsOf(model),
+        })),
+    ];
+  const usual = usualChatGpt(sorted);
   const featured = ['Astra', 'Sol', 'Terra', 'Luna']
     .map(family => sorted.find(({ name }) => name.endsWith(` ${family}`)))
     .filter(model => model !== undefined);
@@ -126,11 +153,11 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
     ...featured,
     ...sorted.filter(model => !featured.includes(model)),
   ].map(model => {
-    const { id, name, cost, reasoning, thinkingLevelMap } = model;
+    const { id, name, cost } = model;
     const recommended = id === usual?.id;
     const note = recommended
       ? 'Recommended'
-      : Number(version(name).split('.')[0]) < Number(newest.split('.')[0])
+      : isOlder(name)
         ? 'Older'
         : cost.output >= 40
           ? 'Most capable, uses the most of your plan'
@@ -143,11 +170,7 @@ function choices(cloud: Cloud, models: Model<never>[]): ModelChoice[] {
       ...choice(id, name, note),
       best: recommended,
       featured: featured.includes(model),
-      efforts: reasoning
-        ? getSupportedThinkingLevels(model).filter(
-            level => level !== 'minimal' || thinkingLevelMap?.minimal !== 'low',
-          )
-        : [],
+      efforts: effortsOf(model),
     };
   });
 }
@@ -198,8 +221,11 @@ export class CloudModels {
   #signedIn = async (provider: string) =>
     Boolean(await this.#models.checkAuth(provider).catch(() => undefined));
 
+  /** Exact models only. What a "latest" alias runs can change on its own. */
   #catalog = (provider: string) =>
-    [...this.#models.getModels(provider)] as Model<never>[];
+    this.#models
+      .getModels(provider)
+      .filter(({ id }) => !id.endsWith('-latest')) as Model<never>[];
 
   async #modelsOnPlan(token: string) {
     if (this.#planCatalog && this.#planCatalog.until > this.#clock.now())

@@ -9,7 +9,14 @@ import {
   type Ref,
 } from 'react';
 import { EffortPicker } from './effort-picker.tsx';
-import { FEW, GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
+import {
+  FEW,
+  GeminiKey,
+  modelInWords,
+  OneLine,
+  sizeNote,
+  useModels,
+} from './models.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -26,6 +33,8 @@ export function ModelPicker({ state }: { state: AppState }) {
   const chatGptGroup = useRef<HTMLButtonElement>(null);
   const chatGptSignIn = useRef<HTMLButtonElement>(null);
   const chatGptAction = useRef<'sign-in' | 'sign-out' | null>(null);
+  const geminiKey = useRef<HTMLButtonElement>(null);
+  const geminiKeyClosed = useRef(false);
   const chatGptSignedIn = list?.groups.find(
     ({ provider }) => provider === 'chatgpt',
   )?.signedIn;
@@ -43,6 +52,11 @@ export function ModelPicker({ state }: { state: AppState }) {
       chatGptSignIn.current?.focus();
     }
   }, [chatGptSignedIn]);
+  useEffect(() => {
+    if (adding === 'key' || !geminiKeyClosed.current) return;
+    geminiKeyClosed.current = false;
+    geminiKey.current?.focus();
+  }, [adding]);
   const find = query.trim().toLowerCase();
   const isCurrent = (group: ModelGroup, id: string) =>
     current?.provider === group.provider && current.id === id;
@@ -136,25 +150,38 @@ export function ModelPicker({ state }: { state: AppState }) {
       </Button>
     </div>
   );
+  const closeKey = () => {
+    geminiKeyClosed.current = true;
+    setAdding(null);
+  };
+  const keyEditor = (label: string, action: string) =>
+    adding === 'key' ? (
+      <GeminiKey
+        action={action}
+        onDone={async () => {
+          await look();
+          closeKey();
+        }}
+        onCancel={closeKey}
+      />
+    ) : (
+      <div className="picker-row picker-more">
+        <Button
+          ref={geminiKey}
+          className="picker-action"
+          disabled={busy}
+          onClick={() => {
+            setAdding('key');
+          }}
+        >
+          {label}
+        </Button>
+      </div>
+    );
 
   const inside = (group: ModelGroup & { found: ModelGroup['models'] }) => {
     if (!group.signedIn) {
-      if (group.provider === 'gemini')
-        return adding === 'key' ? (
-          <GeminiKey
-            onDone={async () => {
-              setAdding(null);
-              await look();
-            }}
-            onCancel={() => {
-              setAdding(null);
-            }}
-          />
-        ) : (
-          quiet('Add a key', () => {
-            setAdding('key');
-          })
-        );
+      if (group.provider === 'gemini') return keyEditor('Add a key', 'Add key');
       return (
         <div className="picker-row">
           <span className="nw-grow settings-note">
@@ -185,7 +212,9 @@ export function ModelPicker({ state }: { state: AppState }) {
     const selected = group.models.find(({ id }) => isCurrent(group, id));
     const featured = group.models.filter(model => model.featured);
     const short = featured.length
-      ? featured
+      ? group.models.filter(
+          model => model.featured || isCurrent(group, model.id),
+        )
       : group.models.filter(
           ({ id }, index) => index < FEW || isCurrent(group, id),
         );
@@ -207,7 +236,7 @@ export function ModelPicker({ state }: { state: AppState }) {
           quiet(
             expanded
               ? 'Show fewer'
-              : provider === 'chatgpt'
+              : group.cloud
                 ? 'View more'
                 : `Show all ${group.models.length} models`,
             () => {
@@ -246,6 +275,9 @@ export function ModelPicker({ state }: { state: AppState }) {
             </Button>
           </div>
         )}
+        {provider === 'gemini' &&
+          !find &&
+          keyEditor('Change your key', 'Save key')}
         {provider === 'gemini' &&
           current?.provider !== provider &&
           !find &&
@@ -364,7 +396,11 @@ export function ModelPicker({ state }: { state: AppState }) {
     <section className="picker">
       <div className="picker-title">
         <h2>Model</h2>
-        <span>Used for everything</span>
+        <span>
+          {current
+            ? `Using ${modelInWords(current)} for everything`
+            : modelInWords(current)}
+        </span>
       </div>
       <TextField
         type="search"
