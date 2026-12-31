@@ -471,3 +471,91 @@ test('what another program changed is in Settings, and can be undone', async ({
   const { instructions } = await night.api.agent({ agentId: 'inbox' });
   expect(instructions).toContain('Keep the inbox down');
 });
+
+test('a page’s links sit behind one pill that opens on hover or by keyboard', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  const links = (
+    [
+      ['Cathay Shanghai fares and flight time', 'flights.cathaypacific.com'],
+      ['Cathay Hong Kong fare and flight time', 'flights.cathaypacific.com'],
+      ['Short-date nonstop tracker', 'flycheapclub.com'],
+      ['Cathay baggage by fare', 'www.cathaypacific.com'],
+      ['United checked bag calculator', 'www.united.com'],
+      ['Fast Shanghai–Shenzhen schedules', 'www.trip.com'],
+      ['MTR fare chart, May 2026', 'www.highspeed.mtr.com.hk'],
+    ] as const
+  ).map(([label, host], at) => ({ label, url: `https://${host}/${at}` }));
+  night.model.script(
+    'Mailroom',
+    [
+      {
+        call: 'show_page',
+        args: {
+          name: 'Trip options',
+          headline: 'Shanghai to Shenzhen',
+          summary: 'Flights and trains, compared.',
+          parts: ['The train is simplest.'],
+          links,
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.send({ agentId: 'inbox', text: 'Compare my options' });
+  await night.daemon.idle();
+  const page = await open();
+  await page.getByRole('button', { name: 'Open Mailroom' }).click();
+  const card = page.getByRole('region', { name: 'Shanghai to Shenzhen' });
+  const pill = card.getByRole('button', {
+    name: 'flights.cathaypacific.com +6 more',
+  });
+  const list = card.getByRole('group', { name: 'Links' });
+  const link = list.getByRole('link', { name: /United checked bag/ });
+  await expect(pill).toHaveAttribute('aria-expanded', 'false');
+  await expect(list).toBeHidden();
+
+  await page.clock.install();
+  await pill.hover();
+  await expect(list.getByRole('link')).toHaveCount(7);
+  await expect(pill).toHaveAttribute('aria-expanded', 'true');
+  if (shots) await page.screenshot({ path: `${shots}/72-page-links.png` });
+  // It opens right by the pill, not in a corner of the window.
+  const near = await pill.boundingBox();
+  const box = await list.boundingBox();
+  if (!near || !box) throw new Error('Nothing to measure');
+  expect(Math.abs(box.x - near.x)).toBeLessThan(2);
+  expect(
+    Math.min(
+      Math.abs(near.y - (box.y + box.height)),
+      Math.abs(box.y - (near.y + near.height)),
+    ),
+  ).toBeLessThan(10);
+  // The pointer can cross into the list and rest there.
+  await link.hover();
+  await page.clock.runFor(400);
+  await expect(link).toBeVisible();
+  await expect(link).toHaveAttribute('href', 'https://www.united.com/4');
+  await page.mouse.move(0, 0);
+  await expect(list).toBeHidden();
+
+  // A click keeps it open once the pointer leaves.
+  await pill.click();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(400);
+  await expect(list).toBeVisible();
+  await pill.click();
+  await expect(list).toBeHidden();
+  await page.mouse.move(0, 0);
+
+  await pill.focus();
+  await page.keyboard.press('Enter');
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(list.getByRole('link').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(pill).toBeFocused();
+});

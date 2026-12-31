@@ -2,6 +2,7 @@ import { UnstyledButton } from '@mantine/core';
 import { Button, Buttons } from '@nightwatch/components';
 import type { PageView } from '@nightwatch/shared';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PageLinks } from './page-links.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
 
@@ -118,7 +119,7 @@ export function PageCard({ pageId }: { pageId: string }) {
         <h2>{page.title}</h2>
         {page.summary && <p>{page.summary}</p>}
         <Drawing page={page} trying={look !== undefined} />
-        {(buttons.length > 0 || links.length > 0) && (
+        {buttons.length > 0 && (
           <Buttons>
             {buttons.map((button, index) => (
               <Button
@@ -132,21 +133,9 @@ export function PageCard({ pageId }: { pageId: string }) {
                 {button}
               </Button>
             ))}
-            {links.map(({ label, url }) => (
-              <a
-                key={url}
-                className="nw-button nw-plain"
-                href={url}
-                title={url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {label}
-                <span className="nw-host">{new URL(url).host}</span>
-              </a>
-            ))}
           </Buttons>
         )}
+        <PageLinks links={links} />
       </section>
       <div className="page-foot">
         <span className="nw-grow">
