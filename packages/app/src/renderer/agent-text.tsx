@@ -19,7 +19,8 @@ export const AgentText = ({
 }) => (
   <div className={className} title={title} data-entry={entryId}>
     <Markdown
-      remarkPlugins={[remarkGfm]}
+      // Agents write ~ for “about”, and two of them would strike out a line.
+      remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
       components={{
         a: ({ href, children }) =>
           links ? (
