@@ -4,11 +4,16 @@ import {
   realModels,
   systemClock,
 } from '@nightwatch/daemon';
-import { jobs, type Account, type ModelRef } from '@nightwatch/shared';
+import {
+  jobs,
+  type Account,
+  type ModelEffort,
+  type ModelRef,
+} from '@nightwatch/shared';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { join } from 'node:path';
 import { borrowChatGpt } from './chatgpt.ts';
-import { evalModel, type EvalModel } from './model.ts';
+import { evalModel } from './model.ts';
 import { buildApp, openInApp } from './open.ts';
 import { withProgress } from './progress.ts';
 
@@ -28,6 +33,8 @@ export type Finished = (
 interface RunOptions {
   /** Shows each finished run in the app. */
   open?: boolean;
+  /** How hard the model named here should think. Its own default otherwise. */
+  effort?: ModelEffort | undefined;
   /** Takes the finished run instead of printing its trace. The app must be built. */
   finished?: Finished;
 }
@@ -45,17 +52,17 @@ export interface EvalCase {
   run(context: EvalContext): Promise<void>;
 }
 
-async function chooseModel(h: Harness, given: EvalModel | undefined) {
+async function chooseModel(h: Harness, given: ModelRef | undefined) {
   const { groups } = await h.api.models();
   const installed =
     groups.find(group => group.provider === 'splash')?.models ?? [];
   const [only] = installed;
-  const wanted: EvalModel | undefined =
+  const ref: ModelRef | undefined =
     given ??
     (installed.length === 1 && only
       ? { provider: 'splash', id: only.id }
       : undefined);
-  if (!wanted) {
+  if (!ref) {
     const choices = installed.map(({ id }) => `splash/${id}`).join(', ');
     throw new Error(
       choices
@@ -64,13 +71,12 @@ async function chooseModel(h: Harness, given: EvalModel | undefined) {
     );
   }
   const model = groups
-    .find(group => group.provider === wanted.provider)
-    ?.models.find(({ id, best }) => (wanted.id ? id === wanted.id : best));
+    .find(group => group.provider === ref.provider)
+    ?.models.find(({ id }) => id === ref.id);
   if (model?.ready !== 'yes')
     throw new Error(
-      `${wanted.provider}/${wanted.id ?? 'recommended'} is not available to run. Choose an installed model.`,
+      `${ref.provider}/${ref.id} is not available to run. Choose an installed model.`,
     );
-  const ref: ModelRef = { ...wanted, id: model.id };
   console.log(
     `Loading ${ref.provider}/${ref.id}${ref.effort ? `, ${ref.effort} effort` : ''}…`,
   );
@@ -143,10 +149,12 @@ async function showTrace(h: Harness) {
 async function runCase(
   test: EvalCase,
   model: string | undefined,
-  { open = false, finished }: RunOptions,
+  { open = false, effort, finished }: RunOptions,
 ) {
   const started = performance.now();
-  const ref = model ? evalModel(model) : (test.model ?? undefined);
+  const ref = model
+    ? { ...evalModel(model), ...(effort ? { effort } : {}) }
+    : (test.model ?? undefined);
   const modelSecrets =
     ref?.provider === 'chatgpt' ? await borrowChatGpt() : undefined;
   await using h = await startHarness({

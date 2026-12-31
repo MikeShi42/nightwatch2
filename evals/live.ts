@@ -16,7 +16,7 @@ const usage = `Usage: pnpm eval:live <scenario> [options]
 
   --model <provider/id>         Defaults to the only installed Splash model.
                                 A bare model ID uses Ollama. For server/id, set MODEL_SERVER.
-                                Use chatgpt for the recommended ChatGPT model, or chatgpt/id.
+                                Use chatgpt/id for a ChatGPT model.
   --job <id>                    Starter job for prompt or job (default: inbox).
   --details <text>               Details for the starter job.
   --agent <main|job|id>          Prompt recipient (default: main). Use job for the starter agent.

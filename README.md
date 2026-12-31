@@ -170,10 +170,11 @@ pnpm eval:live approval --decision both
 pnpm eval:live job --job inbox --open
 ```
 
-`--model chatgpt` uses the recommended ChatGPT model with your Nightwatch
-sign-in, or name one with `chatgpt/id`. Runs count toward your plan. Evals only
-borrow the sign-in: they never refresh or change it, so when it has expired they
-ask you to use ChatGPT in Nightwatch first.
+`--model chatgpt/gpt-6.2-sol` uses that ChatGPT model with your Nightwatch
+sign-in. Name an exact model: scores from a moving name can’t be compared. Runs
+count toward your plan. Evals only borrow the sign-in: they never refresh or
+change it, so when it has expired they ask you to use ChatGPT in Nightwatch
+first.
 
 `--open` builds the app and, once a case's checks have run, opens its workspace
 there, marked with an Eval badge, so you can review the report. Failed cases
@@ -192,8 +193,9 @@ accept their existing arguments.
 ### Evals that Claude judges
 
 ```bash
-pnpm eval:judge --model chatgpt
-pnpm eval:judge mixed-inbox quiet-night --model chatgpt --times 3
+pnpm eval:judge
+pnpm eval:judge mixed-inbox quiet-night --times 3
+pnpm eval:judge --model chatgpt/gpt-6-luna --effort low
 ```
 
 Each scenario in `evals/scenarios/judged.ts` sets up made-up accounts, runs one
@@ -203,6 +205,9 @@ or unsure with its evidence. It needs the `claude` command, signed in, and runs
 count toward your Claude plan. The China flights scenario uses the real web. The
 others that search use a made-up one, with known answers and traps such as old
 prices, wrong reviews and pages that don’t open. Add pages with `fillWeb`.
+
+Agents use `chatgpt/gpt-6.2-sol` and the judge is `claude-opus-5-6` unless you
+name others. Every verdict and report says which models made it.
 
 Runs go five at a time on ChatGPT, and one at a time on a model on this Mac.
 `evals/results` keeps each run’s `trace.md`, `chat.png` and `verdict.json`, and
