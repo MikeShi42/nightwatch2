@@ -35,7 +35,6 @@ import {
   type Unsubscribe,
   type UnsubscribeIssue,
 } from './unsubscribe.ts';
-import type { KnownAddresses } from './web/known.ts';
 import type { Pages } from './web/pages.ts';
 import {
   formValues,
@@ -99,7 +98,6 @@ export interface ToolContext {
   mail: () => MailClient;
   calendar: () => CalendarClient;
   pages: Pages;
-  known: KnownAddresses;
   servers: OwnServers;
   catalog: Catalog;
   /** What a new agent can be given. */
@@ -324,17 +322,7 @@ const serverTools = (context: ToolContext, approved: boolean): AnyTool[] => {
     context.servers.tools(id).flatMap(({ action: name, tool: each }) => {
       const action = `${id}.${name}` as ActionId;
       if (accessTo(permissions, action) === 'deny') return [];
-      const learning = {
-        ...each,
-        run: async (call: { data: unknown }) => {
-          const result = await (
-            each.run as (call: { data: unknown }) => Promise<string>
-          )(call);
-          context.known.learn(result);
-          return result;
-        },
-      } as unknown as AnyTool;
-      return [approved ? learning : gated(context, action, learning, inLines)];
+      return [approved ? each : gated(context, action, each, inLines)];
     }),
   );
 };
@@ -448,7 +436,7 @@ export function carriers(
 }
 
 function readTools(context: ToolContext) {
-  const { agentId, mail, run, progress, approvals, known } = context;
+  const { agentId, mail, run, progress, approvals } = context;
   return [
     tool({
       name: 'list_new_email',
@@ -498,7 +486,6 @@ function readTools(context: ToolContext) {
           try {
             const m = await mail().read(id);
             run()?.read.add(id);
-            known.learn(m.text);
             const count = Math.max(1, Math.ceil(m.text.length / EMAIL_PART));
             const which = count > 1 ? ` part="${part} of ${count}"` : '';
             const text =

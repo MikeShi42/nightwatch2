@@ -45,16 +45,14 @@ export interface SearchActivity {
   citations: string[];
 }
 
-// Only trust provider metadata for open_page, never links in generated prose.
 function activity(
   event: unknown,
-  record: (id: string, activity: SearchActivity, urls: string[]) => void,
+  record: (id: string, activity: SearchActivity) => void,
 ) {
   const result = v.safeParse(completed, event);
   if (!result.success) return;
   const { id, output } = result.output.response;
   const steps: WorkStep[] = [];
-  const urls = new Set<string>();
   const citations = new Set<string>();
   for (const item of output) {
     const parsed = v.safeParse(call, item);
@@ -66,7 +64,6 @@ function activity(
         const hit = v.safeParse(source, entry);
         return hit.success ? [hit.output.url] : [];
       });
-      if (!failed) for (const url of sources) urls.add(url);
       steps.push({
         id,
         title: query
@@ -91,7 +88,7 @@ function activity(
     }
   }
   if (steps.length || citations.size)
-    record(id, { steps, citations: [...citations] }, [...urls, ...citations]);
+    record(id, { steps, citations: [...citations] });
 }
 
 const payloadSchema = v.looseObject({

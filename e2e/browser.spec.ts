@@ -63,8 +63,10 @@ const test = base.extend<{
           sent.push(body);
           html('<p>Thanks, we got it.</p>');
         });
+      } else if (path === '/refused') {
+        response.statusCode = 403;
+        html('<p>Access denied</p>');
       } else {
-        response.statusCode = 404;
         html(request.headers.cookie ?? 'No cookies');
       }
     });
@@ -128,6 +130,17 @@ test('never reaches into the user’s own network', async ({ site, web }) => {
   await web.open(`${site.origin}/tent`);
   await expect(web.open(`${site.origin}/file`)).rejects.toThrow('a file');
   expect(site.sent).toEqual([]);
+});
+
+test('a page the site refuses to show counts as failed', async ({
+  site,
+  web,
+}) => {
+  await expect(web.open(`${site.origin}/refused`)).rejects.toThrow(
+    'The site answered with an error (403).',
+  );
+  // One failure says nothing about the next page.
+  expect((await web.open(`${site.origin}/tent`)).title).toBe('Tent shop');
 });
 
 test('fills in and sends a form once', async ({ site, web }) => {

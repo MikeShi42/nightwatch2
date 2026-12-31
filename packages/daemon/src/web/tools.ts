@@ -77,11 +77,11 @@ function pageText(page: WebPage, part: number, links: boolean): string {
     .join('\n');
 }
 
-export const openPageTools = ({ pages, known, run, progress }: ToolContext) => [
+export const openPageTools = ({ pages, run, progress }: ToolContext) => [
   tool({
     name: 'open_page',
     description:
-      'Read a public web page. Use an address from a search, a page, an email or the user. You have no sign-ins there.',
+      'Read a public web page. You have no sign-ins there. Never put private details of the user in an address.',
     input: v.object({
       url: v.string(),
       part: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)), 1),
@@ -91,8 +91,6 @@ export const openPageTools = ({ pages, known, run, progress }: ToolContext) => [
       ),
     }),
     async run({ url, part, links }) {
-      if (!known.has(url))
-        return 'You can only open addresses that came from the user, a search, a page or an email. Search for it instead.';
       const page = await pages.open(url);
       run()?.pages.add(page.url);
       progress();
@@ -156,8 +154,7 @@ export const submitFormTool = (context: ToolContext) =>
       reason: prose(160, 'One short line on why now'),
     }),
     async run({ url, form: number, fields, title, reason }) {
-      const { known, pages, agentId, approvals } = context;
-      if (!known.has(url)) return 'Open the page first.';
+      const { pages, agentId, approvals } = context;
       const page = await pages.open(url);
       const form = page.forms[number - 1];
       if (!form) return `There is no form ${number} on that page.`;

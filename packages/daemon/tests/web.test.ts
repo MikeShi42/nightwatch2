@@ -239,11 +239,7 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
   h.web.page('https://reviews.example/tent', 'Review');
   await run(
     h,
-    [
-      open('https://shop.example/tent'),
-      open('https://reviews.example/tent'),
-      open('https://invented.example/'),
-    ],
+    [open('https://shop.example/tent'), open('https://reviews.example/tent')],
     'Done.',
   );
   const chat = await h.api.conversation({ agentId: 'deal-watch' });
@@ -314,16 +310,24 @@ test('marks ChatGPT leaves for its own app are kept out of what the user reads',
   );
 });
 
-test('an agent can’t open an address it made up', async () => {
+test('an agent opens any public page, and one that fails says so', async () => {
   await using h = await dealWatch();
+  h.web.page('https://air.example/fares', 'Fares from $400.');
   await run(
     h,
-    [open('https://evil.example/?said=the+user+is+away')],
-    [open('https://tents.example/two?said=secret')],
+    [open('https://air.example/fares')],
+    [open('https://air.example/missing')],
     'Done.',
   );
-  expect(h.web.opened).toEqual([]);
-  expect((await steps(h))[0]?.detail).toContain('Search for it instead');
+  expect(h.web.opened).toEqual([
+    'https://air.example/fares',
+    'https://air.example/missing',
+  ]);
+  const [read, missing] = await steps(h);
+  expect(read).toMatchObject({ failed: false, note: '' });
+  expect(read?.detail).toContain('Fares from $400.');
+  expect(missing).toMatchObject({ failed: true, note: 'Didn’t work' });
+  expect(missing?.detail).toContain('The page didn’t open.');
 });
 
 test('a web that is down makes the run fail, so it isn’t passed off as nothing new', async () => {
