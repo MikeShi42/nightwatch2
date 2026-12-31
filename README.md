@@ -18,7 +18,7 @@ pnpm start
 ```
 
 `pnpm fetch-llama` gets llama.cpp, which runs the models Nightwatch downloads.
-You can leave it out if you use Ollama, oMLX, Splash or a cloud model.
+You can leave it out if you use Ollama, Splash or a cloud model.
 
 Nightwatch uses `splash list` to discover installed Splash models. This requires
 Splash 1.9.3 or later.
