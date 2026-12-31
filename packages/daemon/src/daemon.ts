@@ -79,6 +79,7 @@ import { Made } from './made/made.ts';
 import { withLinks } from './links.ts';
 import { pageText, pageView, type StoredPage } from './made/pages.ts';
 import { settingsList } from './settings-list.ts';
+import type { KnownServer } from './known-servers.ts';
 import { KeyNeeded, OwnServers } from './servers.ts';
 import type { Secrets } from './keychain.ts';
 import type { System } from './system.ts';
@@ -126,6 +127,8 @@ export interface DaemonOptions {
   web: Web;
   search?: { secrets: Secrets; request?: typeof fetch };
   servers: {
+    /** The ones on offer, for the user to connect. */
+    known: readonly KnownServer[];
     secrets: Secrets;
     /** Shows the user a server's sign-in page. */
     openPage(url: string): Promise<unknown>;
@@ -1644,6 +1647,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         name,
         address: new URL(url).hostname,
       })),
+      offers: servers
+        .offers()
+        .map(({ name, note, url }) => ({ name, note, address: url })),
       agents: ids.map(id => ({
         id,
         name: files.agent(id).name,

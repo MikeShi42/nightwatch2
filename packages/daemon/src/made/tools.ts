@@ -216,7 +216,7 @@ export function buildTools(
     }),
     tool({
       name: 'show_page',
-      description: `Show the user a report, plan or comparison as a page, written in MDX. Use it when a few lines won’t do. Finish checking your facts first, then call it once for each report, because every call shows the user another page. To correct or update a page you already showed, call it again with replaces, and they see only the new version.`,
+      description: `Show the user a report, plan or comparison as a page, written in MDX. Use it when a few lines won’t do. Link each fact from the web to the page it came from, right where you state it. Finish checking your facts first, then call it once for each report, because every call shows the user another page. To correct or update a page you already showed, call it again with replaces, and they see only the new version.`,
       input: v.object({
         name: prose(50, 'What it is. Example: December report'),
         headline: prose(
@@ -251,7 +251,7 @@ export function buildTools(
           v.maxLength(40_000),
           v.description(
             [
-              'The page below the headline, in MDX: Markdown for words, lists and tables, with components between them for numbers and charts, such as <Stats items={[{ value: 96, name: "Left" }]} />. Give components plain values only. No imports, variables or code. Link to sources inline, where you use them. Only https links open.',
+              'The page below the headline, in MDX: Markdown for words, lists and tables, with components between them for numbers and charts, such as <Stats items={[{ value: 96, name: "Left" }]} />. Give components plain values only. No imports, variables or code. Link to sources inline, where you use them, as in “From $962 ([Cathay Pacific](https://…))”. Only https links open.',
               'Components, with what they take:',
               ...READY_LINES,
               ...mine,

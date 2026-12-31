@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createDaemon,
+  knownServers,
   serve,
   type Daemon,
   type DaemonOptions,
+  type KnownServer,
 } from '@nightwatch/daemon';
 import type { AppState, HeldAction } from '@nightwatch/shared';
 import { FakeCalendar } from './calendar.ts';
@@ -55,6 +57,8 @@ export async function startHarness({
   const secrets = new Map<string, string>();
   /** Sign-in pages shown to the user. */
   const shown: string[] = [];
+  /** The built-in servers on offer. Tests can add their own. */
+  const known: KnownServer[] = [...knownServers];
   const options: DaemonOptions = {
     home: join(root, 'home'),
     data: join(root, 'data'),
@@ -63,6 +67,7 @@ export async function startHarness({
     models: model,
     web,
     servers: {
+      known,
       secrets: {
         read: name => Promise.resolve(secrets.get(name)),
         write(name, value) {
@@ -110,6 +115,7 @@ export async function startHarness({
     web,
     secrets,
     shown,
+    known,
     get daemon() {
       return daemon;
     },

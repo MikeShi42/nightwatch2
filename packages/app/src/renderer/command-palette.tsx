@@ -89,8 +89,10 @@ function pageChoices(state: AppState): Choice[] {
     {
       id: 'connections',
       label: 'Connections',
-      words:
+      words: [
         'settings gmail google calendar mcp servers accounts web search duckduckgo parallel exa api key',
+        ...[...state.offers, ...state.servers].map(({ name }) => name),
+      ].join(' '),
       to: { page: 'connections' },
     },
     ...(state.archived.length

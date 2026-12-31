@@ -15,6 +15,7 @@ import { listen } from './socket.ts';
 import { macSystem } from './system.ts';
 import { HiddenBrowser } from './web/browser.ts';
 import { keychain } from './keychain.ts';
+import { knownServers } from './known-servers.ts';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -36,6 +37,7 @@ export const realParts = (
   }),
   search: { secrets: keychain('nightwatch:search') },
   servers: {
+    known: knownServers,
     secrets: keychain('nightwatch:server'),
     openPage: url => exec('open', [url]),
   },

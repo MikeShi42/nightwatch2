@@ -100,16 +100,18 @@ export function OneLine({
 }
 
 export const GeminiKey = ({
+  action = 'Add key',
   onDone,
   onCancel,
 }: {
+  action?: string;
   onDone: () => Promise<unknown>;
   onCancel: () => void;
 }) => (
   <OneLine
     label="Your Gemini API key"
     placeholder="Paste your key"
-    action="Add key"
+    action={action}
     secret
     onSend={async key => {
       await call('addGeminiKey', { key });

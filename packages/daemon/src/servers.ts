@@ -24,6 +24,7 @@ import { MOST_NAME, MOST_TEXT, type OwnServer } from '@nightwatch/shared';
 import type { ActionGroup, ConnectionInfo } from './actions.ts';
 import type { Files } from './files.ts';
 import type { Secrets } from './keychain.ts';
+import type { KnownServer } from './known-servers.ts';
 import type { Store } from './store.ts';
 import { clip, type AnyTool } from './tool.ts';
 
@@ -80,6 +81,7 @@ export function serverUrl(address: string): string {
 export class OwnServers {
   #files: Files;
   #store: Store;
+  #known: readonly KnownServer[];
   #secrets: Secrets;
   #openPage: (url: string) => Promise<unknown>;
   #clients = new Map<string, Promise<McpClient>>();
@@ -87,16 +89,24 @@ export class OwnServers {
   constructor(options: {
     files: Files;
     store: Store;
+    known: readonly KnownServer[];
     secrets: Secrets;
     openPage: (url: string) => Promise<unknown>;
   }) {
     this.#files = options.files;
     this.#store = options.store;
+    this.#known = options.known;
     this.#secrets = options.secrets;
     this.#openPage = options.openPage;
   }
 
   list = (): OwnServer[] => this.#files.settings().connections.servers;
+
+  /** The built-in ones the user hasn't added. */
+  offers = (): KnownServer[] => {
+    const added = new Set(this.list().map(({ url }) => url));
+    return this.#known.filter(({ url }) => !added.has(url));
+  };
 
   #tools = (id: string) => this.#store.get<KnownTool[]>(`tools:${id}`, []);
 
@@ -132,7 +142,10 @@ export class OwnServers {
         const { serverInfo } = client;
         const host = new URL(url).hostname;
         const name = clip(
-          serverInfo?.title ?? serverInfo?.name ?? host,
+          this.#known.find(known => known.url === url)?.name ??
+            serverInfo?.title ??
+            serverInfo?.name ??
+            host,
           MOST_NAME,
         );
         this.#files.updateSettings(settings => ({

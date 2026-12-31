@@ -313,6 +313,8 @@ export interface AppState {
   connecting: Account | 'server' | null;
   /** MCP servers the user added. */
   servers: { id: string; name: string; address: string }[];
+  /** Built-in MCP servers not added yet. `address` is what adds one. */
+  offers: { name: string; note: string; address: string }[];
   agents: AgentSummary[];
   /** Newest first. */
   archived: ArchivedAgent[];

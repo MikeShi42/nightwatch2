@@ -93,6 +93,7 @@ export function Connections({
   const more = accounts.filter(
     ({ id, name, note }) => !state[id] && wanted(name, note),
   );
+  const offers = state.offers.filter(({ name, note }) => wanted(name, note));
   return (
     <div className="scroll">
       <div ref={content} className="column connections settings-controls">
@@ -123,15 +124,20 @@ export function Connections({
             ))}
           </section>
         )}
-        {more.length > 0 && (
+        {more.length + offers.length > 0 && (
           <section className="rows">
             <h2>Add one</h2>
             {more.map(account => (
               <ToConnect key={account.id} {...account} state={state} />
             ))}
+            {offers.map(offer => (
+              <ToConnectServer key={offer.address} {...offer} state={state} />
+            ))}
           </section>
         )}
-        {!shown.length && !more.length && <p>Nothing matches.</p>}
+        {!shown.length && !more.length && !offers.length && (
+          <p>Nothing matches.</p>
+        )}
         <AddServer state={state} />
       </div>
     </div>
@@ -272,6 +278,132 @@ function ToConnect(props: {
   );
 }
 
+/** Adding a server, which may turn out to want a key. */
+function useAddServer() {
+  const [key, setKey] = useState('');
+  /** Why it wants a key, once it has said so. */
+  const [needsKey, setNeedsKey] = useState<string | null>(null);
+  const { busy, problem, act } = useAction();
+  return {
+    key,
+    setKey,
+    needsKey,
+    busy,
+    problem,
+    forgetKey: () => {
+      setKey('');
+      setNeedsKey(null);
+    },
+    add: (address: string, added?: () => void) => {
+      act(async () => {
+        const answer = await call('addServer', {
+          address,
+          ...(needsKey && key ? { key } : {}),
+        });
+        setNeedsKey(answer.needsKey);
+        setKey('');
+        if (!answer.needsKey) added?.();
+      });
+    },
+  };
+}
+
+/** A built-in server. It signs in on its own page, or takes a key. */
+function ToConnectServer(props: {
+  name: string;
+  note: string;
+  address: string;
+  state: AppState;
+}) {
+  const { name, note, address, state } = props;
+  const { key, setKey, needsKey, busy, problem, forgetKey, add } =
+    useAddServer();
+  const connect = useRef<HTMLButtonElement>(null);
+  const keyField = useRef<HTMLInputElement>(null);
+  const opened = useRef(false);
+  useEffect(() => {
+    // What had the focus is gone or was switched off, so hand it on.
+    if (opened.current && !busy && document.activeElement === document.body)
+      (keyField.current ?? connect.current)?.focus();
+    opened.current = busy || needsKey !== null;
+  }, [busy, needsKey]);
+  const cancel = (
+    <Button
+      kind="quiet"
+      autoFocus={!needsKey}
+      onClick={() => {
+        if (busy) void call('cancelConnect');
+        else forgetKey();
+      }}
+    >
+      Cancel
+    </Button>
+  );
+  return (
+    <div className="connection" role="group" aria-label={name}>
+      <div className="connection-row">
+        <span className="nw-grow">
+          <strong>{name}</strong>
+          <small>
+            {busy
+              ? 'Connecting. If a sign-in page opened in your browser, finish there.'
+              : note}
+          </small>
+        </span>
+        {!needsKey &&
+          (busy ? (
+            cancel
+          ) : (
+            <Button
+              ref={connect}
+              disabled={state.connecting !== null}
+              onClick={() => {
+                add(address);
+              }}
+            >
+              Connect
+            </Button>
+          ))}
+      </div>
+      {needsKey && (
+        <form
+          className="connection-form"
+          onSubmit={event => {
+            event.preventDefault();
+            if (key.trim()) add(address);
+          }}
+        >
+          <TextField
+            ref={keyField}
+            type="password"
+            aria-label={`Key for ${name}`}
+            placeholder="Key"
+            autoFocus
+            value={key}
+            disabled={busy}
+            onChange={event => {
+              setKey(event.target.value);
+            }}
+          />
+          <Button
+            kind="main"
+            type="submit"
+            disabled={busy || state.connecting !== null}
+          >
+            Connect
+          </Button>
+          {cancel}
+        </form>
+      )}
+      {(problem ?? needsKey) && !busy && (
+        <p className="nw-problem" role="alert">
+          {problem ?? needsKey}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Everything else there is to connect, for whoever wants more than the job
  * needs. What is ticked, the new agent can use.
@@ -337,6 +469,9 @@ export function MoreConnections({
             .map(account => (
               <ToConnect key={account.id} {...account} state={state} />
             ))}
+          {state.offers.map(offer => (
+            <ToConnectServer key={offer.address} {...offer} state={state} />
+          ))}
           <AddServer
             state={state}
             note="Your agent asks you before each thing it does with a server of yours."
@@ -355,10 +490,8 @@ function AddServer({
   note?: string;
 }) {
   const [address, setAddress] = useState('');
-  const [key, setKey] = useState('');
-  /** Why it wants a key, once it has said so. */
-  const [needsKey, setNeedsKey] = useState<string | null>(null);
-  const { busy, problem, act } = useAction();
+  const { key, setKey, needsKey, busy, problem, forgetKey, add } =
+    useAddServer();
   const waiting = busy && state.connecting === 'server';
   return (
     <section className="rows">
@@ -367,16 +500,10 @@ function AddServer({
         className="connection-form"
         onSubmit={event => {
           event.preventDefault();
-          if (!address.trim()) return;
-          act(async () => {
-            const answer = await call('addServer', {
-              address,
-              ...(needsKey && key ? { key } : {}),
+          if (address.trim())
+            add(address, () => {
+              setAddress('');
             });
-            setNeedsKey(answer.needsKey);
-            setKey('');
-            if (!answer.needsKey) setAddress('');
-          });
         }}
       >
         <TextField
@@ -386,7 +513,7 @@ function AddServer({
           disabled={busy}
           onChange={event => {
             setAddress(event.target.value);
-            setNeedsKey(null);
+            forgetKey();
           }}
         />
         {needsKey && (

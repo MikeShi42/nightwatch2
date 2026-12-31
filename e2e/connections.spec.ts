@@ -150,3 +150,45 @@ test('add a server of your own, switch it on for an agent, and take it away', as
   await expect(server).toBeHidden();
   expect(night.api.state().servers).toEqual([]);
 });
+
+test('connect a built-in server from the keyboard, with a key if it wants one', async ({
+  night,
+  open,
+}) => {
+  await using tasks = await tasksServer({ key: 'k-123' });
+  night.known.push({
+    name: 'Chores',
+    note: 'Your chores.',
+    url: tasks.address,
+  });
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const page = await open();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Search connections' });
+  await search.fill('monarch');
+  const monarch = page.getByRole('group', { name: 'Monarch', exact: true });
+  await expect(monarch.getByRole('button', { name: 'Connect' })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/70-monarch.png` });
+  await search.fill('');
+
+  const chores = page.getByRole('group', { name: 'Chores', exact: true });
+  const connect = chores.getByRole('button', { name: 'Connect' });
+  await connect.press('Enter');
+  const key = chores.getByLabel('Key for Chores');
+  await expect(key).toBeFocused();
+  await expect(chores.getByRole('alert')).toContainText('needs a key');
+  await chores.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(key).toHaveCount(0);
+  await expect(connect).toBeFocused();
+
+  await connect.press('Enter');
+  await key.fill('k-123');
+  await key.press('Enter');
+  const row = chores.getByRole('button', { name: 'Chores', exact: true });
+  await expect(row).toBeVisible();
+  await expect(connect).toHaveCount(0);
+  await row.press('Enter');
+  await chores.getByRole('button', { name: 'Remove' }).press('Enter');
+  await expect(connect).toBeVisible();
+});
