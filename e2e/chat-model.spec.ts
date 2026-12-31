@@ -41,7 +41,7 @@ test('change the model from the chat without leaving it', async ({
   await expect(menu).toBeHidden();
   await expect
     .poll(() => night.api.state().model)
-    .toMatchObject({ provider: 'chatgpt', id: 'best' });
+    .toMatchObject({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   await expect(
     composer.getByRole('button', { name: 'Reasoning effort, Default' }),
   ).toBeVisible();

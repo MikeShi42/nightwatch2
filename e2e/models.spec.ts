@@ -130,6 +130,22 @@ test('signing in to ChatGPT finishes setup’s first step', async ({
   await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
 });
 
+test('setup names the ChatGPT model it starts with and saves it', async ({
+  night,
+  open,
+}) => {
+  night.model.signedIn.add('chatgpt');
+  const page = await open();
+  await page.getByRole('button', { name: /^ChatGPT/ }).click();
+  await expect(page.getByText('Starts with GPT-6.2 Sol.')).toBeVisible();
+  await page.getByRole('button', { name: 'Use ChatGPT' }).press('Enter');
+  await expect(page.getByText('Hi, I’m Main.')).toBeVisible();
+  expect(night.api.state().model).toMatchObject({
+    provider: 'chatgpt',
+    id: 'gpt-6.2-sol',
+  });
+});
+
 test('find and switch models in Settings', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup();
