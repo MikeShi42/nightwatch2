@@ -80,8 +80,6 @@ export interface UsageQuarter extends TokenCount {
   quarter: number;
 }
 
-const usageQuartersBackfilled = 'usageQuartersBackfilled';
-
 /** Everything that changes while agents work. */
 export class Store {
   #db: DatabaseSync;
@@ -336,7 +334,7 @@ export class Store {
       .run(error, at, id);
   }
 
-  addUsage(use: UsageRow, quarter?: number) {
+  addUsage(use: UsageRow, quarter: number) {
     const daily = this.#db.prepare(
       `INSERT INTO usage
        (day, agent_id, agent, provider, model, input, cached, output)
@@ -355,10 +353,6 @@ export class Store {
         use.model,
         ...counts,
       );
-    if (quarter === undefined) {
-      saveDay();
-      return;
-    }
     this.#usageTransaction(() => {
       saveDay();
       this.#writeQuarter.run(use.day, quarter, ...counts);
@@ -374,22 +368,6 @@ export class Store {
       this.#db.exec('ROLLBACK');
       throw error;
     }
-  }
-
-  /** Save recovered usage once, before new model calls start recording quarters. */
-  startUsageQuarters(
-    start: Pick<UsageQuarter, 'day' | 'quarter'>,
-    recover: () => UsageQuarter[],
-  ): Pick<UsageQuarter, 'day' | 'quarter'> {
-    const saved = this.get<typeof start | null>(usageQuartersBackfilled, null);
-    if (saved) return saved;
-    const recovered = recover();
-    this.#usageTransaction(() => {
-      for (const { day, quarter, input, cached, output } of recovered)
-        this.#writeQuarter.run(day, quarter, input, cached, output);
-      this.set(usageQuartersBackfilled, start);
-    });
-    return start;
   }
 
   usageQuarters = (from: string, through: string): UsageQuarter[] =>
@@ -468,7 +446,7 @@ export class Store {
   /** Tokens stay counted. They were used, whatever happens to the agents. */
   clear() {
     this.#db.exec(
-      `DELETE FROM held; DELETE FROM runs; DELETE FROM facts WHERE key != '${usageQuartersBackfilled}';
+      `DELETE FROM held; DELETE FROM runs; DELETE FROM facts;
        DELETE FROM edits; DELETE FROM versions; DELETE FROM pages;`,
     );
   }

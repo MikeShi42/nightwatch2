@@ -62,12 +62,6 @@ export class Files {
   constructor(home: string) {
     this.home = home;
     mkdirSync(join(home, 'agents'), { recursive: true, mode: 0o700 });
-    // What the archive was called before 28 December 2026.
-    if (
-      existsSync(join(home, 'removed')) &&
-      !existsSync(join(home, 'archived'))
-    )
-      renameSync(join(home, 'removed'), join(home, 'archived'));
   }
 
   problems = (): Problem[] => [...this.#problems.values()];

@@ -487,7 +487,6 @@ export interface TokenHistory {
   /** Inclusive local calendar dates. */
   from: string;
   through: string;
-  trackingFrom: { day: string; quarter: number };
   days: {
     day: string;
     total: number;
