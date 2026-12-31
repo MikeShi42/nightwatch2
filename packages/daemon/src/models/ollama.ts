@@ -1,3 +1,4 @@
+import { ModelEffortSchema, type ModelEffort } from '@nightwatch/shared';
 import * as v from 'valibot';
 import { ask, postJson } from './http.ts';
 import { localProvider } from './local-provider.ts';
@@ -16,6 +17,13 @@ const TagsSchema = v.object({
     }),
   ),
 });
+const ShownSchema = v.object({
+  capabilities: v.optional(v.array(v.string()), []),
+  /** Left out when Ollama doesn't know what the model accepts. */
+  thinking: v.optional(
+    v.object({ values: v.array(v.union([v.boolean(), v.string()])) }),
+  ),
+});
 const LoadedSchema = v.object({
   models: v.array(
     v.object({ name: v.string(), context_length: v.optional(v.number()) }),
@@ -32,6 +40,18 @@ export function modelLabel(id: string): string {
     .join(' ');
   const effective = /^(e\d+b)/i.exec(tag)?.[1]?.toUpperCase();
   return [title, effective ?? size].filter(Boolean).join(' ');
+}
+
+/** The levels to choose from. Models that only think or don't get "off". */
+function effortsOf({
+  capabilities,
+  thinking,
+}: v.InferOutput<typeof ShownSchema>): ModelEffort[] {
+  if (!capabilities.includes('thinking')) return [];
+  const values = thinking?.values ?? [false];
+  return [
+    ...new Set(values.map(value => (value === false ? 'off' : value))),
+  ].filter(value => v.is(ModelEffortSchema, value));
 }
 
 /** Models in Ollama on this Mac. Cloud models it lists are left out. */
@@ -71,12 +91,19 @@ export function ollama(
           })),
       };
     },
-    async open(id, startup) {
+    async open(id, startup, effort) {
       const label = modelLabel(id);
       const isModel = ({ name }: { name: string }) => name === id;
       const missing = `${label} is no longer in Ollama.`;
       if (!(await connection.open(startup)).some(isModel))
         throw new Error(missing);
+      // Reads its details without loading it.
+      const shown = await ask(
+        'Ollama',
+        `${url}/api/show`,
+        ShownSchema,
+        postJson({ model: id }, 5000),
+      );
       await ask(
         'Ollama',
         `${url}/api/generate`,
@@ -89,6 +116,7 @@ export function ollama(
       return {
         id,
         label,
+        efforts: effortsOf(shown),
         provider: localProvider({
           place: 'ollama',
           name: 'Ollama',
@@ -96,7 +124,7 @@ export function ollama(
           label,
           contextWindow: loaded?.context_length ?? 4096,
           address: connection.address(startup, isModel, missing),
-          params: { think: false, reasoning_effort: 'none' },
+          effort,
         }),
       };
     },

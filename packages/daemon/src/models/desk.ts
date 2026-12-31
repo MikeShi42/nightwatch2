@@ -10,7 +10,12 @@ import {
   type SimpleStreamOptions,
   type TranscriptContext,
 } from '@earendil-works/pi-ai';
-import type { Download, ModelList, ModelRef } from '@nightwatch/shared';
+import type {
+  Download,
+  ModelEffort,
+  ModelList,
+  ModelRef,
+} from '@nightwatch/shared';
 import { accessTo } from '../actions.ts';
 import { hostedSearch, type SearchActivity } from '../web/openai-search.ts';
 import type { Clock } from '../clock.ts';
@@ -47,6 +52,8 @@ export interface ReplyUse {
 /** Every agent's instructions, and its helper's, start with who it is. */
 const idIn = (text: string) => /^You are [^\n]*\[([\w-]+)\]/.exec(text)?.[1];
 
+const effortsKey = (provider: string, id: string) =>
+  `efforts:${provider}/${id}`;
 const keyOf = ({ provider, id }: ModelRef) => `${provider}/${id}`;
 const serverKeyOf = (ref: ModelRef, settings: ModelSettings) =>
   ref.provider === 'server'
@@ -156,7 +163,14 @@ export class ModelDesk {
           group.provider === 'gemini' && group.signedIn && spent >= 0.005
             ? `${group.note}, $${spent.toFixed(2)} this month`
             : group.note,
-        models: group.models.map(model => {
+        models: group.models.map(listed => {
+          const efforts =
+            listed.efforts ??
+            this.#store.get<ModelEffort[] | null>(
+              effortsKey(group.provider, listed.id),
+              null,
+            );
+          const model = efforts ? { ...listed, efforts } : listed;
           const speed = this.#store.get<number>(
             `speed:${group.provider}/${model.id}`,
             0,
@@ -188,7 +202,7 @@ export class ModelDesk {
   async choose(ref: ModelRef, manual = false) {
     const settings = this.#files.settings();
     const findGroup = async () =>
-      (await this.#source.list(settings)).groups.find(
+      (await this.list()).groups.find(
         ({ provider }) => provider === ref.provider,
       );
     let group = await findGroup();
@@ -231,16 +245,20 @@ export class ModelDesk {
   async #open(ref: ModelRef, manual = false) {
     const settings = this.#files.settings();
     const serverKey = serverKeyOf(ref, settings);
-    const { provider, id, label } = await this.#source.open(ref, settings, {
-      manual,
-      automatic: () => {
-        const current = this.#files.settings();
-        return (
-          current.autoStartModelServer &&
-          serverKeyOf(ref, current) === serverKey
-        );
+    const { provider, id, label, efforts } = await this.#source.open(
+      ref,
+      settings,
+      {
+        manual,
+        automatic: () => {
+          const current = this.#files.settings();
+          return (
+            current.autoStartModelServer &&
+            serverKeyOf(ref, current) === serverKey
+          );
+        },
       },
-    });
+    );
     const observed = this.#observed(ref, provider, label);
     this.#useProvider(observed);
     this.#loaded.setProvider(observed);
@@ -251,6 +269,7 @@ export class ModelDesk {
       model: this.#loaded.getModel(provider.id, id),
     };
     this.#store.set('modelLabel', label);
+    if (efforts) this.#store.set(effortsKey(ref.provider, ref.id), efforts);
     this.#files.clearProblem('model');
   }
 

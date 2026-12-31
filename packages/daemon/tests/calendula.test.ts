@@ -18,6 +18,26 @@ test('it lists what really happens on those days', async () => {
   ]);
 });
 
+test('it finds events by name across a whole year', async () => {
+  await using box = await calendarFixture();
+  const search = async (words: string) =>
+    (
+      await calendula(box.account).search({
+        words,
+        from: '2026-11-27',
+        to: '2027-12-28',
+      })
+    ).map(({ title, start }) => [title, start]);
+  expect(await search('review design')).toEqual([
+    ['Design review', '2026-12-31T14:00'],
+  ]);
+  expect((await search('standup')).slice(0, 2)).toEqual([
+    ['Standup', '2026-12-28T09:00'],
+    ['Standup', '2027-01-01T09:00'],
+  ]);
+  expect(await search('lunch')).toEqual([]);
+});
+
 test('it reads who is invited', async () => {
   await using box = await calendarFixture();
   const calendar = calendula(box.account);

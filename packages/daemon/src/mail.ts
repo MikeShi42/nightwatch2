@@ -24,9 +24,23 @@ export interface MailMessage extends MailSummary {
   unsubscribe: UnsubscribeCheck | null;
 }
 
+/** One page of the inbox, newest first. */
+export interface MailFilter {
+  since?: number;
+  query?: string;
+  /** Counted from 1. */
+  page: number;
+  size: number;
+}
+
+export interface MailPage {
+  emails: MailSummary[];
+  more: boolean;
+}
+
 /** What agents' tools need from a mailbox. Ids are for the inbox. */
 export interface MailClient {
-  list(filter: { since?: number; query?: string }): Promise<MailSummary[]>;
+  list(filter: MailFilter): Promise<MailPage>;
   read(
     id: string,
     options?: { verifyUnsubscribe?: boolean },

@@ -1,6 +1,6 @@
 import type { CalendarDetails } from '@nightwatch/daemon';
 import type { Schedule, Settings } from '@nightwatch/shared';
-import type { Harness } from '@nightwatch/testkit';
+import { pageOf, type Harness } from '@nightwatch/testkit';
 import { existsSync, readdirSync } from 'node:fs';
 import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -87,17 +87,18 @@ async function fill(h: Harness, folder: string) {
   h.mail.known = new Set(known.map(address => address.toLowerCase()));
   const all = h.mail.list.bind(h.mail);
   const fresh = new Set(messages.filter(each => each.new).map(({ id }) => id));
-  h.mail.list = async ({ since, query }) => {
-    const found = await all({});
+  h.mail.list = async ({ since, query, page, size }) => {
+    const { emails } = await all({ page: 1, size: h.mail.inbox.length });
     const matching = new Set(
       h.mail.inbox
         .filter(message => !query || matchesSearch(message, query))
         .map(({ id }) => id),
     );
     // What counted as new depended on earlier runs, which aren't replayed.
-    return found.filter(
+    const found = emails.filter(
       ({ id }) => matching.has(id) && (since === undefined || fresh.has(id)),
     );
+    return pageOf(found, page, size);
   };
   h.calendar.events = await readJson<CalendarDetails[]>(
     join(folder, 'calendar.json'),

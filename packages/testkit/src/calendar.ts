@@ -1,4 +1,8 @@
-import type { CalendarClient, CalendarDetails } from '@nightwatch/daemon';
+import {
+  isNamed,
+  type CalendarClient,
+  type CalendarDetails,
+} from '@nightwatch/daemon';
 
 const review: CalendarDetails = {
   id: 'review',
@@ -46,6 +50,17 @@ export class FakeCalendar implements CalendarClient {
         ({ start }) => start.slice(0, 10) >= from && start.slice(0, 10) <= to,
       ),
     );
+  }
+
+  async search({
+    words,
+    ...days
+  }: {
+    words: string;
+    from: string;
+    to: string;
+  }) {
+    return (await this.list(days)).filter(({ title }) => isNamed(title, words));
   }
 
   read(id: string) {

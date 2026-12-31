@@ -66,6 +66,21 @@ async function dayPasses(h: Harness) {
   h.clock.sleepUntil(next);
 }
 
+test('a question and a fact on one topic never replace each other', async () => {
+  await using h = await ready();
+  const topic = 'briefing';
+  await run(h, 'Mailroom', ask({ topic, title: 'Join it?' }), 'OK.');
+  await run(h, 'Mailroom', tell({ topic, title: 'Tuesday' }), 'OK.');
+  expect(seen(h)).toContain('Not added: it would replace “Join it?”');
+  await run(h, 'Mailroom', tell({ topic: 'day', title: 'Tuesday' }), 'OK.');
+  const items = await run(h, 'Mailroom', ask({ topic: 'day' }), 'OK.');
+  expect(seen(h)).toContain('Not added: it would replace “Tuesday”');
+  expect(items.map(({ title }) => title).toSorted()).toEqual([
+    'Join it?',
+    'Tuesday',
+  ]);
+});
+
 test('a newer item on a topic takes the place of the old one', async () => {
   await using h = await ready();
   await run(h, 'Mailroom', tell(), 'OK.');

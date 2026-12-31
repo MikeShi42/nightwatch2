@@ -13,13 +13,10 @@ import {
   type ResolveDkimKey,
   type UnsubscribeCheck,
 } from './unsubscribe.ts';
-import type { MailAddress, MailClient, MailSummary } from './mail.ts';
+import type { MailAddress, MailClient } from './mail.ts';
 
 const exec = promisify(execFile);
 const DAY = 24 * 60 * 60_000;
-const PAGE = 100;
-/** Enough for a very busy week, and an end to the loop. */
-const MOST = 500;
 
 const AddressSchema = v.object({
   name: v.optional(v.nullable(v.string())),
@@ -127,14 +124,14 @@ export function himalaya(
     }
   }
 
-  const search = async (mailbox: string, query: string, page = 1) =>
+  const search = async (mailbox: string, query: string, page = 1, size = 100) =>
     v.parse(
       EnvelopesSchema,
       JSON.parse(
         (
           await command([
             ...['envelope', 'search', '--mailbox', mailbox],
-            ...['--page', String(page), '--page-size', String(PAGE)],
+            ...['--page', String(page), '--page-size', String(size)],
             ...['--', query],
           ])
         ).toString('utf8'),
@@ -179,7 +176,7 @@ export function himalaya(
     });
 
   return {
-    async list({ since, query }) {
+    async list({ since, query, page, size }) {
       const conditions = [
         // Whole days only, so it asks for one more and trims below.
         since === undefined
@@ -191,26 +188,27 @@ export function himalaya(
       ]
         .filter(Boolean)
         .join(' and ');
-      const found: MailSummary[] = [];
-      for (let page = 1; found.length < MOST; page += 1) {
-        const envelopes = await search(
-          'inbox',
-          `${conditions} order by date desc`.trim(),
-          page,
-        );
-        for (const { id, subject, from, date } of envelopes)
-          found.push({
+      const envelopes = await search(
+        'inbox',
+        `${conditions} order by date desc`.trim(),
+        page,
+        size,
+      );
+      // One without a readable date is kept, so it can't be missed.
+      const old = (date: string | null) =>
+        since !== undefined && Date.parse(date ?? '') < since;
+      return {
+        emails: envelopes
+          .filter(({ date }) => !old(date))
+          .map(({ id, subject, from, date }) => ({
             id,
             subject: subject.slice(0, 500),
             from: person(from[0] ?? { email: '' }),
             date: date ?? '',
-          });
-        if (envelopes.length < PAGE) break;
-      }
-      return since === undefined
-        ? found
-        : // One without a readable date is kept, so it can't be missed.
-          found.filter(({ date }) => !(Date.parse(date) < since));
+          })),
+        // Newest first, so nothing after an old one is wanted.
+        more: envelopes.length === size && !old(envelopes.at(-1)?.date ?? null),
+      };
     },
 
     async read(id, options) {

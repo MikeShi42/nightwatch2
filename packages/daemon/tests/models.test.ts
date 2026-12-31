@@ -8,17 +8,15 @@ import {
   CloudModels,
   download,
   Llama,
-  lmStudio,
   modelLabel,
   ollama,
-  omlx,
   otherServer,
   realModels,
   serverAddress,
   Splash,
   type Secrets,
 } from '@nightwatch/daemon';
-import type { ModelFile } from '@nightwatch/shared';
+import type { ModelEffort, ModelFile } from '@nightwatch/shared';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -96,6 +94,68 @@ test('only models that run here and can use tools are offered', async () => {
 });
 
 test.each([
+  {
+    name: 'its own levels',
+    capabilities: ['completion', 'tools', 'thinking'],
+    thinking: { values: [false, 'low', 'medium', 'max'], default: 'medium' },
+    efforts: ['off', 'low', 'medium', 'max'],
+  },
+  {
+    name: 'levels but no way to turn it off',
+    capabilities: ['completion', 'tools', 'thinking'],
+    thinking: { values: ['low', 'medium', 'high'], default: 'medium' },
+    efforts: ['low', 'medium', 'high'],
+  },
+  {
+    name: 'only on and off',
+    capabilities: ['completion', 'tools', 'thinking'],
+    thinking: { values: [false, true], default: true },
+    efforts: ['off'],
+  },
+  {
+    name: 'no details',
+    capabilities: ['completion', 'tools', 'thinking'],
+    efforts: ['off'],
+  },
+  {
+    name: 'no thinking',
+    capabilities: ['completion', 'tools'],
+    thinking: { values: [false], default: false },
+    efforts: [],
+  },
+])(
+  'an Ollama model with $name offers $efforts',
+  async ({ efforts, ...shown }) => {
+    const { url } = await serve(
+      answer({
+        '/api/tags': {
+          models: [
+            {
+              name: 'small:4b',
+              size: 5e9,
+              details: { format: 'gguf' },
+              capabilities: shown.capabilities,
+            },
+          ],
+        },
+        '/api/show': shown,
+        '/api/generate': {},
+        '/api/ps': { models: [{ name: 'small:4b', context_length: 32_768 }] },
+      }),
+    );
+    const params = async (effort?: ModelEffort) =>
+      (
+        await ollama(url).open('small:4b', undefined, effort)
+      ).provider.getModels()[0]?.samplingParams;
+    expect((await ollama(url).open('small:4b')).efforts).toEqual(efforts);
+    // Without a choice, Ollama decides.
+    expect(await params()).toBeUndefined();
+    expect(await params('off')).toEqual({ reasoning_effort: 'none' });
+    expect(await params('max')).toEqual({ reasoning_effort: 'max' });
+  },
+);
+
+test.each([
   ['qwen3.8:27b-mlx', 'Qwen3.8 27B'],
   ['gemma4:e4b', 'Gemma4 E4B'],
   ['nanbeige/Nanbeige4.3-3B:q4_k_m', 'Nanbeige4.3 3B'],
@@ -103,47 +163,12 @@ test.each([
   expect(modelLabel(id)).toBe(label);
 });
 
-test('another program on oMLX’s port is not taken for oMLX', async () => {
-  const mine = { id: 'Qwen3.8-27B-4bit', owned_by: 'omlx', model_type: 'llm' };
-  const omlxServer = await serve(
-    answer({
-      '/v1/models': {
-        data: [
-          mine,
-          { id: 'words', owned_by: 'omlx', model_type: 'embedding' },
-        ],
-      },
-    }),
-  );
-  const other = await serve(
-    answer({ '/v1/models': { data: [{ id: 'x', owned_by: 'splash' }] } }),
-  );
-  const found = await omlx(omlxServer.url).list();
-  expect(found?.models.map(({ id }) => id)).toEqual(['Qwen3.8-27B-4bit']);
-  expect(await omlx(other.url).list()).toBeNull();
-});
-
 test('a model with too little room says so before any agent uses it', async () => {
   const { url } = await serve(
-    answer({
-      '/api/v0/models': {
-        data: [
-          {
-            id: 'small',
-            type: 'llm',
-            capabilities: ['tool_use'],
-            loaded_context_length: 4096,
-          },
-          { id: 'no-tools', type: 'llm' },
-        ],
-      },
-      '/v1/chat/completions': {},
-    }),
+    answer({ '/v1/models': { data: [{ id: 'small', max_model_len: 4096 }] } }),
   );
-  const place = lmStudio(url);
-  expect((await place.list())?.models).toHaveLength(1);
-  await expect(place.open('small')).rejects.toThrow(
-    'Raise its context length in LM Studio',
+  await expect(otherServer(url).open('small')).rejects.toThrow(
+    `Raise its context length in ${new URL(url).host}`,
   );
 });
 
@@ -658,6 +683,77 @@ else require('node:fs').writeFileSync('${started}', '');
     'Start it yourself',
   );
   expect(existsSync(started)).toBe(false);
+});
+
+test('Splash offers the effort levels its server reports and is asked for the chosen one', async () => {
+  const data = folder();
+  const program = join(data, 'splash');
+  const id = 'unsloth/Qwen4-35B-A3B-MLX-4bit';
+  writeFileSync(program, `#!/bin/sh\necho '${id}  36.25 GB  ee9d21074442'\n`, {
+    mode: 0o755,
+  });
+  // What Splash 1.9.3 answers for Qwen4.
+  const reasoning = {
+    thinks: true,
+    efforts: ['low', 'high', 'xhigh'],
+    default: 'high',
+    off: true,
+  };
+  const model = { id, owned_by: 'splash', max_model_len: 262_144, reasoning };
+  let asked: { reasoning_effort?: string } = {};
+  const { url } = await serve((request, response) => {
+    if (request.url === '/v1/models') {
+      response.end(JSON.stringify({ data: [model] }));
+      return;
+    }
+    let body = '';
+    request.on('data', chunk => (body += String(chunk)));
+    request.on('end', () => {
+      asked = JSON.parse(body) as typeof asked;
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+      );
+    });
+  });
+  vi.stubEnv('SPLASH_PORT', new URL(url).port);
+  const splash = new Splash({ data, program });
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await splash.close();
+  });
+  const sent = async (effort?: ModelEffort) => {
+    const { provider } = await splash.open(id, undefined, effort);
+    const models = createModels();
+    models.setProvider(provider);
+    const found = models.getModel('splash', id);
+    if (!found) throw new Error('No model.');
+    await models
+      .streamSimple(found, {
+        messages: [{ role: 'user', content: 'Hello', timestamp: 0 }],
+      })
+      .result();
+    return asked.reasoning_effort;
+  };
+  expect((await splash.open(id)).efforts).toEqual([
+    'off',
+    'low',
+    'high',
+    'xhigh',
+  ]);
+  expect(await sent('xhigh')).toBe('xhigh');
+  expect(await sent('off')).toBe('none');
+  // Without a choice, Splash decides.
+  expect(await sent()).toBeUndefined();
+
+  // A server that fixes the effort itself reports none to choose from.
+  Object.assign(reasoning, {
+    thinks: null,
+    efforts: [],
+    default: null,
+    off: false,
+  });
+  expect((await splash.open(id)).efforts).toEqual([]);
 });
 
 function memorySecrets() {

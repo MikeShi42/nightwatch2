@@ -1,5 +1,6 @@
 import type { Provider } from '@earendil-works/pi-ai';
 import type {
+  ModelEffort,
   ModelFile,
   ModelGroup,
   ModelList,
@@ -25,6 +26,8 @@ export interface OpenModel {
   /** The provider's own name for it. */
   id: string;
   label: string;
+  /** Its effort levels, when only a loaded model can tell. */
+  efforts?: ModelEffort[];
 }
 
 /** Everything that can answer an agent, on this Mac or not. */
@@ -57,6 +60,10 @@ export interface ModelSource {
 export interface Place {
   /** Null when there is nothing of the kind on this Mac. */
   list(): Promise<ModelGroup | null>;
-  open(id: string, startup?: ModelStartup): Promise<OpenModel>;
+  open(
+    id: string,
+    startup?: ModelStartup,
+    effort?: ModelEffort,
+  ): Promise<OpenModel>;
   start?(): Promise<void>;
 }

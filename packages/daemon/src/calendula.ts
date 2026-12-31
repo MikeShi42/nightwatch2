@@ -7,14 +7,21 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { MOST_TEXT } from '@nightwatch/shared';
 import * as v from 'valibot';
-import type { CalendarClient, CalendarEvent, Guest } from './calendar.ts';
+import {
+  dayAfter,
+  isNamed,
+  type CalendarClient,
+  type CalendarEvent,
+  type Guest,
+} from './calendar.ts';
 import type { GoogleAccount } from './daemon.ts';
 import { program } from './google.ts';
 
 const exec = promisify(execFile);
-const DAY = 24 * 60 * 60_000;
 const MOST_EVENTS = 100;
-const ListSchema = v.object({ events: v.array(v.object({ id: v.string() })) });
+const ListSchema = v.object({
+  events: v.array(v.object({ id: v.string(), summary: v.nullish(v.string()) })),
+});
 const ReadSchema = v.object({ contents: v.string() });
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -24,10 +31,6 @@ function wallTime(time: ICAL.Time): string {
   const date = time.toJSDate();
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
-const dayAfter = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY)
-    .toISOString()
-    .slice(0, 10);
 
 function parse(ics: string) {
   const calendar = new ICAL.Component(ICAL.parse(ics) as unknown[]);
@@ -192,29 +195,43 @@ export function calendula(
     await write(event.calendar, ['update', '--', id]);
   }
 
+  /** Reads what happens between the two days, for events the test picks. */
+  async function between(
+    { from, to }: { from: string; to: string },
+    pick: (name: string) => boolean = () => true,
+  ) {
+    // Google counts days in UTC, so this asks for one more on each side.
+    const { events } = await command(ListSchema, [
+      ...['list', '--from', dayAfter(from, -1), '--to', dayAfter(to, 1)],
+    ]);
+    const ids = [
+      ...new Set(
+        events.filter(({ summary }) => pick(summary ?? '')).map(({ id }) => id),
+      ),
+    ];
+    if (ids.length > MOST_EVENTS)
+      throw new Error('That’s a lot of events. Ask for fewer.');
+    const found: CalendarEvent[] = [];
+    for (let at = 0; at < ids.length; at += 4)
+      for (const each of await Promise.all(
+        ids
+          .slice(at, at + 4)
+          .map(async id => occurrences(id, await contents(id), from, to)),
+      ))
+        found.push(...each);
+    return found.sort((a, b) => a.start.localeCompare(b.start));
+  }
+
   return {
     async list({ from, to }) {
       if (!isDay(from) || !isDay(to) || to < from)
         throw new Error('Use days such as 2026-12-29, first to last.');
       if (dayAfter(from, 62) < to)
         throw new Error('Look at two months at a time, at most.');
-      // Google counts days in UTC, so this asks for one more on each side.
-      const { events } = await command(ListSchema, [
-        ...['list', '--from', dayAfter(from, -1), '--to', dayAfter(to, 1)],
-      ]);
-      const ids = [...new Set(events.map(({ id }) => id))];
-      if (ids.length > MOST_EVENTS)
-        throw new Error('That’s a lot of events. Look at fewer days.');
-      const found: CalendarEvent[] = [];
-      for (let at = 0; at < ids.length; at += 4)
-        for (const each of await Promise.all(
-          ids
-            .slice(at, at + 4)
-            .map(async id => occurrences(id, await contents(id), from, to)),
-        ))
-          found.push(...each);
-      return found.sort((a, b) => a.start.localeCompare(b.start));
+      return between({ from, to });
     },
+
+    search: ({ words, ...days }) => between(days, name => isNamed(name, words)),
 
     async read(id) {
       const { main, repeats } = parse(await contents(id));

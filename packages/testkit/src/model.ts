@@ -21,6 +21,8 @@ export interface Turn {
   system: string;
   seen: string;
   tools: string[];
+  /** What each tool says it does. */
+  about: Record<string, string>;
   /** What each tool takes, as JSON Schema: all the model knows about it. */
   inputs: Record<string, unknown>;
   effort?: ModelEffort | undefined;
@@ -134,6 +136,8 @@ export class ScriptedModel implements ModelSource {
   readonly downloads = new FakeDownloads();
   /** Set to the reason the model can't be loaded right now. */
   unavailable: string | null = null;
+  /** The levels a local model turns out to have once it is loaded. */
+  loadedEfforts: ModelEffort[] | undefined;
   signIn = Promise.withResolvers<void>();
   keys: string[] = [];
   signedIn = new Set<string>();
@@ -221,6 +225,7 @@ export class ScriptedModel implements ModelSource {
           : provider === 'chatgpt'
             ? 'GPT-6.2 Sol'
             : 'Big model',
+      ...(this.loadedEfforts && { efforts: this.loadedEfforts }),
     });
   };
 
@@ -304,18 +309,25 @@ function describe({ messages }: { messages: Message[] }): Turn {
     typeof value === 'string' ? value : JSON.stringify(value ?? '');
   const sections = new Map<string, string | null>();
   const tools = new Map<string, unknown>();
+  const about = new Map<string, string>();
   for (const message of messages) {
     if (message.role !== 'system') continue;
     for (const [name, section] of Object.entries(message.sections ?? {}))
       sections.set(name, section);
-    for (const { name } of message.toolsRemoved ?? []) tools.delete(name);
-    for (const { name, parameters } of message.toolsAdded ?? [])
+    for (const { name } of message.toolsRemoved ?? []) {
+      tools.delete(name);
+      about.delete(name);
+    }
+    for (const { name, parameters, description } of message.toolsAdded ?? []) {
       tools.set(name, parameters);
+      about.set(name, description);
+    }
   }
   return {
     system: [...sections.values()].filter(Boolean).join('\n'),
     seen: text(messages.filter(m => m.role !== 'system').at(-1)?.content),
     tools: [...tools.keys()],
+    about: Object.fromEntries(about),
     inputs: Object.fromEntries(tools),
   };
 }

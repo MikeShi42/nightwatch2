@@ -1,5 +1,59 @@
 import { expect, test } from './app.ts';
 
+test('change a Splash model’s effort beside the chat model', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  night.model.others = [
+    {
+      provider: 'splash',
+      name: 'Splash',
+      note: 'Running',
+      cloud: false,
+      signedIn: true,
+      models: [
+        { id: 'qwen4', label: 'Qwen4', note: '', size: null, ready: 'yes' },
+      ],
+    },
+  ];
+  night.model.loadedEfforts = ['off', 'low', 'high'];
+  await night.api.chooseModel({ provider: 'splash', id: 'qwen4' });
+
+  const page = await open();
+  await page.getByRole('button', { name: 'Reasoning effort, Default' }).click();
+  await page
+    .getByRole('group', { name: 'Reasoning effort' })
+    .getByRole('button', { name: 'Off' })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Reasoning effort, Off' }),
+  ).toBeVisible();
+  expect(night.api.state().model?.effort).toBe('off');
+});
+
+test('change an Ollama model’s effort beside the chat model', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  night.model.loadedEfforts = ['off'];
+  await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+
+  const page = await open();
+  await page.getByRole('button', { name: 'Reasoning effort, Default' }).click();
+  await page
+    .getByRole('group', { name: 'Reasoning effort' })
+    .getByRole('button', { name: 'Off' })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Reasoning effort, Off' }),
+  ).toBeVisible();
+  expect(night.api.state().model?.effort).toBe('off');
+});
+
 test('change Sol’s effort beside the chat model and see it in Settings', async ({
   night,
   open,

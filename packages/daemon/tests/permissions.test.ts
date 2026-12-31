@@ -266,3 +266,44 @@ test('Main asks before it archives an agent that stays', async () => {
   await h.daemon.idle();
   expect(h.api.state().agents).toHaveLength(1);
 });
+
+test('an agent knows whether an email it writes goes out at once', async () => {
+  await using h = await startHarness();
+  await h.setUpInbox();
+  await h.api.finishSetup();
+  await h.daemon.idle();
+  const about = async (
+    known: 'allow' | 'ask' | 'deny',
+    anyone: 'allow' | 'ask' | 'deny',
+  ) => {
+    for (const [action, access] of [
+      ['email_known', known],
+      ['email_new', anyone],
+    ] as const)
+      await h.api.setAccess({
+        agentId: 'inbox',
+        connection: 'gmail',
+        actions: [action],
+        access,
+      });
+    h.model.script('Mailroom', 'OK.');
+    await h.api.send({ agentId: 'inbox', text: 'Go on' });
+    await h.daemon.idle();
+    return h.model.turns.at(-1)?.about['send_email'];
+  };
+  const asks = 'The user approves it before it goes out.';
+  const goes = 'It goes out right away, so be sure the user wants it sent.';
+  expect(await about('ask', 'ask')).toBe(
+    `Write a new email that is not a reply, ready to send. ${asks}`,
+  );
+  expect(await about('allow', 'allow')).toBe(
+    `Write a new email that is not a reply, ready to send. ${goes}`,
+  );
+  expect(await about('allow', 'ask')).toBe(
+    `Write a new email that is not a reply, ready to send. To someone the user has emailed before: ${goes} To anyone else: ${asks}`,
+  );
+  expect(await about('ask', 'deny')).toBe(
+    `Write a new email that is not a reply, ready to send. To someone the user has emailed before: ${asks} To anyone else: Not allowed.`,
+  );
+  expect(await about('deny', 'deny')).toBe(undefined);
+});

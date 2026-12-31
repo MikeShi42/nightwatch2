@@ -48,6 +48,10 @@ export type FileRequest = Pick<
   expiresAt?: number | undefined;
 };
 
+/** Small models have lost a question by filing a fact on its topic. */
+const asks = (component: HeldAction['component']) =>
+  component === 'question' || component === 'choice' || component === 'form';
+
 /** Everything an agent puts on the list that isn't an action to approve. */
 export class Filed {
   #store: Store;
@@ -82,6 +86,8 @@ export class Filed {
     const old = waiting.find(({ topic }) => topic === request.topic);
     if (old && old.action !== 'filed')
       return 'The user already has a question about this on their list.';
+    if (old && asks(old.component) !== asks(request.component))
+      return `Not added: it would replace “${old.title}” on their list, which has the same topic. Use another topic, or clear that one first if it no longer matters.`;
     const before = old ?? this.#store.lastOn(request.agentId, request.topic);
     const says = ({
       title,

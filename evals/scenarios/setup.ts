@@ -1,5 +1,5 @@
 import type { CalendarDetails } from '@nightwatch/daemon';
-import type { FakeMessage, Harness } from '@nightwatch/testkit';
+import { pageOf, type FakeMessage, type Harness } from '@nightwatch/testkit';
 import { cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EvalCase, EvalContext } from '../runner.ts';
@@ -64,14 +64,22 @@ export function fillMail(h: Harness, messages: FakeMessage[], known: string[]) {
   h.mail.inbox = messages;
   h.mail.known = new Set(known);
   const all = h.mail.list.bind(h.mail);
-  h.mail.list = async ({ since, query }) => {
-    const found = await all(since === undefined ? {} : { since });
+  h.mail.list = async ({ since, query, page, size }) => {
+    const { emails } = await all({
+      ...(since === undefined ? {} : { since }),
+      page: 1,
+      size: h.mail.inbox.length,
+    });
     const matching = new Set(
       h.mail.inbox
         .filter(message => !query || matchesSearch(message, query))
         .map(({ id }) => id),
     );
-    return found.filter(({ id }) => matching.has(id));
+    return pageOf(
+      emails.filter(({ id }) => matching.has(id)),
+      page,
+      size,
+    );
   };
 }
 
