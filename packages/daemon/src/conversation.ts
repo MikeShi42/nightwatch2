@@ -429,7 +429,7 @@ export function toConversation(
         steps: [
           {
             id: message.id,
-            title: 'Shortened its working notes',
+            title: 'Summarized earlier messages',
             note: '',
             detail:
               typeof message.message.content === 'string'

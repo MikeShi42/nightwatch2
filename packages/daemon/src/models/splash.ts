@@ -16,7 +16,7 @@ const ServedSchema = v.object({
     v.object({
       id: v.string(),
       owned_by: v.optional(v.string()),
-      max_model_len: v.optional(v.number()),
+      max_model_len: v.number(),
     }),
   ),
 });
@@ -121,7 +121,6 @@ export class Splash implements Place {
             args: port => [
               ...['serve', '--model', id, '--offline', '--no-webui'],
               ...['--host', '127.0.0.1', '--port', String(port)],
-              ...['--max-context', '32K', '--reasoning-effort', 'none'],
             ],
           },
           {
@@ -152,6 +151,7 @@ export class Splash implements Place {
           headers: { Authorization: `Bearer ${target.key}` },
         })
       ).data[0];
+    if (!model) throw new Error(`Splash didn’t load ${label}.`);
     return {
       id,
       label,
@@ -160,8 +160,7 @@ export class Splash implements Place {
         name: 'Splash',
         id,
         label,
-        // A later request may need the private server's 32K context.
-        contextWindow: Math.min(model?.max_model_len ?? 32_768, 32_768),
+        contextWindow: model.max_model_len,
         address,
       }),
     };
