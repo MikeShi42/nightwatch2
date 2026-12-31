@@ -1,6 +1,6 @@
 import type { ChatEntry, HeldAction } from '@nightwatch/shared';
 import { expect, test } from 'vitest';
-import { withResults } from '../src/renderer/results.ts';
+import { repeatsPage, withResults } from '../src/renderer/results.ts';
 
 const entry = (kind: 'user' | 'agent', id: string) =>
   ({ kind, id, text: id, at: 1, streaming: false }) as ChatEntry;
@@ -64,4 +64,18 @@ test('in an agent’s own chat nobody has to speak first', () => {
       [item('a', 'inbox', 'found it')],
     ).shown,
   ).toEqual(['found it', ['a'], 'ok', 'yes']);
+});
+
+test('one report is not listed under itself, but several things are', () => {
+  const page = (pageId: string) =>
+    ({ id: pageId, component: 'page', pageId }) as HeldAction;
+  const update = { id: 'rent', component: 'update' } as HeldAction;
+  const chat: ChatEntry[] = [
+    { kind: 'page', id: 'page-december', pageId: 'december', at: 1 },
+  ];
+  expect(repeatsPage([page('december')], chat)).toBe(true);
+  expect(repeatsPage([page('december'), update], chat)).toBe(false);
+  expect(repeatsPage([page('gone')], chat)).toBe(false);
+  expect(repeatsPage([update], chat)).toBe(false);
+  expect(repeatsPage([], chat)).toBe(false);
 });

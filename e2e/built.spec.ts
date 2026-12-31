@@ -4,6 +4,7 @@ import { createServer as createTcpServer } from 'node:net';
 import { connectToDaemon } from '@nightwatch/daemon/client';
 import { sockets } from '@nightwatch/daemon/paths';
 import type { Harness, Reply } from '@nightwatch/testkit';
+import type { Page } from '@playwright/test';
 import { agentSettings, expect, test } from './app.ts';
 
 const shots = process.env.SCREENS;
@@ -136,6 +137,118 @@ test('a report on the list opens, changes on request, and can go back', async ({
     .getByRole('button', { name: 'Raise dining to $450' })
     .click();
   await expect(page.getByText('Raised it.')).toBeVisible();
+});
+
+const row = (page: Page) =>
+  page.getByRole('button', { name: /^December report/ });
+const goodToKnow = (page: Page) =>
+  page.getByRole('heading', { name: 'Good to know' });
+const reportTitle = (page: Page) =>
+  page
+    .getByRole('region', { name: 'You’re $96 ahead so far' })
+    .getByRole('heading');
+/** Long enough to push the report out of view. */
+const long = Array.from({ length: 60 }, (_, at) => `Line ${at + 1}.`).join(
+  '\n\n',
+);
+const bars = report(
+  'function MonthReport({ rows }) { return <Bars title="Spent this month" legend="your plan" rows={rows} />; }',
+);
+
+test('a report alone is not listed again under itself, and opens from Main', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  night.model.script('Mailroom', bars, show({ on_list: true }), long);
+  await night.api.send({ agentId: 'inbox', text: 'How was December?' });
+  await night.daemon.idle();
+  const page = await open();
+  await expect(row(page)).toBeVisible();
+  await expect(goodToKnow(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(reportTitle(page)).toBeInViewport();
+  await expect(
+    page.frameLocator('iframe').getByText('Groceries'),
+  ).toBeVisible();
+  await expect(reportTitle(page)).toBeInViewport();
+  await expect(page.getByText('Line 60.')).not.toBeInViewport();
+  await expect(row(page)).toHaveCount(0);
+  await expect(goodToKnow(page)).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/76-page-alone.png` });
+});
+
+test('a report among several things is listed, and Open goes up to it', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  night.model.script(
+    'Mailroom',
+    bars,
+    show({ on_list: true }),
+    [
+      {
+        call: 'tell_user',
+        args: {
+          title: 'Rent is due',
+          reason: 'On Friday',
+          topic: 'rent',
+          link: { label: 'Pay it', url: 'https://rent.example/' },
+        },
+      },
+    ],
+    long,
+  );
+  await night.api.send({ agentId: 'inbox', text: 'How was December?' });
+  await night.daemon.idle();
+  const page = await open();
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: /^Mailroom/ })
+    .click();
+  await expect(
+    page.getByRole('button', { name: /^Rent is due/ }),
+  ).toBeVisible();
+  await expect(goodToKnow(page)).toHaveCount(0);
+  if ((await row(page).getAttribute('aria-expanded')) !== 'true')
+    await row(page).click();
+  await expect(reportTitle(page)).not.toBeInViewport();
+  if (shots) await page.screenshot({ path: `${shots}/77-page-listed.png` });
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(reportTitle(page)).toBeInViewport();
+  await expect(row(page)).toContainText('Opened');
+  await expect(reportTitle(page)).toBeInViewport();
+});
+
+test('a report left on an earlier list still opens from Main', async ({
+  night,
+  open,
+}) => {
+  await ready(night);
+  night.model.script('Mailroom', bars, show({ on_list: true }), long);
+  await night.api.send({ agentId: 'inbox', text: 'How was December?' });
+  await night.daemon.idle();
+  night.model.script(
+    'Main',
+    [
+      {
+        call: 'publish_list',
+        args: { summary: 'One report.', needs_you: [], good_to_know: [] },
+      },
+    ],
+    'Done.',
+    'Sure.',
+  );
+  const page = await open();
+  await night.api.send({ agentId: 'main', text: 'Make the list.' });
+  await night.daemon.idle();
+  await night.api.send({ agentId: 'main', text: 'Thanks.' });
+  await night.daemon.idle();
+  await page.getByRole('button', { name: /December report.*Now in/ }).click();
+  await expect(reportTitle(page)).toBeInViewport();
+  // Its own chat has no row to answer it with, so going there does.
+  await expect.poll(async () => (await night.pending()).length).toBe(0);
 });
 
 /** Something on this Mac that would notice being reached. */

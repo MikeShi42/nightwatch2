@@ -67,6 +67,22 @@ export function withResults(
   };
 }
 
+/** The daemon names a page's place in its agent's chat after the page. */
+export const pageEntryId = (pageId: string) => `page-${pageId}`;
+
+/**
+ * Whether a list would only say again what the chat already shows: one report,
+ * drawn in full. Several things are worth a list, to look through quickly.
+ */
+export function repeatsPage(items: HeldAction[], entries: Shown[]): boolean {
+  const [only, ...others] = items;
+  return (
+    only?.component === 'page' &&
+    others.length === 0 &&
+    entries.some(entry => entry.kind === 'page' && entry.pageId === only.pageId)
+  );
+}
+
 /** Which of the lists in a chat has the keys, so one press answers one thing. */
 export const ActiveList = createContext<{
   active: string | undefined;
