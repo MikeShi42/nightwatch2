@@ -216,6 +216,112 @@ test('update links show the full label and indicate they open a browser', async 
   ).toHaveAttribute('href', url);
 });
 
+test('text that runs long can be read in full', async ({ night, open }) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const fact =
+    'Cathay advertised March 25 to April 5 at $1,373 each ($2,746 for two), checked on December 30. Neither is a confirmed total for two seats.';
+  const answer =
+    'Shanghai first, then Shenzhen by train, and home from Hong Kong airport';
+  const detail =
+    'It avoids doubling back to Shanghai, but needs a ferry or a car to the airport on the last day';
+  night.model.script(
+    'Mailroom',
+    [
+      {
+        call: 'tell_user',
+        args: {
+          title: 'Fares for the China trip',
+          reason: 'Two routes are worth pricing',
+          topic: 'fares',
+          facts: [
+            { name: 'Hong Kong round trip', value: fact },
+            {
+              name: 'Shenzhen to Hong Kong airport, by ferry or by car',
+              value: '30 to 40 minutes',
+            },
+          ],
+          offer: {
+            label: 'Compare both routes on the same dates for two adults',
+            does: 'price both and tell you which is cheaper.',
+          },
+        },
+      },
+      {
+        call: 'ask_user',
+        args: {
+          title: 'Pick a route',
+          reason: 'Before I price it',
+          topic: 'route',
+          answers: [
+            { name: answer, detail, value: 'About $2,846 for two adults' },
+            { name: 'Shanghai both ways', value: '$2,014' },
+          ],
+        },
+      },
+    ],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 700 });
+
+  const spills = () =>
+    page
+      .locator('.nw-item[data-open="true"]')
+      .evaluate(item =>
+        [item, ...item.querySelectorAll('*')]
+          .filter(
+            each =>
+              each.clientWidth > 0 && each.scrollWidth > each.clientWidth + 1,
+          )
+          .map(each => each.textContent),
+      );
+  for (const [title, words] of [
+    ['Fares for the China trip', fact],
+    ['Pick a route', detail],
+  ] as const) {
+    const row = page.getByRole('button', { name: new RegExp(`^${title}`) });
+    if ((await row.getAttribute('aria-expanded')) !== 'true') await row.click();
+    await expect(page.getByText(words)).toBeVisible();
+    if (shots)
+      await page.screenshot({ path: `${shots}/long-${words.length}.png` });
+    expect(await spills()).toEqual([]);
+  }
+});
+
+test('an email with a long subject shows all of it once opened', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const subject =
+    'Your order of two trail tents, four sleeping mats and a camping stove has left our warehouse and arrives on Friday';
+  for (const email of night.mail.inbox) email.subject = subject;
+  night.model.script(
+    'Mailroom',
+    [{ call: 'archive_email', args: { ids: ['2', '3'] } }],
+    'Done.',
+  );
+  await night.api.runAgent({ agentId: 'inbox' });
+  await night.pending();
+  const page = await open();
+  await page.setViewportSize({ width: 760, height: 700 });
+  const row = page.locator('.nw-batch-row button').first();
+  const hidden = () =>
+    row
+      .locator('.nw-line')
+      .first()
+      .evaluate(line => line.scrollWidth - line.clientWidth);
+  expect(await hidden()).toBeGreaterThan(1);
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  expect(await hidden()).toBeLessThanOrEqual(1);
+  if (shots) await page.screenshot({ path: `${shots}/long-subject.png` });
+});
+
 test('a next step sends those very words', async ({ night, open }) => {
   await night.setUpInbox();
   await night.api.finishSetup();

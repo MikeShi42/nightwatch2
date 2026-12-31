@@ -302,6 +302,13 @@ strong {
   font-weight: 600;
   -webkit-app-region: drag;
 }
+.eval-bar {
+  flex: none;
+  padding: 8px 24px;
+  background: #f2c14e;
+  color: #17130a;
+  font-size: 13px;
+}
 .page-head[data-alone='true'] {
   padding-left: 84px;
 }

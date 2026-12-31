@@ -20,7 +20,7 @@ import {
   type McpOAuthState,
   type OAuthChallenge,
 } from '@earendil-works/pi-mcp/oauth';
-import type { OwnServer } from '@nightwatch/shared';
+import { MOST_NAME, MOST_TEXT, type OwnServer } from '@nightwatch/shared';
 import type { ActionGroup, ConnectionInfo } from './actions.ts';
 import type { Files } from './files.ts';
 import type { Secrets } from './keychain.ts';
@@ -131,7 +131,10 @@ export class OwnServers {
         if (!tools) throw new Error('The server has no tools to offer.');
         const { serverInfo } = client;
         const host = new URL(url).hostname;
-        const name = clip(serverInfo?.title ?? serverInfo?.name ?? host, 40);
+        const name = clip(
+          serverInfo?.title ?? serverInfo?.name ?? host,
+          MOST_NAME,
+        );
         this.#files.updateSettings(settings => ({
           ...settings,
           connections: {
@@ -180,9 +183,9 @@ export class OwnServers {
           tool.title ??
             tool.annotations?.title ??
             tool.name.replaceAll(/[_-]+/g, ' '),
-          60,
+          MOST_NAME,
         ).replace(/^./, first => first.toUpperCase()),
-        description: clip(tool.description ?? tool.name, 1500),
+        description: clip(tool.description ?? tool.name, MOST_TEXT),
         schema: normalizeMcpInputSchema(tool.inputSchema),
         group: groupOf(tool),
       })),
@@ -328,7 +331,7 @@ export class OwnServers {
       result = await client.callTool(tool, input);
     } catch (error) {
       throw new Error(
-        `${server.name} didn’t confirm it, so it may or may not have happened. Don’t try it again. (${clip(error instanceof Error ? error.message : String(error), 200)})`,
+        `${server.name} didn’t confirm it, so it may or may not have happened. Don’t try it again. (${clip(error instanceof Error ? error.message : String(error), 2000)})`,
         { cause: error },
       );
     }
@@ -338,7 +341,8 @@ export class OwnServers {
     const text = content
       .map(part => (part.type === 'text' ? part.text : '(A picture.)'))
       .join('\n');
-    if (result.isError) throw new Error(clip(text || 'It didn’t work.', 1000));
+    if (result.isError)
+      throw new Error(clip(text || 'It didn’t work.', MOST_TEXT));
     return text || 'Done.';
   }
 

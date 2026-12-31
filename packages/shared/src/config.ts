@@ -1,5 +1,13 @@
 import * as v from 'valibot';
 
+/**
+ * Far more than anyone would write. These stop runaway text from filling the
+ * disk or the screen, and are never how long something should be. Say that in
+ * the description an agent reads.
+ */
+export const MOST_TEXT = 10_000;
+export const MOST_NAME = 200;
+
 /** What an agent may do with one action. */
 export const AccessSchema = v.picklist(['allow', 'ask', 'deny']);
 export type Access = v.InferOutput<typeof AccessSchema>;
@@ -13,7 +21,7 @@ const googleAccount = v.object({
 /** An MCP server the user added. Its key or sign-in is in the Keychain. */
 export const OwnServerSchema = v.object({
   id: v.pipe(v.string(), v.regex(/^mcp-[a-z0-9-]{1,40}$/)),
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(MOST_NAME)),
   url: v.pipe(v.string(), v.url()),
 });
 export type OwnServer = v.InferOutput<typeof OwnServerSchema>;
@@ -179,7 +187,7 @@ export type AgentIconValue = v.InferOutput<typeof AgentIconSchema>;
 
 /** agents/<id>/agent.json */
 export const AgentFileSchema = v.object({
-  name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(MOST_NAME)),
   icon: v.optional(AgentIconSchema, 'inbox'),
   /** A temporary agent's last day, such as 2027-01-15. Null has no last day. */
   until: v.optional(v.nullable(day), null),

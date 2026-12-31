@@ -50,6 +50,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What is open is there to be read. */
+[aria-expanded='true'] .nw-line {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .nw-problem {
   margin: 0;
   font-size: 14px;
@@ -223,6 +228,9 @@ textarea.nw-text-field {
   flex-wrap: wrap;
   gap: 8px;
 }
+.nw-buttons .nw-button {
+  padding-block: 6px;
+}
 
 .nw-card {
   border: 1px solid var(--line);
@@ -259,8 +267,13 @@ textarea.nw-text-field {
 .nw-fact + .nw-fact {
   border-top: 1px solid var(--hairline);
 }
+.nw-fact > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .nw-fact > :first-child {
   flex: none;
+  max-width: 40%;
 }
 .nw-fact > :last-child {
   text-align: right;
@@ -500,6 +513,15 @@ a.nw-button {
 }
 .nw-option .nw-muted {
   font-size: 13px;
+}
+.nw-option .nw-grow > span {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.nw-option-value {
+  max-width: 40%;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 .nw-event {
   display: flex;

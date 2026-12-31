@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { MOST_TEXT } from './config.ts';
 
 /** What agents build for themselves: tools they call, and parts of a page. */
 export type MadeKind = 'tool' | 'component';
@@ -9,15 +10,15 @@ export const componentName = /^[A-Z][A-Za-z0-9]{2,40}$/;
 export const MadeInputSchema = v.object({
   name: v.pipe(v.string(), v.regex(/^[A-Za-z_][A-Za-z0-9_]{0,40}$/)),
   kind: v.picklist(['text', 'number', 'yes_no', 'list']),
-  about: v.optional(v.pipe(v.string(), v.maxLength(300)), ''),
+  about: v.optional(v.pipe(v.string(), v.maxLength(MOST_TEXT)), ''),
   optional: v.optional(v.boolean(), false),
 });
 export type MadeInput = v.InferOutput<typeof MadeInputSchema>;
 
 /** agents/<id>/tools/<name>.json, next to the code itself. */
 export const MadeFileSchema = v.object({
-  title: v.pipe(v.string(), v.minLength(1), v.maxLength(60)),
-  about: v.pipe(v.string(), v.maxLength(500)),
+  title: v.pipe(v.string(), v.minLength(1)),
+  about: v.string(),
   inputs: v.optional(v.array(MadeInputSchema), []),
   /** Input it is known to work with. */
   example: v.optional(v.record(v.string(), v.unknown()), {}),

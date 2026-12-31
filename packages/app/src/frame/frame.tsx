@@ -29,7 +29,7 @@ const tell = (message: object) => {
   window.parent.postMessage({ nightwatch: true, ...message }, '*');
 };
 const failed = (component: string, error: unknown) => {
-  tell({ component, error: String(error).slice(0, 500) });
+  tell({ component, error: String(error).slice(0, 2000) });
 };
 
 const hooks = {

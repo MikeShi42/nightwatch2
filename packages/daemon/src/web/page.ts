@@ -100,7 +100,7 @@ export function readPage(): WebPage {
           ),
           kind: /^cc-/.test(element.autocomplete) ? 'card' : element.type,
           required: element.required,
-          ...(options ? { options: options.slice(0, 60) } : {}),
+          ...(options ? { options: options.slice(0, 1000) } : {}),
         },
       ];
     }),
@@ -108,9 +108,9 @@ export function readPage(): WebPage {
   return {
     url: location.href,
     title: line(document.title),
-    text: (part.length > 400 ? part : whole).slice(0, 60_000),
+    text: (part.length > 400 ? part : whole).slice(0, 1_000_000),
     links,
-    products: products.slice(0, 20),
+    products: products.slice(0, 100),
     forms,
   };
 }

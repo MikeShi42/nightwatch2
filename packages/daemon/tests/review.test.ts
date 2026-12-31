@@ -235,12 +235,12 @@ test('a problem leaves the list once it is fixed', async () => {
   expect(await run(h, 'Mailroom', fixed, 'OK.')).toEqual([]);
 });
 
-test('an agent can’t fill the list, or link to anything but https', async () => {
+test('an agent in a loop can’t flood the list, or link to anything but https', async () => {
   await using h = await ready();
-  const many = Array.from({ length: 9 }, (_, n) =>
+  const many = Array.from({ length: 105 }, (_, n) =>
     tell({ topic: `t${n}` }),
   ).flat();
-  expect(await run(h, 'Mailroom', many, 'OK.')).toHaveLength(6);
+  expect(await run(h, 'Mailroom', many, 'OK.')).toHaveLength(100);
   await run(
     h,
     'Mailroom',
@@ -441,4 +441,76 @@ test('an ordinary unsubscribe link goes to the user without an automated request
   expect(await run(h, 'Mailroom', [leave], 'OK.')).toMatchObject([
     { link: { url: updatedUrl } },
   ]);
+});
+
+test('the model is told what each piece of text is for and how long to make it', async () => {
+  await using h = await ready();
+  await run(h, 'Mailroom', 'OK.');
+  const mailroom = h.model.turns.at(-1)?.inputs ?? {};
+  await run(h, 'Main', 'OK.');
+  const inputs = { ...mailroom, ...h.model.turns.at(-1)?.inputs };
+
+  const hint = (tool: string, path: string) =>
+    ['properties', ...path.split('.'), 'description'].reduce<unknown>(
+      (at, key) => (at as Record<string, unknown> | undefined)?.[key],
+      inputs[tool],
+    );
+  for (const [tool, path] of [
+    ['tell_user', 'title'],
+    ['tell_user', 'reason'],
+    ['tell_user', 'facts.items.properties.name'],
+    ['tell_user', 'facts.items.properties.value'],
+    ['tell_user', 'offer.properties.label'],
+    ['tell_user', 'offer.properties.does'],
+    ['ask_user', 'answers.items.properties.name'],
+    ['ask_user', 'answers.items.properties.detail'],
+    ['ask_user', 'answers.items.properties.value'],
+    ['ask_user', 'button'],
+    ['ask_user', 'other_button'],
+    ['report_problem', 'fix'],
+    ['suggest', 'title'],
+    ['suggest', 'reason'],
+    ['offer_next_steps', 'ideas.items'],
+    ['build_tool', 'title'],
+    ['build_tool', 'about'],
+    ['build_component', 'about'],
+    ['show_page', 'headline'],
+    ['show_page', 'summary'],
+    ['show_page', 'buttons.items'],
+    ['show_page', 'links.items.properties.label'],
+    ['show_page', 'from'],
+  ] as const)
+    expect
+      .soft(hint(tool, path), `${tool} ${path}`)
+      .toMatch(/\w.* Aim for under \d+ characters\.$/s);
+});
+
+test('text that runs long is kept whole', async () => {
+  await using h = await ready();
+  const title = 'Fly into Shanghai and home from Hong Kong. '.repeat(4).trim();
+  const reason = 'It avoids doubling back after Shenzhen. '.repeat(8).trim();
+  const value = 'Cathay advertised March 25 to April 5 at $1,373 each. '
+    .repeat(6)
+    .trim();
+  const does = 'compare both routes on the same dates for two adults. '
+    .repeat(5)
+    .trim();
+  const [item] = await run(
+    h,
+    'Mailroom',
+    tell({
+      title,
+      reason: `  ${reason}  `,
+      facts: [{ name: 'Hong Kong round trip', value }],
+      offer: { label: 'Compare the two routes for two adults', does },
+    }),
+    'OK.',
+  );
+  expect(item).toMatchObject({
+    title,
+    reason,
+    rows: [{ name: 'Hong Kong round trip', value }],
+    other: 'Compare the two routes for two adults',
+    does,
+  });
 });

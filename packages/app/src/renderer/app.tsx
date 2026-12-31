@@ -11,6 +11,7 @@ import { Connections } from './connections.tsx';
 import { Nav, pageNames, type Page } from './nav.tsx';
 import { Settings } from './settings.tsx';
 import { SettingsTabs } from './settings-tabs.tsx';
+import { evalRun } from './eval-run.ts';
 import { OpenAgent } from './open-agent.ts';
 import { usePresence } from './presence.ts';
 import { connect, useView } from './store.ts';
@@ -42,7 +43,9 @@ export function App() {
 function Main({ state }: { state: AppState }) {
   usePresence();
   const viewTabs = useId();
-  const [page, setPage] = useState<Page>({ agent: 'main' });
+  const [page, setPage] = useState<Page>({
+    agent: evalRun?.agent ?? 'main',
+  });
   const [tab, setTab] = useState<Tab>('chat');
   const [adding, setAdding] = useState(false);
   const [sidebar, setSidebar] = useState(true);
@@ -145,6 +148,12 @@ function Main({ state }: { state: AppState }) {
             />
           )}
         </header>
+        {evalRun && (
+          <div className="eval-bar" role="note">
+            <b>Eval: {evalRun.name}</b> Fake accounts. Closing this window
+            deletes this copy.
+          </div>
+        )}
         <DownloadBar state={state} />
         {page === 'settings' ? (
           <Settings

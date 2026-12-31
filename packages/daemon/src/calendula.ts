@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { MOST_TEXT } from '@nightwatch/shared';
 import * as v from 'valibot';
 import type { CalendarClient, CalendarEvent, Guest } from './calendar.ts';
 import type { GoogleAccount } from './daemon.ts';
@@ -221,9 +222,9 @@ export function calendula(
       const organizer = main.getFirstProperty('organizer');
       return {
         ...summary(id, event, event.startDate, event.endDate, repeats),
-        notes: textOf(main, 'description').slice(0, 4000),
+        notes: textOf(main, 'description').slice(0, MOST_TEXT),
         organizer: organizer && guest(organizer),
-        guests: main.getAllProperties('attendee').slice(0, 50).map(guest),
+        guests: main.getAllProperties('attendee').slice(0, 1000).map(guest),
       };
     },
 
