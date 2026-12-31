@@ -85,6 +85,13 @@ include a drawing when it creates an agent.
 Set `NIGHTWATCH_HOME` and `NIGHTWATCH_DATA` to use other folders, such as for a
 trial run.
 
+## Built-in MCP servers
+
+Connections offers a few MCP servers, such as Monarch, that connect in one
+click. To build in another, add its name, a one-line note and its address to
+`packages/daemon/src/known-servers.ts`. It needs to speak streamable HTTP, and
+to sign in with OAuth or take a key.
+
 ## Configure it from another program
 
 The daemon has an MCP server that can see and change everything about the setup.

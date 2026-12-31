@@ -1,5 +1,7 @@
 import { startHarness, tasksServer, type Harness } from '@nightwatch/testkit';
 import { expect, test } from 'vitest';
+import { knownServers } from '../src/known-servers.ts';
+import { serverUrl } from '../src/servers.ts';
 
 async function ready() {
   const h = await startHarness();
@@ -143,4 +145,30 @@ test('says plainly what is wrong with an address', async () => {
   ] as const)
     await expect(h.api.addServer({ address }), address).rejects.toThrow(why);
   expect(h.api.state().connecting).toBe(null);
+});
+
+test('a built-in server is on offer until it is added, under our name for it', async () => {
+  await using tasks = await tasksServer();
+  await using h = await ready();
+  h.known.push({ name: 'Chores', note: 'Your chores.', url: tasks.address });
+  const offered = () => h.api.state().offers.map(({ name }) => name);
+  expect(offered()).toEqual(['Monarch', 'Chores']);
+
+  const connection = await added(h, tasks.address);
+  expect(offered()).toEqual(['Monarch']);
+  expect(h.api.state().servers).toMatchObject([{ name: 'Chores' }]);
+  const { connections } = await h.api.permissions({ agentId: 'inbox' });
+  const shown = connections.find(({ id }) => id === connection);
+  expect(
+    shown?.groups.flatMap(({ actions }) => actions.map(each => each.access)),
+  ).toEqual(['ask', 'ask']);
+
+  await h.api.removeServer({ id: connection });
+  expect(offered()).toEqual(['Monarch', 'Chores']);
+});
+
+test('every built-in server has an address of its own, as it will be kept', () => {
+  const urls = knownServers.map(({ url }) => url);
+  expect(urls.map(serverUrl)).toEqual(urls);
+  expect(new Set(urls).size).toBe(urls.length);
 });
