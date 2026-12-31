@@ -287,6 +287,14 @@ export function Chat({
             >
               <ShownTimes value={busy ? { ...times, last: null } : times}>
                 {isMain && !settingUp && <Problems state={state} />}
+                {conversation?.instructions && (entries.length > 0 || run) && (
+                  <details className="agent-message">
+                    <summary>Original instructions</summary>
+                    <blockquote className="agent-message-body">
+                      {conversation.instructions}
+                    </blockquote>
+                  </details>
+                )}
                 {isMain ? (
                   <MainEntries
                     entries={shown}

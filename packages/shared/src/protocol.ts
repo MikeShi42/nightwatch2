@@ -417,6 +417,8 @@ export interface Digest {
 
 export interface Conversation {
   agentId: string;
+  /** What the agent was told to do when it first worked. Main has none. */
+  instructions?: string;
   entries: ChatEntry[];
   /** Oldest first. */
   digests: Digest[];

@@ -26,6 +26,18 @@ test('make an agent, try it, give it times, archive it and delete it', async ({
   night.model.script('Watch the bike', 'It’s $1,180 today.');
   await page.getByRole('button', { name: 'Run it once' }).click();
   await expect(page.getByText('It’s $1,180 today.')).toBeVisible();
+  const original = page
+    .locator('summary')
+    .filter({ hasText: 'Original instructions' });
+  const prompt = page
+    .locator('blockquote')
+    .filter({ hasText: /^Watch the bike$/ });
+  await expect(original).toBeVisible();
+  await expect(prompt).toBeHidden();
+  await original.press('Enter');
+  await expect(prompt).toBeVisible();
+  if (shots)
+    await page.screenshot({ path: `${shots}/88-original-instructions.png` });
 
   await agentSettings(page, 'Instructions');
   await page.getByRole('button', { name: 'Edit' }).click();

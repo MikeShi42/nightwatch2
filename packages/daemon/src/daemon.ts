@@ -100,8 +100,10 @@ import { waiting } from './tool.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-/** A night's work that keeps failing is given up on, not repeated until dawn. */
-const TRIES_PER_NIGHT = 2;
+const TIMED_TRIES = 2;
+/** One initial attempt, followed by one retry per delay. */
+const NIGHT_RETRY_MINUTES = [1, 15, 30, 60];
+const NIGHT_TRIES = 1 + NIGHT_RETRY_MINUTES.length;
 /** And after this long, agents nobody is reading stop. */
 const PAUSE_AFTER = 7 * DAY;
 /** Minutes a day the Mac has to be on for the day to count. */
@@ -662,7 +664,37 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     },
   });
 
+  const firstInstructions = (agentId: string) =>
+    store.get<string | null>(`firstInstructions:${agentId}`, null);
+
+  /** Its chat goes on showing what it started from, whatever changes later. */
+  function keepFirstInstructions(agentId: string, text: string) {
+    if (agentId !== 'main' && firstInstructions(agentId) === null)
+      store.set(`firstInstructions:${agentId}`, text);
+  }
+
+  /** Chats from before these were kept get them back, as far as changes tell. */
+  async function openChat(agentId: string) {
+    // Opening it sets the agent up, which keeps what the instructions are now.
+    const kept = agentId === 'main' || firstInstructions(agentId) !== null;
+    await agents.open(agentId);
+    const began = agents
+      .view(agentId)
+      ?.entries.flatMap(({ model }) => model?.[0]?.timestamp ?? [])[0];
+    if (kept || began === undefined) return;
+    const change = store
+      .edits(-1)
+      .findLast(
+        ({ target, at }) => target === `instructions:${agentId}` && at >= began,
+      );
+    store.set(
+      `firstInstructions:${agentId}`,
+      change ? String(change.before) : files.instructions(agentId),
+    );
+  }
+
   function agentSetup(agentId: string): AgentSetup {
+    keepFirstInstructions(agentId, files.instructions(agentId));
     const { name } = files.agent(agentId);
     const permissions = files.permissions(agentId);
     const access = catalog.describe(permissions);
@@ -991,7 +1023,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           entry.kind === 'nightly' ? entry : { ...entry, addedAt: now },
         ),
     });
-    await agents.open(agentId);
+    await openChat(agentId);
     changed();
   }
 
@@ -1073,8 +1105,13 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const name = nameOfPage(entry);
       if (name) newest.set(name, entry.id);
     }
+    const instructions =
+      agentId === 'main'
+        ? ''
+        : (firstInstructions(agentId) ?? files.instructions(agentId));
     return {
       ...rest,
+      ...(instructions ? { instructions } : {}),
       entries: entries.filter(entry => {
         const name = nameOfPage(entry);
         return !name || newest.get(name) === entry.id;
@@ -1365,10 +1402,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const accountsReady = (agentId: string) => !missingAccount(agentId);
 
   const nightRuns = (agentId: string, night: Night) =>
-    store.runs().filter(r => r.agentId === agentId && r.night === night.id);
-
-  const finishedNight = (agentId: string, night: Night) =>
-    nightRuns(agentId, night).some(r => r.endedAt && !r.error);
+    store.runs(-1, night.id).filter(r => r.agentId === agentId);
 
   let nightInHand: Promise<void> | undefined;
   const nightRunning = () => nightInHand !== undefined;
@@ -1397,7 +1431,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         if (!time || active.has(agentId) || !accountsReady(agentId)) continue;
         const tries = nightRuns(agentId, time);
         const over = tries.some(r => r.endedAt && !r.error);
-        if (over || tries.length >= TRIES_PER_NIGHT) {
+        if (over || tries.length >= TIMED_TRIES) {
           if (entry.kind === 'once') removeTime(agentId, entry.id);
           continue;
         }
@@ -1437,22 +1471,24 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     if (stage() !== 'done' || nightInHand) return;
     const now = clock.now();
     const settings = files.settings().schedule;
-    const due: { agentId: string; night: { id: string } }[] = [];
+    const pending: { agentId: string; night: Night; retryAt: number }[] = [];
     for (const { agentId, entry } of nightlyWork()) {
       const night = latestNight(entry, now);
-      if (finishedNight(agentId, night)) continue;
-      if (now < night.end) {
-        if (
-          accountsReady(agentId) &&
-          nightRuns(agentId, night).length < TRIES_PER_NIGHT
-        )
-          due.push({ agentId, night });
-      } else if (night.end > store.get(`restored:${agentId}`, 0)) {
-        await noteMissed(night);
+      const tries = nightRuns(agentId, night);
+      if (tries.some(r => r.endedAt && !r.error)) continue;
+      if (now >= night.end) {
+        if (night.end > store.get(`restored:${agentId}`, 0))
+          await noteMissed(night);
+        continue;
       }
+      if (tries.length >= NIGHT_TRIES || !accountsReady(agentId)) continue;
+      const [last] = tries;
+      if (last?.endedAt === null) continue;
+      const delay = NIGHT_RETRY_MINUTES[tries.length - 1] ?? 0;
+      const retryAt = last ? last.endedAt + delay * MINUTE : night.start;
+      if (retryAt < night.end) pending.push({ agentId, night, retryAt });
     }
-    const night = due[0]?.night;
-    if (!night) {
+    if (!pending.length) {
       releaseWait?.();
       releaseWait = undefined;
       return;
@@ -1463,6 +1499,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       releaseWait?.();
       releaseWait = undefined;
     }
+    const due = pending.filter(({ retryAt }) => retryAt <= now);
+    const night = due[0]?.night;
+    if (!night) return;
     const blocker: Blocker | undefined =
       settings.onlyWhenPluggedIn && !pluggedIn
         ? 'battery'
@@ -1483,10 +1522,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     inBackground(nightInHand);
   }
 
-  async function runNight(due: { agentId: string; night: { id: string } }[]) {
+  async function runNight(due: { agentId: string; night: Night }[]) {
     let any = false;
     for (const { agentId, night } of due) {
-      if (active.has(agentId)) continue;
+      if (active.has(agentId) || clock.now() >= night.end) continue;
       const entry = nightlyWork().find(w => w.agentId === agentId)?.entry;
       const { error } = await run(agentId, 'night', night.id, entry);
       if (closed) return;
@@ -1505,7 +1544,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     // A night that began before setup was finished was never promised.
     if (night.start < store.get('setupAt', Infinity)) return;
     if (store.get('missedNoted', '') === night.id) return;
-    const last = store.runs().find(r => r.night === night.id);
+    const [last] = store.runs(1, night.id);
     const block = store.get<{ night: string; blocker: Blocker } | null>(
       'blocker',
       null,
@@ -1578,7 +1617,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const [first] = nightlyWork();
     if (!first || stage() !== 'done') return null;
     const night = latestNight(first.entry, clock.now());
-    const runs = store.runs().filter(r => r.night === night.id && r.endedAt);
+    const runs = store.runs(-1, night.id).filter(r => r.endedAt);
     if (runs.length)
       return { tokens: runs.reduce((n, r) => n + r.tokens, 0), ran: true };
     return store.get('missedNoted', '') === night.id
@@ -2215,7 +2254,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       if (nightInHand) throw new Error('It’s already running.');
       store.set('missed', { ...missed, answer });
       if (answer === 'wait') return;
-      const night = { id: missed.night, start: 0, end: 0 };
+      const night = { id: missed.night, start: 0, end: Infinity };
       nightInHand = runNight(
         missed.tasks
           .filter(({ agentId }) => only === undefined || agentId === only)
@@ -2307,7 +2346,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       endedAt: clock.now(),
       error: 'Nightwatch stopped during this run.',
     });
-    await agents.open(record.agentId);
+    await openChat(record.agentId);
     await agents.stopWork(record.agentId);
   }
   if (stage() === 'running') {
@@ -2379,7 +2418,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   inBackground(desk.ready());
   const counted = store.usage('').length > 0;
   for (const id of files.agentIds()) {
-    await agents.open(id);
+    await openChat(id);
     const view = agents.view(id);
     // From before tokens were counted by day. They go under today.
     if (!counted && view)

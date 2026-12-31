@@ -102,6 +102,7 @@ export class Store {
         night TEXT, started_at INTEGER NOT NULL, ended_at INTEGER,
         tokens INTEGER NOT NULL, read INTEGER NOT NULL, error TEXT
       ) STRICT;
+      CREATE INDEX IF NOT EXISTS runs_night ON runs (night);
       CREATE TABLE IF NOT EXISTS facts (
         key TEXT PRIMARY KEY, value TEXT NOT NULL
       ) STRICT;
@@ -228,12 +229,13 @@ export class Store {
       );
   }
 
-  runs = (limit = 50): RunRecord[] =>
+  runs = (limit = 50, night?: string): RunRecord[] =>
     this.#db
       .prepare(
-        'SELECT * FROM runs ORDER BY started_at DESC, rowid DESC LIMIT ?',
+        `SELECT * FROM runs ${night === undefined ? '' : 'WHERE night = ?'}
+         ORDER BY started_at DESC, rowid DESC LIMIT ?`,
       )
-      .all(limit)
+      .all(...(night === undefined ? [limit] : [night, limit]))
       .map(row => ({
         id: String(row.id),
         agentId: String(row.agent_id),
@@ -442,6 +444,9 @@ export class Store {
         "DELETE FROM edits WHERE json_extract(data, '$.target') LIKE '%:' || ?",
       )
       .run(agentId);
+    this.#db
+      .prepare('DELETE FROM facts WHERE key = ?')
+      .run(`firstInstructions:${agentId}`);
   }
 
   /** Tokens stay counted. They were used, whatever happens to the agents. */

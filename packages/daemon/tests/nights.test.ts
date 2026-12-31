@@ -60,6 +60,40 @@ test('the night’s work runs once, and Main brings a list', async () => {
   ).toHaveLength(3);
 });
 
+test('overnight work retries after a cooldown even if Nightwatch restarts', async () => {
+  await using h = await evening();
+  h.system.idle = 3600;
+  const limitReached = () => {
+    throw new Error('The usage limit has been reached');
+  };
+  h.model.script('Mailroom', limitReached, limitReached, ...nightWork);
+  await pass(h, '2026-12-28T22:01:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(2);
+  await h.restart();
+  await pass(h, '2026-12-28T22:15:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(2);
+  expect(h.system.awake).toBe(1);
+  await pass(h, '2026-12-28T22:16:00-08:00');
+  expect(await h.pending()).toHaveLength(1);
+  await pass(h, '2026-12-29T06:01:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(5);
+  expect(h.api.state().missed).toBeNull();
+});
+
+test('overnight work stops after five attempts even with time left', async () => {
+  await using h = await evening();
+  h.system.idle = 3600;
+  const limitReached = () => {
+    throw new Error('The usage limit has been reached');
+  };
+  h.model.script('Mailroom', ...Array.from({ length: 5 }, () => limitReached));
+  await pass(h, '2026-12-28T23:46:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(5);
+  await pass(h, '2026-12-29T06:01:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(5);
+  expect(h.api.state().missed).not.toBeNull();
+});
+
 test('it waits until the Mac is idle and plugged in', async () => {
   await using h = await evening();
   await pass(h, '2026-12-28T23:00:00-08:00');
@@ -185,6 +219,7 @@ test('the Mac is kept awake only while there is work', async () => {
 
 test('a night when Gmail didn’t answer is not counted as done', async () => {
   await using h = await evening();
+  await pass(h, '2026-12-29T05:39:00-08:00');
   h.system.idle = 3600;
   h.mail.offline = true;
   h.model.script(
@@ -193,8 +228,11 @@ test('a night when Gmail didn’t answer is not counted as done', async () => {
     'All done!',
     [{ call: 'list_new_email' }],
     'All done!',
+    [{ call: 'list_new_email' }],
+    'All done!',
   );
   await pass(h, '2026-12-29T06:30:00-08:00');
+  expect(h.model.heard('Mailroom')).toHaveLength(6);
   expect(h.api.state().list).toBeNull();
   expect(h.api.state().missed?.reason).toBe(
     'It started, then stopped: Gmail didn’t answer.',

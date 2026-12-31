@@ -1,4 +1,6 @@
 import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { expect, test } from 'vitest';
 
@@ -154,6 +156,58 @@ test('agents ask each other, and the answer comes back', async () => {
     expect(entries.filter(entry => entry.kind === 'agent-message')).toEqual([
       expect.objectContaining({ title, text: handoff, causeAgent }),
     ]);
+  }
+});
+
+test('a chat keeps the instructions its first run used', async () => {
+  await using h = await ready();
+  const { agentId } = await h.api.createAgent({ job: 'watch the bike' });
+  const original = async () =>
+    (await h.api.conversation({ agentId })).instructions;
+  expect(await original()).toBe('Watch the bike');
+
+  await h.api.setInstructions({ agentId, text: 'Watch the red bike.' });
+  h.clock.advance(60_000);
+  h.model.script('Watch the bike', 'It’s $1,180 today.');
+  await h.api.runAgent({ agentId });
+  await h.daemon.idle();
+  h.clock.advance(60_000);
+  await h.api.setInstructions({ agentId, text: 'Watch the blue bike.' });
+  await h.api.setInstructions({ agentId, text: 'Watch every bike.' });
+  expect(await original()).toBe('Watch the red bike.');
+  await h.restart();
+  expect(await original()).toBe('Watch the red bike.');
+
+  const main = await h.api.conversation({ agentId: 'main' });
+  expect(main.instructions).toBeUndefined();
+});
+
+test('a chat from before first instructions were kept gets them back', async () => {
+  // Messages are stamped with the real time, and changes with the clock. Flue
+  // holds on to the function, so what it returns changes instead.
+  const real = Date.now.bind(Date);
+  let behind = 0;
+  Date.now = () => real() - behind;
+  try {
+    await using h = await ready();
+    const { agentId } = await h.api.createAgent({ job: 'watch the bike' });
+    behind = real() - h.clock.now();
+    h.model.script('Watch the bike', 'It’s $1,180 today.');
+    await h.api.runAgent({ agentId });
+    await h.daemon.idle();
+    h.clock.advance(60_000);
+    await h.api.setInstructions({ agentId, text: 'Watch every bike.' });
+    using db = new DatabaseSync(join(h.data, 'nightwatch.sqlite'));
+    const kept = db
+      .prepare('DELETE FROM facts WHERE key = ?')
+      .run(`firstInstructions:${agentId}`);
+    expect(kept.changes).toBe(1);
+    await h.restart();
+    expect((await h.api.conversation({ agentId })).instructions).toBe(
+      'Watch the bike',
+    );
+  } finally {
+    Date.now = real;
   }
 });
 
