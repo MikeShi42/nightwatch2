@@ -94,15 +94,51 @@
   color: #fff;
   font-weight: 600;
 }
-.settings-controls .nw-button.nw-main {
-  background: #3c414d;
-}
 .settings-controls .nw-button:hover:not(:disabled, [aria-disabled='true']) {
   background: #3a3b42;
   filter: none;
 }
 .settings-controls .nw-button:active:not(:disabled, [aria-disabled='true']) {
   background: #232428;
+}
+.settings-controls .nw-button.nw-main {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.settings-controls
+  .nw-button.nw-main:hover:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--primary) 85%, #fff);
+}
+.settings-controls
+  .nw-button.nw-main:active:not(:disabled, [aria-disabled='true']) {
+  background: color-mix(in srgb, var(--primary) 85%, #000);
+}
+/* The heading of a row that opens. Only the row around it has a shape. */
+.settings-controls .nw-button.nw-accordion {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  text-align: left;
+}
+.settings-controls .nw-button.nw-accordion,
+.settings-controls
+  .nw-button.nw-accordion:is(:hover, :active):not(
+    :disabled,
+    [aria-disabled='true']
+  ) {
+  background: transparent;
+}
+.nw-accordion:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.nw-accordion .nw-chevron {
+  color: inherit;
+  transform: rotate(-90deg);
+}
+.nw-accordion .nw-chevron[data-open='true'] {
+  transform: none;
 }
 .settings-controls
   :is(button, select, input, textarea, a, [tabindex]):focus-visible,

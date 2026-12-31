@@ -236,7 +236,9 @@ test('unsubscribing is asked for, sender by sender', async ({
 
   await agentSettings(page, 'Permissions');
   await page
-    .getByRole('button', { name: /^Reversible.*allow, 2 ask, 6 deny/ })
+    .locator('.access-row')
+    .filter({ hasText: /^Reversible.*allow, 2 ask, 6 deny/ })
+    .getByRole('button', { name: 'Reversible' })
     .click();
   await expect(page.getByText('Agents with a last day.')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/84-kinds.png` });
