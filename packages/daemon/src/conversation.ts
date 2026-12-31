@@ -228,12 +228,21 @@ export function toConversation(
   view: ConversationView | undefined,
   search?: (id: string) => SearchActivity | undefined,
 ): Omit<Conversation, 'digests'> {
-  if (!view) return { agentId, entries: [], busy: false, ideas: [], tokens: 0 };
+  if (!view)
+    return {
+      agentId,
+      entries: [],
+      busy: false,
+      ideas: [],
+      suggestion: null,
+      tokens: 0,
+    };
   const entries: ChatEntry[] = [];
   let work: Extract<ChatEntry, { kind: 'work' }> | undefined;
   let reason: Record<string, string> = {};
   let run: string | undefined;
   let ideas: string[] = [];
+  let suggestion: string | null = null;
   /** Once Main has shown the list, anything more it says is noise. */
   let listShown = false;
   const close = (at: number) => {
@@ -251,6 +260,7 @@ export function toConversation(
       run = delivered.kind === 'signal' ? delivered.attributes?.run : undefined;
       close(0);
       ideas = [];
+      suggestion = null;
       listShown = false;
       reason = {};
       if (delivered.kind === 'signal') {
@@ -328,12 +338,15 @@ export function toConversation(
           receipts.has(tool.name) && / change:(\d+)$/.exec(said)?.[1];
         if (change) changes.push(Number(change));
         if (tool.name === 'offer_next_steps') {
-          if (
-            tool.result &&
-            !tool.result.isError &&
-            Array.isArray(tool.args.ideas)
-          )
-            ideas = tool.args.ideas.map(String);
+          if (tool.result && !tool.result.isError) {
+            const { ideas: others, message: next } = tool.args;
+            ideas = Array.isArray(others) ? others.map(String) : [];
+            // Offers from before there was a message have only ideas.
+            suggestion =
+              typeof next === 'string'
+                ? next.replace(/\s+/g, ' ').trim() || null
+                : null;
+          }
           continue;
         }
         addStep(step(tool));
@@ -444,6 +457,8 @@ export function toConversation(
     entries,
     busy: live?.run !== undefined,
     ideas,
+    // It was meant to follow a reply that never came.
+    suggestion: failure && !live.run ? null : suggestion,
     tokens: tokensUsed(view),
   };
 }
