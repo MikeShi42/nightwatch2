@@ -46,7 +46,7 @@ const PartSchema = v.union([
   v.pipe(
     v.string(),
     v.description(
-      'Markdown, for words, lists and tables. Its links can’t be pressed, so put those in links.',
+      'Markdown, for words, lists and tables. Link a fact to its source right where you state it, as in [Cathay’s fares](https://…). Only https links open.',
     ),
   ),
   ...Object.entries(library).map(([name, params]) =>
@@ -243,7 +243,7 @@ export function buildTools(
     }),
     tool({
       name: 'show_page',
-      description: `Show the user a report, plan or comparison as a page, in Markdown, with components for numbers and charts. Use it when a few lines won’t do.${mine.length ? ` You also built: ${mine.join('; ')}.` : ''}`,
+      description: `Show the user a report, plan or comparison as a page, in Markdown, with components for numbers and charts. Use it when a few lines won’t do. Finish checking your facts first, then call it once for each report, because every call shows the user another page. To correct or update a page you already showed, call it again with replaces, and they see only the new version.${mine.length ? ` You also built: ${mine.join('; ')}.` : ''}`,
       input: v.object({
         name: prose(50, 'What it is. Example: December report'),
         headline: prose(
@@ -270,11 +270,22 @@ export function buildTools(
               }),
             ),
             v.maxLength(50),
+            v.description(
+              'Buttons below the page for the few things they would open next, such as a listing. Sources belong in the text instead',
+            ),
           ),
           [],
         ),
         from: v.optional(
           prose(120, 'What it is based on. Example: 3 months of receipts'),
+        ),
+        replaces: v.optional(
+          v.pipe(
+            v.string(),
+            v.description(
+              'Only to correct or update a page you already showed: its id, which show_page gave you after “page:”. This page takes its place in the chat and on their list, so write it in full, as if it were the first, and don’t mention the old one. Leave out for a new report, such as one on another subject or for another week',
+            ),
+          ),
         ),
         on_list: v.pipe(
           v.optional(v.boolean(), false),
@@ -288,10 +299,15 @@ export function buildTools(
         headline,
         on_list: onList,
         parts,
+        replaces,
         summary = '',
         from = '',
         ...rest
       }) {
+        const replacedId = replaces?.trim().replace(/^page:/, '');
+        const old = replacedId ? store.latestPage(replacedId) : undefined;
+        if (replacedId && old?.agentId !== agentId)
+          return `Not shown. You have no page ${replacedId}. Set replaces to the id show_page gave you after “page:”, or leave it out if this is a new report.`;
         const wrong = parts.flatMap((part, at) => {
           const problem = wrongWith(part);
           return problem ? [`${naming(part, at)}: ${problem}`] : [];
@@ -327,21 +343,32 @@ export function buildTools(
         store.savePage(page);
         for (const component of Object.keys(page.looks))
           made.used(agentId, 'component', component);
+        // Its place on the list is kept, even under a new name.
+        const place = old && store.heldWithPage(old.id).at(-1);
         const listed =
-          onList && agentId !== 'main'
+          (onList || place?.status === 'pending') && agentId !== 'main'
             ? filed.file({
                 agentId,
                 component: 'page',
-                topic: `page-${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`,
+                topic:
+                  place?.topic ??
+                  `page-${name.toLowerCase().replaceAll(/[^a-z0-9]+/g, '-')}`,
                 title: name,
                 reason: headline,
                 pageId: page.id,
               })
             : '';
-        return `The user can see it now. ${listed} page:${page.id}`.replaceAll(
-          '  ',
-          ' ',
-        );
+        if (old) store.replacePage(old, page);
+        return [
+          old
+            ? 'The user now sees this instead of the earlier page.'
+            : 'The user can see it now.',
+          listed,
+          'If you have to correct it, call show_page with replaces set to this id, so they don’t get two.',
+          `page:${page.id}`,
+        ]
+          .filter(Boolean)
+          .join(' ');
       },
     }),
     tool({

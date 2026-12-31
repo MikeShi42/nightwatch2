@@ -1,27 +1,29 @@
 import { UnstyledButton } from '@mantine/core';
 import { Button, Buttons } from '@nightwatch/components';
-import type { PageView } from '@nightwatch/shared';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { Block, Drawn, PageView } from '@nightwatch/shared';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AgentText } from './agent-text.tsx';
 import { call, useView } from './store.ts';
 import { useAction } from './use-action.ts';
 
-/** An agent can't make a page so tall that it hides the rest of the app. */
+/** An agent can't make a component so tall that it hides the rest of the app. */
 const TALLEST = 6000;
 /** Tells the chat around a page that it has a new height. */
 export const PAGE_GREW = 'page-grew';
 
-/** Drawn by the agent's own code, in a frame that can't load or send anything. */
-function Drawing(props: {
+/** Components run the agent's own code, in a frame that can't load or send. */
+function Frame(props: {
   page: PageView;
+  blocks: Drawn[];
   preview?: boolean;
   /** An earlier version the user is only looking at. */
   trying?: boolean;
 }) {
-  const { page, preview = false, trying = false } = props;
+  const { page, blocks, preview = false, trying = false } = props;
   const frame = useRef<HTMLIFrameElement>(null);
   const [ready, setReady] = useState(false);
   const [height, setHeight] = useState(80);
-  const { id, blocks, code, title } = page;
+  const { id, code, title } = page;
   useEffect(() => {
     const hear = (event: MessageEvent) => {
       if (event.source !== frame.current?.contentWindow) return;
@@ -48,17 +50,69 @@ function Drawing(props: {
     if (ready) frame.current?.contentWindow?.postMessage({ blocks, code }, '*');
   }, [ready, blocks, code]);
   return (
-    <div className={preview ? 'page-preview' : undefined}>
-      <iframe
-        ref={frame}
-        className="page-frame"
-        title={title}
-        sandbox="allow-scripts"
-        referrerPolicy="no-referrer"
-        src="nightwatch-page://frame/"
-        style={{ height }}
-        tabIndex={preview ? -1 : undefined}
-      />
+    <iframe
+      ref={frame}
+      className="page-frame"
+      title={title}
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      src="nightwatch-page://frame/"
+      style={{ height }}
+      tabIndex={preview ? -1 : undefined}
+    />
+  );
+}
+
+/** Each text on its own, and components side by side together. */
+function grouped(blocks: Block[]): (string | Drawn[])[] {
+  const groups: (string | Drawn[])[] = [];
+  for (const block of blocks) {
+    const last = groups.at(-1);
+    if (typeof block === 'string') groups.push(block);
+    else if (Array.isArray(last)) last.push(block);
+    else groups.push([block]);
+  }
+  return groups;
+}
+
+/**
+ * The parts of a page. Markdown can't run anything, so the app draws it, as it
+ * does in chat, and its links work.
+ */
+function Drawing(props: {
+  page: PageView;
+  preview?: boolean;
+  /** An earlier version the user is only looking at. */
+  trying?: boolean;
+}) {
+  const { page, preview = false, trying = false } = props;
+  const parts = useRef<HTMLDivElement>(null);
+  // Kept, because new ones would make every frame draw again.
+  const groups = useMemo(() => grouped(page.blocks), [page.blocks]);
+  // The words come after the page is loaded, and have their height at once.
+  useLayoutEffect(() => {
+    parts.current?.dispatchEvent(new Event(PAGE_GREW, { bubbles: true }));
+  }, [groups]);
+  return (
+    <div ref={parts} className={`page-parts${preview ? ' page-preview' : ''}`}>
+      {groups.map((group, index) =>
+        typeof group === 'string' ? (
+          <AgentText
+            key={index}
+            className="page-words"
+            text={group}
+            links={!preview}
+          />
+        ) : (
+          <Frame
+            key={index}
+            page={page}
+            blocks={group}
+            preview={preview}
+            trying={trying}
+          />
+        ),
+      )}
     </div>
   );
 }

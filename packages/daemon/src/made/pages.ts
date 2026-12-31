@@ -10,6 +10,8 @@ export interface StoredPage extends PageSummary {
   looks: Record<string, number>;
   /** What it says once drawn, for search. Missing if that isn't known. */
   text?: string | undefined;
+  /** The page that took its place, once the agent corrected it. */
+  replacedBy?: string | undefined;
 }
 
 /** Every word and number a part is filled with. */
@@ -48,8 +50,9 @@ export function pageView(
   const page = store.page(id);
   if (!page) throw new Error('That page is gone.');
   const { looks, ...rest } = page;
-  // Only search needs it.
+  // Only the daemon needs these.
   delete rest.text;
+  delete rest.replacedBy;
   const wanted = look === undefined ? undefined : store.version(look);
   const shown = { ...looks };
   if (

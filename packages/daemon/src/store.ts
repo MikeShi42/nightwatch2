@@ -435,6 +435,22 @@ export class Store {
     return row && (JSON.parse(String(row.data)) as StoredPage);
   }
 
+  /** The page itself, or what it was last corrected to. */
+  latestPage(id: string): StoredPage | undefined {
+    const page = this.page(id);
+    return page?.replacedBy ? this.latestPage(page.replacedBy) : page;
+  }
+
+  heldWithPage = (pageId: string) =>
+    this.#heldRows("json_extract(data, '$.pageId') = ?", pageId);
+
+  /** Everything that led to a corrected page now leads to the new one. */
+  replacePage(old: StoredPage, page: StoredPage) {
+    this.savePage({ ...old, replacedBy: page.id });
+    for (const held of this.heldWithPage(old.id))
+      this.saveHeld({ ...held, pageId: page.id });
+  }
+
   /** Everything about one agent, but not the tokens it used. */
   forgetAgent(agentId: string) {
     for (const table of ['held', 'runs', 'versions', 'pages'])

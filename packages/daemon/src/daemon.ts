@@ -1103,6 +1103,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const name = nameOfPage(entry);
       if (name) newest.set(name, entry.id);
     }
+    // A corrected page goes once the new one is there to see.
+    const drawn = new Set(
+      entries.flatMap(entry => (entry.kind === 'page' ? [entry.pageId] : [])),
+    );
+    const corrected = (entry: ChatEntry) => {
+      if (entry.kind !== 'page') return false;
+      const latest = store.latestPage(entry.pageId)?.id ?? entry.pageId;
+      return latest !== entry.pageId && drawn.has(latest);
+    };
     const instructions =
       agentId === 'main'
         ? ''
@@ -1111,6 +1120,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       ...rest,
       ...(instructions ? { instructions } : {}),
       entries: entries.filter(entry => {
+        if (corrected(entry)) return false;
         const name = nameOfPage(entry);
         return !name || newest.get(name) === entry.id;
       }),
