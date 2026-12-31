@@ -121,6 +121,9 @@ export class ModelDesk {
     return this.#inUse?.spec ?? (chosen ? keyOf(chosen) : '');
   }
 
+  /** Many models on a Mac only read. */
+  seesPictures = () => this.#inUse?.model?.input.includes('image') ?? false;
+
   state() {
     const chosen = this.#chosen();
     const download = this.#download;

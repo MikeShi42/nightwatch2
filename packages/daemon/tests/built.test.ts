@@ -26,7 +26,7 @@ const counter = {
   name: 'count_senders',
   title: 'Sender counter',
   about: 'Counts emails from one sender',
-  inputs: [{ name: 'sender', kind: 'text' }],
+  takes: '{ sender: string }',
   code: `const text = await tools.list_new_email({});
 return text.split('\\n').filter(line => line.includes(input.sender)).length + ' from ' + input.sender;`,
   example: { sender: 'Priya' },
@@ -153,7 +153,7 @@ test('a query that never ends is stopped, and only that', async () => {
 const look = (words: string) => ({
   name: 'MonthReport',
   about: 'Money left this month',
-  inputs: [{ name: 'left', kind: 'number' }],
+  takes: '{ left: number }',
   code: `export default function MonthReport({ left }: { left: number }) {
   const [open] = useState(true);
   return <div>{open && <strong>${words} {left}</strong>}<Stats items={[{ name: 'Left', value: left }]} /></div>;
@@ -436,7 +436,7 @@ test('a component with the wrong shape is refused, saying which and where', asyn
   expect(heard).toContain('Not shown');
   expect(heard).not.toContain('Line 1');
   expect(heard).toContain('Line 2, Bars: rows.0.value');
-  expect(heard).toContain('{name: text, value: number, plan?: number');
+  expect(heard).toContain('{name: string, value: number, plan?: number');
   expect(heard).toContain('Line 3, Stats: items');
   expect(heard).toContain('Line 4, MonthReport: left');
   expect(heard).toContain('It takes {left: number}');
@@ -467,49 +467,144 @@ test('a part that breaks while it is drawn is named', async () => {
   ).toContain('Not shown. Line 3, MonthReport: Too much');
 });
 
-test('a component says what it takes, down to what is in each row', async () => {
+test('a component says what it takes, however deep that goes', async () => {
   await using h = await ready();
   const fares = {
     name: 'FareList',
     about: 'Fares by route',
-    inputs: [
-      {
-        name: 'rows',
-        kind: 'rows',
-        columns: [
-          { name: 'route', kind: 'text' },
-          { name: 'price', kind: 'number' },
-          { name: 'stops', kind: 'text_list', optional: true },
-        ],
-      },
-    ],
-    code: `function FareList({ rows }) { return <ul>{rows.map(r => <li key={r.route}>{r.route} {r.price}</li>)}</ul>; }`,
-    example: { rows: [{ route: 'Shanghai', price: 2014 }] },
+    takes: `{
+      fares: {
+        route: string;
+        price: number;
+        legs: { from: string; to: string; minutes?: number }[];
+      }[];
+    }`,
+    code: `function FareList({ fares }) { return <ul>{fares.map(f => <li key={f.route}>{f.route} {f.price} {f.legs.map(l => l.from + '-' + l.to).join(' ')}</li>)}</ul>; }`,
+    example: {
+      fares: [
+        {
+          route: 'Shanghai',
+          price: 2014,
+          legs: [{ from: 'SFO', to: 'PVG', minutes: 830 }],
+        },
+      ],
+    },
   };
-  expect(await use(h, 'build_component', { ...fares, inputs: [] })).toContain(
+  expect(await use(h, 'build_component', { ...fares, takes: '{}' })).toContain(
     'Not saved. The example doesn’t fit',
   );
   expect(
-    await use(h, 'build_component', {
-      ...fares,
-      inputs: [{ name: 'rows', kind: 'rows' }],
-    }),
-  ).toContain('Say what is in each of rows');
-  expect(await use(h, 'build_component', fares)).toContain('Shanghai 2014');
-  const show = (rows: object[]) =>
+    await use(h, 'build_component', { ...fares, takes: '{ fares: object[] }' }),
+  ).toContain('Say what is in it instead of object');
+  expect(await use(h, 'build_component', fares)).toContain(
+    'Shanghai 2014 SFO-PVG',
+  );
+  const show = (legs: object[]) =>
     use(h, 'show_page', {
       ...page,
-      body: `<FareList rows={${JSON.stringify(rows)}} />`,
+      body: `<FareList fares={${JSON.stringify([{ route: 'Shanghai', price: 1, legs }])}} />`,
     });
-  expect(await show([{ route: 'Shanghai', cost: 2014 }])).toContain(
-    'It takes {rows: [{route: text, price: number, stops?: [text]}]}',
+  const wrong = await show([{ from: 'SFO' }]);
+  expect(wrong).toContain('fares.0.legs.0.to');
+  expect(wrong).toContain(
+    'It takes {fares: {route: string, price: number, legs: {from: string, to: string, minutes?: number}[]}[]}',
   );
-  expect(await show([{ route: 'Shanghai', price: 2014 }])).toContain(
+  expect(await show([{ from: 'SFO', to: 'PVG' }])).toContain(
     'The user can see it now',
   );
   expect(await use(h, 'see_built', { name: 'FareList' })).toContain(
-    'Takes {rows: [{route: text',
+    'Takes {fares: {route: string',
   );
+});
+
+const faint = {
+  kind: 'contrast',
+  text: 'SFO',
+  color: '#efeff1',
+  background: '#ffffff',
+  ratio: 1.1,
+  chosen: false,
+  severe: true,
+} as const;
+
+test('a component nobody could read is not saved, and the agent hears why', async () => {
+  await using h = await ready();
+  h.web.look = ({ scheme }) => (scheme === 'dark' ? { flaws: [faint] } : {});
+  const heard = await use(h, 'build_component', look('Ahead by'));
+  expect(heard).toContain('Not saved');
+  expect(heard).toContain('“SFO”: can’t be read, #efeff1 on #ffffff is 1.1:1');
+  expect(heard).toContain('var(--panel)');
+  expect((await h.api.agent({ agentId: 'inbox' })).built).toEqual([]);
+
+  // It is only a hint where the user can't see it yet.
+  h.web.look = ({ scheme }) => (scheme === 'light' ? { flaws: [faint] } : {});
+  const saved = await use(h, 'build_component', look('Ahead by'));
+  expect(saved).toContain('Saved');
+  expect(saved).toContain('With light colors, “SFO”');
+});
+
+test('components are drawn at two widths and in both looks', async () => {
+  await using h = await ready();
+  await use(h, 'build_component', look('Ahead by'));
+  expect(h.web.drawings.map(({ scheme, width }) => [scheme, width])).toEqual([
+    ['dark', 670],
+    ['dark', 380],
+    ['light', 670],
+  ]);
+  expect(h.web.drawings[0]?.code.MonthReport).toContain('React.createElement');
+  expect(h.web.drawings[0]?.colors['--text']).toBe('#efeff1');
+});
+
+test('a component that breaks only once drawn is not saved', async () => {
+  await using h = await ready();
+  h.web.look = () => ({
+    errors: [{ component: 'MonthReport', error: 'No such month' }],
+  });
+  expect(await use(h, 'build_component', look('x'))).toContain(
+    'Not saved. It failed with your example: MonthReport: No such month',
+  );
+});
+
+test('without a browser a component is still saved, and says it was not seen', async () => {
+  await using h = await ready();
+  h.web.broken = 'The browser stopped.';
+  const heard = await use(h, 'build_component', look('Ahead by'));
+  expect(heard).toContain('Saved');
+  expect(heard).toContain('couldn’t be checked: The browser stopped.');
+});
+
+test('a model that sees pictures gets one, and others only words', async () => {
+  await using h = await ready();
+  expect(await use(h, 'build_component', look('Ahead by'))).not.toContain(
+    'image/png',
+  );
+  expect(h.web.drawings.some(({ picture }) => picture)).toBe(false);
+
+  h.model.seesPictures();
+  await h.restart();
+  const heard = await use(h, 'preview_component', {
+    name: 'MonthReport',
+    params: { left: 12 },
+  });
+  expect(heard).toContain('Ahead by 12');
+  expect(heard).toContain('image/png');
+  expect(
+    await use(h, 'preview_component', { name: 'MonthReport', params: {} }),
+  ).toContain('Not drawn. left');
+  expect(await h.pending()).toEqual([]);
+});
+
+test('a page that looks wrong with real values says so to the agent', async () => {
+  await using h = await ready();
+  await use(h, 'build_component', look('Ahead by'));
+  h.web.look = () => ({
+    flaws: [{ kind: 'overlap', text: 'layover 18h', other: 'MNL' }],
+  });
+  const heard = await use(h, 'show_page', page);
+  expect(heard).toContain('The user can see it now');
+  expect(heard).toContain('“layover 18h” is drawn over “MNL”');
+  // Its id is still where the chat looks for it.
+  expect(await pagesOf(h)).toEqual([idIn(heard)]);
 });
 
 test('every ready component draws what it is given', async () => {

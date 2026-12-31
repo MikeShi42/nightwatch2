@@ -3,6 +3,8 @@ import type { Clock } from '../clock.ts';
 import type {
   BrowserReply,
   BrowserRequest,
+  Drawing,
+  Look,
   SearchResult,
   Web,
   WebPage,
@@ -45,6 +47,9 @@ export class HiddenBrowser implements Web {
   open = (url: string) => this.#ask({ do: 'open', url }) as Promise<WebPage>;
   submit = (form: Extract<Ask, { do: 'submit' }>['form']) =>
     this.#ask({ do: 'submit', form }) as Promise<WebPage>;
+
+  draw = (drawing: Drawing) =>
+    this.#ask({ do: 'draw', drawing }) as Promise<Look>;
 
   async #ask(request: Ask): Promise<unknown> {
     this.#cancelStop?.();

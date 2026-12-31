@@ -2,15 +2,6 @@
 @import '@fontsource/figtree/500.css';
 @import '@fontsource/figtree/600.css';
 
-:root {
-  --chart: #c9cad0;
-  --text: #efeff1;
-  --soft: #c9cad0;
-  --muted: #a6a6ad;
-  --ask: #e3b86b;
-  --line: #26262a;
-  color-scheme: dark;
-}
 body {
   margin: 0;
   overflow: hidden;
@@ -42,7 +33,7 @@ small,
   color: var(--muted);
 }
 .broken {
-  color: var(--ask);
+  color: var(--warn);
   font-size: 14px;
 }
 
@@ -97,7 +88,7 @@ small,
   background: var(--chart);
 }
 .fill.over {
-  background: var(--ask);
+  background: var(--warn);
 }
 .mark {
   display: inline-block;
@@ -174,10 +165,10 @@ td {
 }
 
 :focus-visible {
-  outline: 2px solid #efeff1;
+  outline: 2px solid var(--text);
   outline-offset: 2px;
 }
 a {
-  color: #fff;
+  color: var(--text);
   text-decoration: underline;
 }

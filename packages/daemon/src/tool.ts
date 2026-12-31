@@ -4,6 +4,21 @@ import * as v from 'valibot';
 
 export type AnyTool = ToolDefinition;
 
+/** What a tool gives back when words aren't all of it. */
+export interface Shown {
+  output: (
+    | { type: 'text'; text: string }
+    | { type: 'image'; data: string; mimeType: string }
+  )[];
+}
+/** Only the words, for where a picture can't go. */
+export const wordsOf = (result: unknown): string =>
+  typeof result === 'object' && result !== null && 'output' in result
+    ? (result as Shown).output
+        .flatMap(part => (part.type === 'text' ? [part.text] : []))
+        .join('\n')
+    : String(result);
+
 /** A tool whose input is checked, and typed from the same description. */
 export const tool = <
   T extends v.GenericSchema<Record<string, unknown>>,
@@ -11,7 +26,7 @@ export const tool = <
   name: string;
   description: string;
   input: T;
-  run: (data: v.InferOutput<T>) => Promise<string> | string;
+  run: (data: v.InferOutput<T>) => Promise<string | Shown> | string;
 }): AnyTool =>
   ({
     ...definition,

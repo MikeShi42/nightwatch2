@@ -174,6 +174,8 @@ function step(tool: ToolCallState): WorkStep {
       case 'show_page':
         if (underway) return ['Making a page', ''];
         return ['Tried to make a page', 'Didn’t work'];
+      case 'preview_component':
+        return [`Looked at a part for its pages: ${String(args.name)}`, ''];
       case 'see_built':
         return ['Looked at what it built', ''];
       case 'see_settings':

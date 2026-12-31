@@ -96,7 +96,7 @@ import {
   type RunWatch,
   type ToolContext,
 } from './tools.ts';
-import { waiting } from './tool.ts';
+import { waiting, wordsOf } from './tool.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -530,7 +530,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         );
         if (!tool)
           throw new Error('This agent is no longer allowed to do that.');
-        return String(
+        return wordsOf(
           await (tool.run as (call: { data: unknown }) => unknown)({
             data: input,
           }),
@@ -603,6 +603,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     mail,
     calendar,
     pages,
+    draw: drawing => options.web.draw(drawing),
+    seesPictures: desk.seesPictures,
     servers,
     catalog,
     connected: () =>

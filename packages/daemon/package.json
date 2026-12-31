@@ -8,6 +8,7 @@
     "./client": "./src/client.ts",
     "./paths": "./src/paths.ts",
     "./web": "./src/web/web.ts",
+    "./web/measure": "./src/web/measure.ts",
     "./web/address": "./src/web/address.ts",
     "./web/page": "./src/web/page.ts"
   },

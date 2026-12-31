@@ -5,3 +5,5 @@ export * from './methods.ts';
 export * from './jobs.ts';
 export * from './made.ts';
 export * from './outside.ts';
+export * from './shape.ts';
+export * from './theme.ts';

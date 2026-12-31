@@ -1,11 +1,20 @@
 import { isPublic, pageAddress } from '@nightwatch/daemon/web/address';
+import { measurePage } from '@nightwatch/daemon/web/measure';
 import { readPage, readResults, sendForm } from '@nightwatch/daemon/web/page';
 import type {
   BrowserReply,
   BrowserRequest,
+  Drawing,
+  Flaw,
+  Look,
   WebPage,
 } from '@nightwatch/daemon/web';
 import { app, BrowserWindow, session, type Session } from 'electron';
+import {
+  claimPageFrames,
+  servePageFrames,
+  start as frameStart,
+} from '../main/page-frame.ts';
 
 /*
  * A browser without a window, a dock icon, cookies that last, or any tie to
@@ -14,11 +23,16 @@ import { app, BrowserWindow, session, type Session } from 'electron';
 const OPEN_LIMIT = 25_000;
 const QUIET = 700;
 const SETTLE_LIMIT = 4000;
+const DRAW_LIMIT = 15_000;
+/** Longer pages are measured to here, and pictures stop sooner. */
+const TALLEST = 5000;
+const TALLEST_PICTURE = 1400;
 /** Tests serve their pages from this machine. */
 const allowed = new Set((process.env.NIGHTWATCH_WEB_TEST ?? '').split(','));
 const searchPage =
   process.env.NIGHTWATCH_WEB_SEARCH ?? 'https://html.duckduckgo.com/html/';
 
+claimPageFrames();
 app.setActivationPolicy('prohibited');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.on('window-all-closed', () => undefined);
@@ -150,7 +164,104 @@ async function load(window: BrowserWindow, url: string) {
 const read = (window: BrowserWindow) =>
   inPage(window, `(${readPage.toString()})()`) as Promise<WebPage>;
 
+/** Draws components in the frame the app uses, with nothing to reach from it. */
+async function draw(drawing: Drawing): Promise<Look> {
+  const { parts, code, scheme, colors, width, picture } = drawing;
+  const own = session.fromPartition(`draw-${String(Math.random())}`);
+  servePageFrames(own.protocol);
+  own.webRequest.onBeforeRequest(({ url }, reply) => {
+    reply({ cancel: !url.startsWith(frameStart) && !url.startsWith('data:') });
+  });
+  own.setPermissionRequestHandler((_page, _permission, reply) => {
+    reply(false);
+  });
+  own.setPermissionCheckHandler(() => false);
+  const window = new BrowserWindow({
+    show: false,
+    frame: false,
+    enableLargerThanScreen: true,
+    useContentSize: true,
+    width,
+    height: 800,
+    backgroundColor: colors['--page'],
+    webPreferences: {
+      session: own,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  const page = window.webContents;
+  page.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
+  page.setWindowOpenHandler(() => ({ action: 'deny' }));
+  page.on('will-navigate', event => {
+    event.preventDefault();
+  });
+  const work = async (): Promise<Look> => {
+    await window.loadURL(frameStart);
+    const message = { blocks: parts, code, scheme, colors };
+    const { errors, height } = (await inPage(
+      window,
+      `(async () => {
+        const errors = [];
+        window.addEventListener('message', ({ data }) => {
+          if (typeof data?.error === 'string')
+            errors.push({ component: String(data.component), error: data.error });
+        });
+        document.documentElement.style.background = ${JSON.stringify(colors['--page'])};
+        window.postMessage(${JSON.stringify(message)}, '*');
+        const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const page = document.getElementById('page');
+        for (let tries = 0; tries < 60 && !page.childElementCount && !errors.length; tries++)
+          await pause(50);
+        await document.fonts.ready;
+        // Parts can fill themselves in a moment after they appear.
+        await pause(200);
+        return { errors, height: Math.ceil(page.getBoundingClientRect().height) };
+      })()`,
+    )) as { errors: Look['errors']; height: number };
+    if (errors.length) return { errors, flaws: [] };
+    // Only what is inside the window can be measured.
+    window.setContentSize(width, Math.min(Math.max(height, 40), TALLEST));
+    await pause(100);
+    const flaws = (await inPage(
+      window,
+      `(${measurePage.toString()})()`,
+    )) as Flaw[];
+    if (!picture) return { errors, flaws };
+    const taken = await page.capturePage(
+      {
+        x: 0,
+        y: 0,
+        width,
+        height: Math.min(Math.max(height, 40), TALLEST_PICTURE),
+      },
+      { stayHidden: true },
+    );
+    // A Mac's screen has twice the dots, and a model has no use for them.
+    const image =
+      taken.getSize().width > width ? taken.resize({ width }) : taken;
+    return { errors, flaws, picture: image.toPNG().toString('base64') };
+  };
+  const drawn = work();
+  drawn.catch(() => undefined);
+  try {
+    return await Promise.race([
+      drawn,
+      pause(DRAW_LIMIT).then(() => {
+        throw new Error('It took too long to draw.');
+      }),
+    ]);
+  } finally {
+    // Code that never ends would keep it from closing.
+    page.forcefullyCrashRenderer();
+    window.destroy();
+  }
+}
+
 async function answer(request: BrowserRequest): Promise<unknown> {
+  if (request.do === 'draw') return draw(request.drawing);
   const window = openWindow();
   try {
     if (request.do === 'search') {

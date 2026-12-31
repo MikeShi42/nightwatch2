@@ -77,13 +77,7 @@ test('finds reports by their title and by what they say', async () => {
         args: {
           name: 'MonthReport',
           about: 'Spending by kind',
-          inputs: [
-            {
-              name: 'rows',
-              kind: 'rows',
-              columns: [{ name: 'name', kind: 'text' }],
-            },
-          ],
+          takes: '{ rows: { name: string }[] }',
           code: 'function MonthReport({ rows }) { return <div><p>Spent by kind</p>{rows.map(r => <p key={r.name}>{r.name}</p>)}</div>; }',
           example: { rows: [{ name: 'Dining' }] },
         },

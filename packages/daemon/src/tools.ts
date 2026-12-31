@@ -36,6 +36,7 @@ import {
   type UnsubscribeIssue,
 } from './unsubscribe.ts';
 import type { Pages } from './web/pages.ts';
+import type { Web } from './web/web.ts';
 import {
   formValues,
   openPageTools,
@@ -98,6 +99,10 @@ export interface ToolContext {
   mail: () => MailClient;
   calendar: () => CalendarClient;
   pages: Pages;
+  /** Draws components where nobody sees it. */
+  draw: Web['draw'];
+  /** Whether the agent's model can look at a picture. */
+  seesPictures: () => boolean;
   servers: OwnServers;
   catalog: Catalog;
   /** What a new agent can be given. */

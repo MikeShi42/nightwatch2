@@ -236,7 +236,7 @@ export class Files {
     const file = this.#json(`${path}.json`, MadeFileSchema, {
       title: name,
       about: '',
-      inputs: [],
+      takes: '{}',
       example: {},
     });
     return { ...file, code: text.trim() };
