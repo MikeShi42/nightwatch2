@@ -214,13 +214,26 @@ export const suggestTool = (agentId: string, filed: Filed) =>
 export const nextStepsTool = tool({
   name: 'offer_next_steps',
   description:
-    'Show one to three buttons under your reply, each something the user is likely to ask you next. Call it before your final reply, and only when there is a clear next step.',
+    'Suggest what the user could say next. The message waits in their message box, where they can accept it. Call it once, just before your final reply to them.',
   input: v.object({
-    ideas: v.pipe(
-      v.array(short(40, 'In the user’s words. Example: Draft the email')),
+    message: v.pipe(
+      v.string(),
+      v.trim(),
       v.minLength(1),
-      v.maxLength(3),
+      v.maxLength(200),
+      v.description(
+        'The one message the user is most likely to send after reading your reply, in their words and ready to send. Under 100 characters. Be specific: name the thing you found. If your reply asks something, answer it the likeliest way. Example: Okay, look into the 9:40 Alaska flight',
+      ),
+    ),
+    ideas: v.optional(
+      v.pipe(
+        v.array(short(40, 'In the user’s words. Example: Draft the email')),
+        v.maxLength(3),
+        v.description(
+          'Other clear next steps, shown as buttons under your reply. Leave out if there are none. Don’t repeat the message.',
+        ),
+      ),
     ),
   }),
-  run: () => 'They will be shown under your reply. Now write the reply.',
+  run: () => 'It will be shown with your reply. Now write the reply.',
 });

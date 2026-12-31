@@ -221,7 +221,12 @@ test('a next step sends those very words', async ({ night, open }) => {
   await night.api.finishSetup();
   night.model.script(
     'Main',
-    [{ call: 'offer_next_steps', args: { ideas: ['Draft the email'] } }],
+    [
+      {
+        call: 'offer_next_steps',
+        args: { message: 'Look up their prices', ideas: ['Draft the email'] },
+      },
+    ],
     'They’ll ask about price.',
     'Here it is.',
   );
@@ -232,6 +237,57 @@ test('a next step sends those very words', async ({ night, open }) => {
   await expect(page.getByText('Here it is.')).toBeVisible();
   await expect(page.locator('.mine').last()).toHaveText('Draft the email');
   await expect(page.getByRole('group', { name: 'Next steps' })).toBeHidden();
+});
+
+test('Tab fills in the message the agent suggests, and Enter sends it', async ({
+  night,
+  open,
+}) => {
+  await night.setUpInbox();
+  await night.api.finishSetup();
+  const suggestion = 'Okay, look into the 9:40 on Alaska';
+  night.model.script(
+    'Main',
+    [{ call: 'offer_next_steps', args: { message: suggestion } }],
+    'The 9:40 on Alaska is the cheapest.',
+    'It has two seats left.',
+  );
+  const page = await open();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  const hint = page.getByText('Tab to fill in');
+  await expect(message).toHaveAttribute('placeholder', 'Message Main');
+  await expect(hint).toBeHidden();
+  await message.fill('Find me a flight to Seattle');
+  await message.press('Enter');
+  await expect(message).toHaveAttribute('placeholder', suggestion);
+  await expect(message).toHaveValue('');
+  await expect(message).toHaveAccessibleDescription('Tab to fill in');
+  if (process.env.SCREENS)
+    await page.screenshot({ path: `${process.env.SCREENS}/suggestion.png` });
+
+  // What the user types is theirs, and Tab moves on as usual.
+  await message.fill('Never mind');
+  await expect(hint).toBeHidden();
+  await message.press('Tab');
+  await expect(message).toHaveValue('Never mind');
+  await expect(message).not.toBeFocused();
+
+  await message.fill('');
+  await message.press('Shift+Tab');
+  await expect(message).toHaveValue('');
+  await expect(message).not.toBeFocused();
+
+  await message.press('Tab');
+  await expect(message).toHaveValue(suggestion);
+  await expect(message).toBeFocused();
+  // Filling it in sends nothing yet.
+  await expect(page.locator('.mine').last()).toHaveText(
+    'Find me a flight to Seattle',
+  );
+  await message.press('Enter');
+  await expect(page.getByText('It has two seats left.')).toBeVisible();
+  await expect(page.locator('.mine').last()).toHaveText(suggestion);
+  await expect(message).toHaveAttribute('placeholder', 'Message Main');
 });
 
 test('every email item can be read, acted on, and followed up', async ({

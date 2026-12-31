@@ -327,14 +327,23 @@ test('ideas are rare, and a no is remembered', async () => {
 test('an agent can offer what to ask next, until the user says something', async () => {
   await using h = await ready();
   const offer = [
-    { call: 'offer_next_steps', args: { ideas: ['Open the brief'] } },
+    {
+      call: 'offer_next_steps',
+      args: {
+        message: 'Okay, open the brief\nand sum it up',
+        ideas: ['Open the brief'],
+      },
+    },
   ];
   await run(h, 'Mailroom', offer, 'It starts in 15 minutes.');
   const now = await h.api.conversation({ agentId: 'inbox' });
   expect(now.ideas).toEqual(['Open the brief']);
+  expect(now.suggestion).toBe('Okay, open the brief and sum it up');
   expect(now.entries.some(({ kind }) => kind === 'work')).toBe(false);
   await run(h, 'Mailroom', 'Sure.');
-  expect((await h.api.conversation({ agentId: 'inbox' })).ideas).toEqual([]);
+  const later = await h.api.conversation({ agentId: 'inbox' });
+  expect(later.ideas).toEqual([]);
+  expect(later.suggestion).toBeNull();
 });
 
 test('away for days: it goes quiet, pauses what nobody reads, then catches up', async () => {

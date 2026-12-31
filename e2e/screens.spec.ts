@@ -360,7 +360,10 @@ test('the full list, and coming back', async ({ night, open }) => {
       ),
       {
         call: 'offer_next_steps',
-        args: { ideas: ['Open the brief', 'Draft the numbers email'] },
+        args: {
+          message: 'Okay, pull last quarter’s prices before the call',
+          ideas: ['Open the brief', 'Draft the numbers email'],
+        },
       },
     ],
     'Northwind starts in 15 minutes. They’ll ask about price.',
