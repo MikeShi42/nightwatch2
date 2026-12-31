@@ -13,6 +13,8 @@ const { data } = folders();
 app.setPath('userData', join(data, 'window'));
 /** For tests: the whole app runs, but nothing appears or takes the focus. */
 const hidden = process.env.NIGHTWATCH_HIDDEN === '1';
+/** The window shows an eval's workspace, and says so. */
+const isEval = process.env.NIGHTWATCH_EVAL === '1';
 if (hidden) app.setActivationPolicy('prohibited');
 let window: BrowserWindow | undefined;
 let client: Promise<DaemonClient> | undefined;
@@ -142,7 +144,9 @@ function openWindow() {
       answer(false);
     },
   );
-  void window.loadFile(join(__dirname, 'renderer/index.html'));
+  void window.loadFile(join(__dirname, 'renderer/index.html'), {
+    query: isEval ? { eval: '1' } : {},
+  });
 }
 
 if (app.requestSingleInstanceLock()) {

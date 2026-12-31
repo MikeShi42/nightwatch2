@@ -25,6 +25,7 @@ export async function openInApp(h: Harness) {
     ...process.env,
     NIGHTWATCH_HOME: h.options.home,
     NIGHTWATCH_DATA: h.data,
+    NIGHTWATCH_EVAL: '1',
   };
   delete env.ELECTRON_RUN_AS_NODE;
   const app = spawn(

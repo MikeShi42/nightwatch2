@@ -130,6 +130,9 @@ function AgentButton({
   );
 }
 
+/** Set by the main process when an eval opened this window. */
+const isEval = new URLSearchParams(location.search).has('eval');
+
 export function Nav({
   state,
   page,
@@ -214,14 +217,21 @@ export function Nav({
     >
       <Aurora sky={sky} />
       <div className="titlebar">{toggle}</div>
-      <UnstyledButton
-        type="button"
-        className="wordmark"
-        title="Go to Main"
-        onClick={link({ agent: 'main' }).onClick}
-      >
-        Nightwatch
-      </UnstyledButton>
+      <div className="brand">
+        <UnstyledButton
+          type="button"
+          className="wordmark"
+          title="Go to Main"
+          onClick={link({ agent: 'main' }).onClick}
+        >
+          Nightwatch
+        </UnstyledButton>
+        {isEval && (
+          <span className="eval-badge" title="Eval run with fake accounts">
+            Eval
+          </span>
+        )}
+      </div>
       <AgentButton
         agent={
           main ?? { name: 'Main', icon: 'star', running: false, unread: false }

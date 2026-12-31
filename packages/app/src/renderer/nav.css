@@ -27,10 +27,24 @@
 .sidebar[data-mode='constellations'] .aurora {
   opacity: 1;
 }
-.wordmark {
+.brand {
   position: absolute;
   left: 20px;
   top: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.eval-badge {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--ask);
+  color: var(--on-control);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+}
+.wordmark {
   padding: 0;
   border: 0;
   background: transparent;
