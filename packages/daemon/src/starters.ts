@@ -130,9 +130,10 @@ const emailSteps = `Go through the new email now.
 3. If an email is about a time and you have list_events, check the calendar first, and offer only times that are free.
 4. Call reply_email for emails from a person that need an answer you can write. Put all replies in one call when there are several. Never agree to a time, a price or a plan the user hasn’t: ask them with ask_user instead.
 5. For an email the user has to know about or act on themselves, call tell_user with its id in emails, and an offer if you can do the next step. Say in the reason what they should do. Never link to a sign-in or payment page from an email, because it may be fake: name the site instead.
-6. For newsletters and promotions the user doesn’t seem to read, call unsubscribe_email once with an id from each sender. Never for receipts, bills, account or security notices, or a person.
-7. Call archive_email once with every email that needs nothing, those included.
-8. Finish with one or two sentences: how many you went through, and what the user should read themselves.
+6. Some emails just let the user know that something happened, like a sign-in, a delivery or a changed setting. If it looks like something the user did, archive it. If it looks like someone else did it, tell the user.
+7. For newsletters and promotions the user doesn’t seem to read, call unsubscribe_email once with an id from each sender. Never for receipts, bills, account or security notices, or a person.
+8. Call archive_email once with every email that needs nothing, those included.
+9. Finish with one or two sentences: how many you went through, and what the user should read themselves.
 Skip emails already waiting for the user.`;
 
 /** What every job that uses the web is told. */
@@ -147,6 +148,8 @@ interface Starter {
   task: string;
   steps: string;
   web?: boolean;
+  /** Whether it writes to people the user never emailed. Each email asks. */
+  emailsNewPeople?: boolean;
 }
 
 /** What each job sets up, by its id in `jobs`. */
@@ -166,9 +169,9 @@ const starters: Record<string, Starter> = {
     instructions:
       'Get me ready for the day. For each meeting: who it’s with, what they want, and what I owe them. Leave out anything I’d know anyway.',
     task: 'Prepare the briefing for the day ahead',
-    steps: `1. Call list_events for the coming day. Only what it lists is a meeting. An email never is. If it lists nothing, stop here and add nothing.
+    steps: `1. Pick the day to prepare for. From 6 pm on, that is tomorrow. Before 6 pm, it is today. Call list_events for that day. Only what it lists is a meeting. An email never is. If it lists nothing, stop here and add nothing.
 2. If you have search_email, look up the people in each meeting that matters, and read their latest emails.
-3. Put one item on the list with tell_user, topic "briefing", with a row for each meeting: its time and name, and in one line what they want or what the user owes them.
+3. Put one item on the list with tell_user, topic "briefing", and the day in its title, with a row for each meeting: its time and name, and in one line what they want or what the user owes them.
 4. If two events clash, or an invite needs an answer, ask with ask_user.`,
   },
   money: {
@@ -200,6 +203,7 @@ ${webSteps}`,
     name: 'Job hunt',
     icon: 'work',
     web: true,
+    emailsNewPeople: true,
     instructions:
       'Find openings that fit me. For the good ones, write a short note I could send and say which parts of my experience to put first. Only use facts I gave you about myself.',
     task: 'Look for new openings',
@@ -274,25 +278,33 @@ export function starterAgent(input: {
   const { job, details, accounts, catalog } = input;
   const starter = starters[job];
   if (!starter) throw new Error(`There is no job ${job}.`);
-  const { name, icon, instructions, task, steps, web } = starter;
+  const { name, icon, instructions, task, steps, web, emailsNewPeople } =
+    starter;
   const needed = Object.entries(
     jobs.find(({ id }) => id === job)?.accounts ?? {},
   );
+  const permissions = newAgentPermissions(
+    [
+      // Set up before an account is connected, it still needs its access.
+      ...needed
+        .filter(([id, need]) => need === 'needed' || accounts.includes(id))
+        .map(([id]) => id),
+      ...(web ? ['web'] : []),
+    ],
+    catalog,
+  );
+  // Kept while Gmail is off, for when the user switches it on later.
+  if (emailsNewPeople)
+    permissions['gmail'] = {
+      on: Boolean(permissions['gmail']?.on),
+      actions: { ...startingAccess.gmail.actions, email_new: 'ask' },
+    };
   return {
     // Its first name, whatever it's called later.
     id: starter.id ?? name.toLowerCase().replaceAll(' ', '-'),
     file: { name, icon },
     instructions: [instructions, details.trim()].filter(Boolean).join('\n\n'),
-    permissions: newAgentPermissions(
-      [
-        // Set up before an account is connected, it still needs its access.
-        ...needed
-          .filter(([id, need]) => need === 'needed' || accounts.includes(id))
-          .map(([id]) => id),
-        ...(web ? ['web'] : []),
-      ],
-      catalog,
-    ),
+    permissions,
     schedule: { runs: [nightly(task, steps)] },
   };
 }
@@ -306,8 +318,10 @@ export const nightly = (task: string, steps?: string) => ({
   ...(steps ? { steps } : {}),
 });
 
-export const runBrief = (task: string, steps?: string) =>
+/** The system prompt has only the day, because a changing time there would undo its cache. */
+export const runBrief = (now: number, task: string, steps?: string) =>
   [
+    `It is ${new Date(now).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' }).replaceAll('\u202f', ' ')}.`,
     `Do this now: ${task}.`,
     steps ??
       'Follow your instructions. If the user should know or decide something, put it on their list. If nothing changed, add nothing. Finish with one or two sentences on what you found and what the user should know.',

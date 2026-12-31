@@ -1161,6 +1161,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         kind: 'signal',
         type: 'run',
         body: runBrief(
+          clock.now(),
           entry?.task ?? 'Do the work in your instructions',
           entry?.steps,
         ),

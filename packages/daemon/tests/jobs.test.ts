@@ -27,6 +27,74 @@ test.for(jobs)('“$title” makes an agent that runs', async job => {
   });
 });
 
+test.for(['at setup', 'later'])(
+  'a job hunt can write to someone new, and the user reads it first: Gmail %s',
+  async when => {
+    await using h = await startHarness();
+    await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+    await h.api.chooseJob({ job: 'work' });
+    const connect = async () => {
+      await h.api.connect({
+        account: 'gmail',
+        address: 'maya@fernhill.example',
+      });
+      await h.until(state => state.gmail !== null);
+    };
+    if (when === 'at setup') await connect();
+    await h.api.createFirstAgent({ details: '' });
+    await h.api.finishSetup();
+    if (when === 'later') {
+      await connect();
+      await h.api.switchConnection({
+        agentId: 'job-hunt',
+        connection: 'gmail',
+        on: true,
+      });
+    }
+    h.model.script(
+      'Job hunt',
+      [
+        {
+          call: 'send_email',
+          args: {
+            to: ['rosa@tidewell.example'],
+            subject: 'Senior Product Designer',
+            body: 'Hi Rosa, I redesigned checkout at Paylark.',
+          },
+        },
+      ],
+      'One note is waiting.',
+    );
+    await h.api.runAgent({ agentId: 'job-hunt' });
+    await h.daemon.idle();
+    expect(h.api.state().held).toMatchObject([
+      { title: 'Email rosa@tidewell.example', needsYou: true },
+    ]);
+    expect(h.mail.sent).toEqual([]);
+  },
+);
+
+test('a briefing before midnight is told the time, and to look at tomorrow', async () => {
+  await using h = await startHarness({ start: '2026-12-28T23:00:00-08:00' });
+  await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
+  await h.api.chooseJob({ job: 'briefing' });
+  await h.api.connect({
+    account: 'calendar',
+    address: 'maya@fernhill.example',
+  });
+  await h.until(state => state.calendar !== null);
+  await h.api.createFirstAgent({ details: '' });
+  let told = '';
+  h.model.script('Briefing', ({ seen }) => {
+    told = seen;
+    return 'Nothing new.';
+  });
+  await h.api.runAgent({ agentId: 'briefing' });
+  await h.daemon.idle();
+  expect(told).toContain('It is Monday, December 28, 2026 at 11:00 PM.');
+  expect(told).toContain('From 6 pm on, that is tomorrow.');
+});
+
 test('the user’s own words become an agent', async () => {
   await using h = await startHarness();
   await h.api.chooseModel({ provider: 'ollama', id: 'test-model' });
