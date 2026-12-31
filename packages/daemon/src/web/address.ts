@@ -65,3 +65,8 @@ export const addressesIn = (text: string): string[] =>
       return [];
     }
   });
+
+export const siteOf = (url: unknown) =>
+  URL.canParse(String(url))
+    ? new URL(String(url)).hostname.replace(/^www\./, '')
+    : 'a page';
