@@ -1038,10 +1038,68 @@ strong {
 .name-field input {
   flex: 1;
 }
+.text-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.text-page-head {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.text-page-head small,
+.text-page-empty p {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #96969d;
+}
+.text-page-body {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--card);
+  padding: 18px 20px;
+  line-height: 1.6;
+}
+.text-page-empty {
+  border-style: dashed;
+  background: transparent;
+  padding: 36px 24px;
+  text-align: center;
+}
+.text-page-empty p {
+  max-width: 400px;
+  margin-inline: auto;
+}
+/* Each thing it remembers gets a row of its own. */
+.memory-page .markdown > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.memory-page .markdown > ul > li {
+  padding-block: 12px;
+}
+.memory-page .markdown > ul > li + li {
+  border-top: 1px solid var(--line);
+}
+.memory-page .markdown > ul:first-child > li:first-child {
+  padding-top: 0;
+}
+.memory-page .markdown > ul:last-child > li:last-child {
+  padding-bottom: 0;
+}
 .page-edit {
   display: flex;
   flex-direction: column;
   gap: 11px;
+}
+.page-edit textarea {
+  padding: 18px 20px;
+  border-radius: 11px;
+  line-height: 1.6;
 }
 .rows h2 {
   padding-bottom: 6px;
@@ -1103,28 +1161,11 @@ strong {
   gap: 14px;
   min-height: 36px;
 }
-.access-open {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding-block: 6px;
-}
-.access-open strong {
-  font-weight: 600;
-}
-.access-open .nw-chevron {
-  color: inherit;
-  transform: rotate(-90deg);
-}
-.access-open .nw-chevron[data-open='true'] {
-  transform: none;
+.access-row > .nw-accordion {
+  flex: none;
 }
 .access-actions {
-  padding: 6px 0 0 22px;
+  padding: 6px 0 0 20px;
   font-size: 14px;
 }
 .access-actions .access-row + .access-row {
@@ -1146,19 +1187,23 @@ strong {
   background: var(--card);
 }
 .access-choice [data-access='allow'] {
-  --access-fill: #226674;
-  --access-outline: #84cdd1;
+  --access-fill: var(--primary);
+  --access-outline: var(--primary);
+  --access-label: var(--on-primary);
 }
 .access-choice [data-access='ask'] {
-  --access-fill: #895011;
+  --access-fill: var(--ask);
   --access-outline: var(--ask);
+  --access-label: var(--on-control);
 }
 .access-choice [data-access='deny'] {
   --access-fill: #48484c;
   --access-outline: #8a8a91;
+  --access-label: #fff;
 }
 .settings-controls .access-choice .nw-button[aria-pressed='true'] {
   background: var(--access-fill);
+  color: var(--access-label);
 }
 .settings-controls .access-choice .nw-button[aria-pressed='mixed'] {
   border-color: var(--access-outline);
@@ -1512,20 +1557,18 @@ strong {
   color: var(--on-control);
 }
 .built {
-  width: 100%;
-  text-align: left;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding-block: 6px;
-  margin-bottom: 6px;
+  gap: 14px;
+  min-height: 48px;
+  border-top: 1px solid var(--line);
 }
-.built-warning {
-  display: block;
+.built small {
   font-size: 13px;
+  color: var(--muted);
 }
 .built-more {
-  padding: 0 0 14px;
+  padding: 0 0 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;

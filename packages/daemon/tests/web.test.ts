@@ -1,4 +1,11 @@
-import { startHarness, type Harness } from '@nightwatch/testkit';
+import {
+  emit,
+  mark,
+  searched,
+  startHarness,
+  wrote,
+  type Harness,
+} from '@nightwatch/testkit';
 import { expect, test, vi } from 'vitest';
 import { formValues } from '../src/web/tools.ts';
 
@@ -144,6 +151,29 @@ test('local search uses the selected provider and keeps its Exa key in secrets',
   expect(h.secrets.has('exa')).toBe(false);
 });
 
+/** A deal watcher on ChatGPT whose next reply comes with these items. */
+async function onChatGpt(items: unknown[]) {
+  const h = await dealWatch();
+  await h.api.signInToChatGpt();
+  h.model.signIn.resolve();
+  await h.daemon.idle();
+  await h.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
+  let left = items;
+  h.model.inspectRequest = async (options, model) => {
+    const payload = await options?.onPayload?.({}, model);
+    if (!JSON.stringify(payload ?? '').includes('web_search')) return;
+    const now = left;
+    left = [];
+    if (!now.length) return;
+    await emit(options, model, 'resp_1', now);
+    return 'resp_1';
+  };
+  return h;
+}
+const saidIn = async (h: Harness) =>
+  (await h.api.conversation({ agentId: 'deal-watch' })).entries.flatMap(
+    entry => (entry.kind === 'agent' ? [entry.text] : []),
+  );
 test('ChatGPT uses OpenAI search only when the agent has permission', async () => {
   await using h = await dealWatch();
   const requests: unknown[] = [];
@@ -158,41 +188,12 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
     if (!payload || !JSON.stringify(payload).includes('web_search')) return;
     requests.push(payload);
     const id = `resp_${requests.length}`;
-    await options?.onProviderStreamEvent?.(
-      {
-        type: 'response.completed',
-        response: {
-          id,
-          output: [
-            {
-              type: 'web_search_call',
-              id: 'ws_' + id,
-              status: 'completed',
-              action: {
-                query: 'tents',
-                sources: [{ url: 'https://shop.example/tent' }],
-              },
-            },
-            {
-              type: 'message',
-              content: [
-                {
-                  type: 'output_text',
-                  text: 'https://invented.example/',
-                  annotations: [
-                    {
-                      type: 'url_citation',
-                      url: 'https://reviews.example/tent',
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      },
-      model,
-    );
+    await emit(options, model, id, [
+      searched('ws_' + id, 'tents', ['https://shop.example/tent']),
+      wrote('https://invented.example/', [
+        { url: 'https://reviews.example/tent' },
+      ]),
+    ]);
     return id;
   };
   await h.api.updateSettings({ searchProvider: 'parallel' });
@@ -292,10 +293,10 @@ test('built-in mode uses local search for a cloud model without built-in search'
 
 test('marks ChatGPT leaves for its own app are kept out of what the user reads', async () => {
   await using h = await dealWatch();
-  const mark = '\uE200cite\uE202turn708726search0\uE202turn492705view4\uE201';
+  const cite = mark('turn708726search0', 'turn492705view4');
   await run(
     h,
-    `The tent is $219. ${mark} | $239 ${mark} |\n\nIt ships free.${mark}\n\nStill writing \uE200cite\uE202turn7`,
+    `The tent is $219. ${cite} | $239 ${cite} |\n\nIt ships free.${cite}\n\nStill writing \uE200cite\uE202turn7`,
   );
   const { entries, digests } = await h.api.conversation({
     agentId: 'deal-watch',
@@ -303,10 +304,145 @@ test('marks ChatGPT leaves for its own app are kept out of what the user reads',
   expect(entries.findLast(({ kind }) => kind === 'agent')).toMatchObject({
     text: 'The tent is $219. | $239 |\n\nIt ships free.\n\nStill writing',
   });
-  await run(h, `${mark}Now $199.`);
+  await run(h, `${cite}Now $199.`);
   const after = await h.api.conversation({ agentId: 'deal-watch' });
   expect(JSON.stringify([entries, digests, after])).not.toMatch(
     /[\uE200-\uE202]|turn\d+(?:search|view)/,
+  );
+});
+
+test('a mark becomes a link to the page ChatGPT says it stands for', async () => {
+  const [rei, city, unknown] = [
+    mark('turn407010search0', 'turn407010search6'),
+    mark('turn407010search13'),
+    mark('turn9view9'),
+  ];
+  const text = `🏕️ The tent is $199. ${rei}\n\n| Shop | Price |\n| - | - |\n| City | $239${city} |\n\nIt ships free. ${unknown}`;
+  await using h = await onChatGpt([
+    searched('ws_1', 'tents', ['https://shop.example/tent']),
+    wrote(text, [
+      { url: 'https://www.rei.example/tent?utm_source=openai', over: rei },
+      { url: 'https://city.example/Tent_(two)?a=b|c', over: city },
+      { url: 'https://reviews.example/tent', over: 'It ships free.' },
+      { url: 'https://reviews.example/tent', over: 'It ships free.' },
+      { url: 'javascript:alert(1)', over: unknown },
+    ]),
+  ]);
+  await run(h, text);
+  expect(await saidIn(h)).toEqual([
+    `🏕️ The tent is $199. ([rei.example](https://www.rei.example/tent?utm_source=openai))
+
+| Shop | Price |
+| - | - |
+| City | $239 ([city.example](https://city.example/Tent_%28two%29?a=b%7Cc)) |
+
+It ships free.
+
+Sources: [reviews.example](https://reviews.example/tent)`,
+  ]);
+});
+
+test('a mark used again after a tool call keeps its link', async () => {
+  const known = mark('turn4search0', 'turn4search1');
+  // Part of it, so nobody has said which page it is.
+  const part = mark('turn4search1');
+  await using h = await onChatGpt([
+    searched('ws_1', 'tents', ['https://shop.example/tent']),
+    wrote(`Found one. ${known}`, [
+      { url: 'https://shop.example/tent', over: known },
+    ]),
+  ]);
+  await run(
+    h,
+    [open('https://shop.example/tent')],
+    `It is $219. ${known} It ships free. ${part}`,
+  );
+  expect(await saidIn(h)).toEqual([
+    'It is $219. ([shop.example](https://shop.example/tent)) It ships free.',
+  ]);
+});
+
+test('a source already linked in the text isn’t listed again', async () => {
+  const link =
+    '([shop.example](https://shop.example/tent?utm_source=openai#page=2))';
+  const text = `It is $219. ${link} It ships free.`;
+  await using h = await onChatGpt([
+    wrote(text, [
+      {
+        url: 'https://shop.example/tent?utm_source=openai#page=2',
+        over: link,
+      },
+      { url: 'https://shop.example/', over: 'It ships free.' },
+    ]),
+  ]);
+  await run(h, text);
+  expect(await saidIn(h)).toEqual([
+    `${text}\n\nSources: [shop.example](https://shop.example/)`,
+  ]);
+});
+
+test('pages ChatGPT reads itself are steps', async () => {
+  const page = 'https://www.shop.example/tent?said=secret';
+  const item = (id: string, action: object) => ({
+    type: 'web_search_call',
+    id,
+    status: 'completed',
+    action,
+  });
+  await using h = await onChatGpt([
+    item('ws_1', { type: 'open_page', url: page }),
+    item('ws_2', { type: 'find_in_page', url: page, pattern: '$219' }),
+    item('ws_3', { type: 'open_page' }),
+  ]);
+  await run(h, 'Done.');
+  expect(await steps(h)).toMatchObject([
+    { title: 'Read shop.example', detail: page },
+    { title: 'Looked for “$219” on shop.example', detail: page },
+    { title: 'Read a page', detail: '' },
+  ]);
+});
+
+test('searches are kept when the reply is cut off', async () => {
+  await using h = await onChatGpt([]);
+  h.model.inspectRequest = async (options, model) => {
+    const events = [
+      { type: 'response.created', response: { id: 'resp_1' } },
+      {
+        type: 'response.output_item.done',
+        item: searched('ws_1', 'tents', ['https://shop.example/tent']),
+      },
+    ];
+    for (const event of events)
+      await options?.onProviderStreamEvent?.(event, model);
+    return 'resp_1';
+  };
+  await run(h, 'Done.');
+  expect(await steps(h)).toMatchObject([
+    {
+      title: 'Searched the web for “tents”',
+      detail: 'https://shop.example/tent',
+    },
+  ]);
+});
+
+test('marks are kept out of what an agent hands to its tools', async () => {
+  await using h = await dealWatch();
+  const cited = `Tents are $199. ${mark('turn1search0')}`;
+  await run(
+    h,
+    [
+      { call: 'search_web', args: { words: `tents ${mark('turn1search0')}` } },
+      { call: 'message_agent', args: { agent: 'main', text: cited } },
+    ],
+    'Done.',
+  );
+  expect(h.web.searched).toEqual(['tents']);
+  expect(h.model.heard('Main').join('\n')).toContain('Tents are $199.');
+  const chats = await Promise.all(
+    ['main', 'deal-watch'].map(agentId => h.api.conversation({ agentId })),
+  );
+  expect(JSON.stringify([h.model.heard('Main'), chats])).not.toMatch(
+    /[\uE200-\uE202]|turn\d+search/,
   );
 });
 

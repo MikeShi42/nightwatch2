@@ -1,4 +1,10 @@
-import { withoutMarks, type SearchActivity } from './web/openai-search.ts';
+import { siteOf } from './web/address.ts';
+import {
+  inputWithoutMarks,
+  withoutMarks,
+  withSources,
+  type SearchActivity,
+} from './web/openai-search.ts';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
 import {
   conversationMessages,
@@ -43,9 +49,11 @@ export function askedByUser(view: ConversationView | undefined): boolean {
 }
 
 const resultText = (tool: ToolCallState) =>
-  tool.result?.content
-    .flatMap(part => (part.type === 'text' ? [part.text] : []))
-    .join('\n') ?? '';
+  withoutMarks(
+    tool.result?.content
+      .flatMap(part => (part.type === 'text' ? [part.text] : []))
+      .join('\n') ?? '',
+  );
 
 /**
  * What a reply says. ChatGPT can send several messages in one reply, each with
@@ -60,11 +68,6 @@ const spoken = (content: AssistantMessage['content']) =>
     .join('');
 
 const count = (value: unknown) => (Array.isArray(value) ? value.length : 0);
-
-const siteOf = (url: unknown) =>
-  URL.canParse(String(url))
-    ? new URL(String(url)).hostname.replace(/^www\./, '')
-    : 'a page';
 
 function step(tool: ToolCallState): WorkStep {
   const { args } = tool;
@@ -242,6 +245,8 @@ export function toConversation(
   let reason: Record<string, string> = {};
   let run: string | undefined;
   let ideas: string[] = [];
+  /** ChatGPT says what a mark stands for once, then may use it again. */
+  const marked: Record<string, string[]> = {};
   let suggestion: string | null = null;
   /** Once Main has shown the list, anything more it says is noise. */
   let listShown = false;
@@ -279,6 +284,16 @@ export function toConversation(
             agentName: request.sender,
             text: request.text,
             ...(reason.causeAgent ? { causeAgent: reason.causeAgent } : {}),
+            at: sentAt.get(message.entryId) ?? 0,
+          });
+          reason = {};
+        } else if (delivered.type === 'run' && title) {
+          // A run says so first, whatever comes of it. Other reasons wait for
+          // something to show, because the agent may have nothing to say.
+          entries.push({
+            kind: 'note',
+            id: `why-${message.id}`,
+            text: title,
             at: sentAt.get(message.entryId) ?? 0,
           });
           reason = {};
@@ -320,7 +335,9 @@ export function toConversation(
         ? search?.(message.message.responseId)
         : undefined;
       activity?.steps.forEach(addStep);
-      for (const tool of message.tools) {
+      Object.assign(marked, activity?.marks);
+      for (const given of message.tools) {
+        const tool = { ...given, args: inputWithoutMarks(given.args) };
         if (tool.name === 'publish_list') {
           const listId = /list:(\S+)/.exec(resultText(tool))?.[1];
           if (listId) lists.push(listId);
@@ -378,9 +395,11 @@ export function toConversation(
         const last = message.tools.at(-1)?.result?.timestamp ?? at;
         if (!message.streaming) work.endedAt = Math.max(at, last);
       }
-      const text = withoutMarks(spoken(message.message.content)).trim();
-      const citations =
-        activity?.citations.filter(url => !text.includes(url)) ?? [];
+      const text = withSources(
+        spoken(message.message.content),
+        marked,
+        activity?.citations,
+      );
       if (text && !listShown) {
         if (cause && !work)
           entries.push({
@@ -394,7 +413,7 @@ export function toConversation(
         entries.push({
           kind: 'agent',
           id: message.id,
-          text: citations.length ? [text, ...citations].join('\n\n') : text,
+          text,
           at,
           streaming: message.streaming,
         });

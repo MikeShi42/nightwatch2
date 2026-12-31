@@ -167,6 +167,39 @@ const page = {
   on_list: true,
 };
 
+test('a run says why it started before anything it made', async () => {
+  await using h = await ready();
+  const shown = async () =>
+    (await h.api.conversation({ agentId: 'inbox' })).entries;
+  const before = (await shown()).length;
+  const show = {
+    call: 'show_page',
+    args: {
+      name: 'Flights',
+      headline: 'Fly into Shanghai',
+      parts: [{ component: 'Text', params: { text: 'Two stops.' } }],
+    },
+  };
+  h.model.script('Mailroom', [show], 'Done.');
+  await h.api.runAgent({ agentId: 'inbox' });
+  await h.daemon.idle();
+  h.model.script('Mailroom', [{ call: 'list_new_email', args: {} }], 'Done.');
+  await h.api.runAgent({ agentId: 'inbox' });
+  await h.daemon.idle();
+  const made = (await shown()).slice(before);
+  expect(made).toMatchObject([
+    { kind: 'note', text: 'You started a run' },
+    { kind: 'page' },
+    { kind: 'agent' },
+    { kind: 'note', text: 'You started a run' },
+    // Said once, so not above the work too.
+    { kind: 'work', cause: null },
+    { kind: 'agent' },
+  ]);
+  expect(made[0]?.run).toBeTruthy();
+  expect(made[0]?.run).toBe(made[1]?.run);
+});
+
 test('a page has the agent’s own look, on the list and in its chat', async () => {
   await using h = await ready();
   expect(await use(h, 'build_component', look('Ahead by'))).toContain(

@@ -403,7 +403,9 @@ test('a part that breaks says so, and the agent hears why', async ({
     page.frameLocator('iframe').getByText('Four delivery orders'),
   ).toBeVisible();
   await agentSettings(page, 'General');
-  await page.getByRole('button', { name: /MonthReport.*used 1 time/ }).click();
+  const built = page.getByRole('group', { name: 'MonthReport' });
+  await expect(built).toContainText('used 1 time');
+  await built.getByRole('button', { name: 'MonthReport' }).click();
   await expect(page.getByText('Error: No such month')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/72-built.png` });
 });

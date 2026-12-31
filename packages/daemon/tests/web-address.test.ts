@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { isPublic, pageAddress } from '../src/web/address.ts';
+import { addressesIn, isPublic, pageAddress } from '../src/web/address.ts';
 
 test('only addresses out on the internet are public', () => {
   for (const address of [
@@ -43,4 +43,16 @@ test('page addresses have one spelling, and only the web counts', () => {
     'shop.example',
   ])
     expect(() => pageAddress(bad), bad).toThrow();
+});
+
+test('finds the addresses in a text, without the punctuation around them', () => {
+  expect(
+    addressesIn(
+      'See https://a.example/x?y=1, (https://b.example/z) and https://c.example/Lisbon_(city). Not file:///x.',
+    ),
+  ).toEqual([
+    'https://a.example/x?y=1',
+    'https://b.example/z',
+    'https://c.example/Lisbon_(city)',
+  ]);
 });

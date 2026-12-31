@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 export interface App {
+  electron: ElectronApplication;
   page: Page;
   close(): Promise<void>;
 }
@@ -55,7 +56,7 @@ export async function openApp(
     },
   });
   const page = await app.firstWindow();
-  return { page, close: () => app.close() };
+  return { electron: app, page, close: () => app.close() };
 }
 
 /**
