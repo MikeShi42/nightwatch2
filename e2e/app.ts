@@ -26,10 +26,10 @@ export const shipped = packaged
       files: new URL('../packages/app/dist', import.meta.url).pathname,
     };
 
-export async function openApp(folders: {
-  home: string;
-  data: string;
-}): Promise<App> {
+export async function openApp(
+  folders: { home: string; data: string },
+  extraEnv: Record<string, string> = {},
+): Promise<App> {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] =>
@@ -52,6 +52,7 @@ export async function openApp(folders: {
       NIGHTWATCH_DATA: folders.data,
       TZ: 'America/Los_Angeles',
       LANG: 'en_US.UTF-8',
+      ...extraEnv,
     },
   });
   const page = await app.firstWindow();

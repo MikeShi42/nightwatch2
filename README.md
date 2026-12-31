@@ -136,16 +136,18 @@ borrow the sign-in: they never refresh or change it, so when it has expired they
 ask you to use ChatGPT in Nightwatch first.
 
 `--open` builds the app and, once a case's checks have run, opens its workspace
-there so you can review the report. Failed cases open too. The accounts are
-still fake, so approving and declining are safe, and the model stays live if you
-want to reply. Close the window to delete the workspace and go on to the next
-case.
+there, marked with an Eval badge, so you can review the report. Failed cases
+open too. The accounts are still fake, so approving and declining are safe, and
+the model stays live if you want to reply. Close the window to delete the
+workspace and go on to the next case.
 
 Each case gets a fresh workspace with fake accounts. The job scenario uses the
-real web, as before. The runner prints tool and conversation traces and exits
-nonzero if a check fails. A prompt without `--expect` is for inspecting the
-trace. The existing `pnpm eval:job` and `pnpm eval:approval` commands use the
-same runner and still accept their existing arguments.
+real web, as before. While agents work, the runner prints each step as it
+happens and, when nothing has for 10 seconds, how long ago the agent was last
+active. It then prints tool and conversation traces and exits nonzero if a check
+fails. A prompt without `--expect` is for inspecting the trace. The existing
+`pnpm eval:job` and `pnpm eval:approval` commands use the same runner and still
+accept their existing arguments.
 
 ### Evals from your own agents
 

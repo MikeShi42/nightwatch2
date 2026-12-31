@@ -452,6 +452,11 @@ export function Chat({
             ? text => call('chooseJob', { text })
             : text => call('send', { agentId, text })
         }
+        suggestion={
+          tab === 'chat' && !busy && !(isMain && settingUp)
+            ? (conversation?.suggestion ?? null)
+            : null
+        }
         placeholder={
           isMain && settingUp && state.setup.stage !== 'connect'
             ? early
@@ -1175,6 +1180,8 @@ function Composer(props: {
   disabled: boolean;
   send: (text: string) => Promise<unknown>;
   placeholder: string;
+  /** What the agent thinks the user will say next. Tab fills it in. */
+  suggestion: string | null;
   state: AppState;
   /** Missing during setup, when the model can’t be changed here. */
   onSettings: (() => void) | undefined;
@@ -1188,11 +1195,14 @@ function Composer(props: {
     disabled,
     send: deliver,
     placeholder,
+    suggestion,
     state,
     onSettings,
     onSent,
   } = props;
   const [text, setText] = useState('');
+  const hint = useId();
+  const offered = text || disabled ? null : suggestion;
   const { problem, act } = useAction();
   const modelChange = useAction();
   const { model } = state;
@@ -1232,7 +1242,8 @@ function Composer(props: {
         <TextField.Area
           ref={inputRef}
           aria-label="Message"
-          placeholder={placeholder}
+          aria-describedby={offered ? hint : undefined}
+          placeholder={offered ?? placeholder}
           rows={1}
           value={text}
           disabled={disabled}
@@ -1241,6 +1252,19 @@ function Composer(props: {
           }}
           onKeyDown={event => {
             if (event.key === 'Escape') event.currentTarget.blur();
+            if (
+              event.key === 'Tab' &&
+              offered &&
+              !event.shiftKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              setText(offered);
+              return;
+            }
             if (
               event.key !== 'Enter' ||
               event.shiftKey ||
@@ -1296,6 +1320,11 @@ function Composer(props: {
               />
             ) : null}
           </div>
+          {offered && (
+            <span className="composer-hint nw-muted" id={hint}>
+              Tab to fill in
+            </span>
+          )}
           {busy && !text ? (
             <Button onClick={() => void call('stop', { agentId })}>Stop</Button>
           ) : (

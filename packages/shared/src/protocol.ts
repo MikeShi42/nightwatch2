@@ -425,6 +425,8 @@ export interface Conversation {
   busy: boolean;
   /** What the agent expects to be asked next. */
   ideas: string[];
+  /** The user's likely next message, for them to accept, change or ignore. */
+  suggestion: string | null;
   /** Tokens used by the reply in progress. */
   tokens: number;
 }

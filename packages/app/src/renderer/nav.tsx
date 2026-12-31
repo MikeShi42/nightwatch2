@@ -21,6 +21,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { evalRun } from './eval-run.ts';
 import { NewAgent } from './agent-pages.tsx';
 import { paintAurora, watchAurora } from './aurora.ts';
 import { inCloud } from './models.tsx';
@@ -214,14 +215,21 @@ export function Nav({
     >
       <Aurora sky={sky} />
       <div className="titlebar">{toggle}</div>
-      <UnstyledButton
-        type="button"
-        className="wordmark"
-        title="Go to Main"
-        onClick={link({ agent: 'main' }).onClick}
-      >
-        Nightwatch
-      </UnstyledButton>
+      <div className="brand">
+        <UnstyledButton
+          type="button"
+          className="wordmark"
+          title="Go to Main"
+          onClick={link({ agent: 'main' }).onClick}
+        >
+          Nightwatch
+        </UnstyledButton>
+        {evalRun && (
+          <span className="eval-badge" title="Eval run with fake accounts">
+            Eval
+          </span>
+        )}
+      </div>
       <AgentButton
         agent={
           main ?? { name: 'Main', icon: 'star', running: false, unread: false }

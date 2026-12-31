@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { borrowChatGpt } from './chatgpt.ts';
 import { evalModel, type EvalModel } from './model.ts';
 import { buildApp, openInApp } from './open.ts';
+import { withProgress } from './progress.ts';
 
 export interface EvalContext {
   harness: Harness;
@@ -156,14 +157,14 @@ async function runCase(
   await h.restart();
   if (process.env.MODEL_SERVER)
     await h.api.setModelServer({ address: process.env.MODEL_SERVER });
-  await chooseModel(h, ref);
+  await withProgress(h, () => chooseModel(h, ref));
   const ready = performance.now();
   console.log(`Model ready in ${Math.round((ready - started) / 1000)} s`);
 
   let checks = 0;
   let failures = 0;
   try {
-    await test.run({
+    const context: EvalContext = {
       harness: h,
       setupJob: (id, details) => setupJob(h, id, details),
       settle: phase => settle(h, phase),
@@ -173,7 +174,8 @@ async function runCase(
         console.log(`${ok ? 'PASS' : 'FAIL'} ${label}`);
         return ok;
       },
-    });
+    };
+    await withProgress(h, () => test.run(context));
   } catch (error) {
     failures++;
     checks++;
