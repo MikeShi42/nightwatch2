@@ -26,15 +26,22 @@ export interface RealModelOptions {
   program: string;
   memory?: number;
   secrets?: Secrets;
+  /** When false, only servers that are already running are used. */
+  startServers?: boolean;
 }
 
 /** Every place a model can come from, on this Mac and in the cloud. */
 export function realModels(options: RealModelOptions): ModelSource {
-  const { data, program, secrets = keychain('nightwatch:model') } = options;
+  const {
+    data,
+    program,
+    secrets = keychain('nightwatch:model'),
+    startServers = true,
+  } = options;
   const hardware = readLocalHardware();
   const memory = options.memory ?? Math.round(hardware.memoryBytes / 2 ** 30);
   const llama = new Llama({ data, program, memory });
-  const splash = new Splash({ data });
+  const splash = new Splash({ data, startServers });
   const cloud = new CloudModels({ secrets });
   const ollamaLaunch = new ServerLaunch({
     name: 'Ollama',
@@ -147,13 +154,18 @@ export function realModels(options: RealModelOptions): ModelSource {
         if (provider !== 'nightwatch') await llama.close();
         if (provider !== 'splash') await splash.close();
         closing.signal.throwIfAborted();
-        return place.open(id, startup);
+        return place.open(
+          id,
+          startServers ? startup : { automatic: () => false },
+        );
       });
       opening = next.catch(() => undefined);
       return next;
     },
     async start(provider, settings) {
       closing.signal.throwIfAborted();
+      if (!startServers)
+        throw new Error('Starting servers is off here. Start it yourself.');
       const place = places(settings)[provider];
       if (!place?.start) throw new Error('Nightwatch can’t start that server.');
       await place.start();

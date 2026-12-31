@@ -13,6 +13,7 @@ import {
   ollama,
   omlx,
   otherServer,
+  realModels,
   serverAddress,
   Splash,
   type Secrets,
@@ -573,6 +574,90 @@ if (process.argv[2] === 'list') {
   expect(own.provider.getModels()[0]?.contextWindow).toBe(131_072);
   await splash.close();
   expect((await fetch(url + '/v1/models')).ok).toBe(true);
+});
+
+test('Splash waits for a server that is still loading its model', async () => {
+  const data = folder();
+  const program = join(data, 'splash');
+  const id = 'owner/model:4bit';
+  writeFileSync(
+    program,
+    `#!${process.execPath}
+if (process.argv[2] === 'list') console.log('${id}  4.00 GB  0123456789ab');
+`,
+    { mode: 0o755 },
+  );
+  const { url } = await serve(
+    answer({
+      '/v1/models': {
+        data: [{ id, owned_by: 'splash', max_model_len: 262_144 }],
+      },
+    }),
+  );
+  vi.stubEnv('SPLASH_PORT', new URL(url).port);
+  // As if the model took a minute to load: any shorter wait runs out.
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockImplementation(ms =>
+      ms < 60_000
+        ? AbortSignal.abort(new DOMException('Too slow', 'TimeoutError'))
+        : new AbortController().signal,
+    );
+  const splash = new Splash({ data, program });
+  onTestFinished(async () => {
+    timeout.mockRestore();
+    vi.unstubAllEnvs();
+    await splash.close();
+  });
+  const { provider } = await splash.open(id, { automatic: () => true });
+  expect(provider.getModels()[0]?.contextWindow).toBe(262_144);
+  expect(existsSync(join(data, 'splash.json'))).toBe(false);
+});
+
+test('no server starts when starting them is off, even for a chosen model', async () => {
+  const data = folder();
+  const started = join(data, 'started');
+  const program = join(data, 'splash');
+  const id = 'owner/model:4bit';
+  writeFileSync(
+    program,
+    `#!${process.execPath}
+if (process.argv[2] === 'list') console.log('${id}  4.00 GB  0123456789ab');
+else require('node:fs').writeFileSync('${started}', '');
+`,
+    { mode: 0o755 },
+  );
+  const { url, stop } = await serve(answer({}));
+  await stop();
+  const { port } = new URL(url);
+  vi.stubEnv('SPLASH_PORT', port);
+  const splash = new Splash({ data, program, startServers: false });
+  const settings = {
+    ...none,
+    modelServer: url,
+    modelServerStartup: {
+      address: url,
+      command: process.execPath,
+      args: ['-e', `require('node:fs').writeFileSync('${started}', '')`],
+    },
+  };
+  const models = realModels({ data, program: 'none', startServers: false });
+  onTestFinished(async () => {
+    vi.unstubAllEnvs();
+    await splash.close();
+    await models.close();
+  });
+  const startup = { manual: true, automatic: () => true };
+  await expect(splash.open(id, startup)).rejects.toThrow(
+    `Start it first: splash serve --model ${id} --port ${port}`,
+  );
+  await expect(
+    models.open({ provider: 'server', id: 'mine' }, settings, startup),
+  ).rejects.toThrow('isn’t running');
+  await expect(models.start?.('server', settings)).rejects.toThrow(
+    'Start it yourself',
+  );
+  expect(existsSync(started)).toBe(false);
 });
 
 function memorySecrets() {

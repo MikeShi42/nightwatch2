@@ -21,12 +21,20 @@ const ServedSchema = v.object({
   ),
 });
 
+/**
+ * Splash takes requests while it loads a model, but answers them after. Not
+ * waiting would load a second copy. With no server there, this fails at once.
+ */
+const LOADING_TIMEOUT = 120_000;
+
+const externalPort = () => Number(process.env.SPLASH_PORT ?? 8000);
+
 async function externalSplash(id?: string) {
-  const port = Number(process.env.SPLASH_PORT ?? 8000);
+  const port = externalPort();
   if (!Number.isInteger(port) || port < 1 || port > 65535) return;
   const url = `http://127.0.0.1:${port}`;
   const served = await ask('Splash', `${url}/v1/models`, ServedSchema, {
-    signal: AbortSignal.timeout(id === undefined ? 1000 : 5000),
+    signal: AbortSignal.timeout(id === undefined ? 1000 : LOADING_TIMEOUT),
   }).catch(() => null);
   const model = served?.data.find(
     model =>
@@ -51,12 +59,19 @@ function installedModels(output: string) {
 export class Splash implements Place {
   #data: string;
   #program: string | undefined;
+  #startServers: boolean;
   #listing?: Promise<ReturnType<typeof installedModels>>;
   #running: { id: string; server: ModelServer } | undefined;
 
-  constructor(options: { data: string; program?: string | undefined }) {
+  constructor(options: {
+    data: string;
+    program?: string | undefined;
+    /** When false, only a Splash that is already running is used. */
+    startServers?: boolean | undefined;
+  }) {
     this.#data = options.data;
     this.#program = options.program;
+    this.#startServers = options.startServers ?? true;
   }
 
   #command = () => this.#program ?? findProgram('splash');
@@ -139,6 +154,12 @@ export class Splash implements Place {
         if (this.#running?.server !== server)
           throw new Error('The model was switched off.');
         if (external) return external;
+        if (!this.#startServers) {
+          const port = externalPort();
+          throw new Error(
+            `Splash isn’t serving ${label} on port ${port}. Start it first: splash serve --model ${id} --port ${port}`,
+          );
+        }
       }
       const managed = await server.address(manual || startup?.automatic());
       return { ...managed, model: undefined };

@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { buildApp, pictureOf } from './open.ts';
-import { runLive } from './runner.ts';
+import { checkModel, runLive } from './runner.ts';
 import { judgedCases, type JudgedCase } from './scenarios/judged.ts';
 import { traceOf } from './trace.ts';
 import { judge, type Judgment } from './verdict.ts';
@@ -168,6 +168,7 @@ async function main() {
   for (const number of [times, together])
     if (!Number.isInteger(number) || number < 1)
       throw new Error('--times and --together take a whole number from 1.');
+  await checkModel(model);
   await buildApp();
   const batch = join(
     root,

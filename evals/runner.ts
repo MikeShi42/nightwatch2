@@ -4,8 +4,14 @@ import {
   realModels,
   systemClock,
 } from '@nightwatch/daemon';
-import { jobs, type Account, type ModelRef } from '@nightwatch/shared';
+import {
+  jobs,
+  type Account,
+  type ModelGroup,
+  type ModelRef,
+} from '@nightwatch/shared';
 import { startHarness, type Harness } from '@nightwatch/testkit';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { borrowChatGpt } from './chatgpt.ts';
 import { evalModel, type EvalModel } from './model.ts';
@@ -45,8 +51,7 @@ export interface EvalCase {
   run(context: EvalContext): Promise<void>;
 }
 
-async function chooseModel(h: Harness, given: EvalModel | undefined) {
-  const { groups } = await h.api.models();
+function pickModel(groups: ModelGroup[], given: EvalModel | undefined) {
   const installed =
     groups.find(group => group.provider === 'splash')?.models ?? [];
   const [only] = installed;
@@ -63,14 +68,49 @@ async function chooseModel(h: Harness, given: EvalModel | undefined) {
         : 'No Splash model found. Install one or pass a model ID.',
     );
   }
-  const model = groups
-    .find(group => group.provider === wanted.provider)
-    ?.models.find(({ id, best }) => (wanted.id ? id === wanted.id : best));
+  const group = groups.find(({ provider }) => provider === wanted.provider);
+  if (group?.canStart)
+    throw new Error(
+      `${group.name} isn’t running, and evals don’t start servers. Start it first.`,
+    );
+  const model = group?.models.find(({ id, best }) =>
+    wanted.id ? id === wanted.id : best,
+  );
   if (model?.ready !== 'yes')
     throw new Error(
       `${wanted.provider}/${wanted.id ?? 'recommended'} is not available to run. Choose an installed model.`,
     );
-  const ref: ModelRef = { ...wanted, id: model.id };
+  return { ...wanted, id: model.id } satisfies ModelRef;
+}
+
+/** Says what's wrong with a model on this Mac before a batch of runs starts. */
+export async function checkModel(given: string) {
+  const wanted = given ? evalModel(given) : undefined;
+  if (wanted?.provider === 'chatgpt') return;
+  const models = realModels({
+    data: tmpdir(),
+    program: llamaProgram(),
+    secrets: {
+      read: () => Promise.resolve(undefined),
+      write: () => Promise.resolve(),
+    },
+    startServers: false,
+  });
+  const settings = {
+    models: [],
+    modelServer: process.env.MODEL_SERVER ?? null,
+  };
+  try {
+    const { groups } = await models.list(settings);
+    await models.open(pickModel(groups, wanted), settings);
+  } finally {
+    await models.close();
+  }
+}
+
+async function chooseModel(h: Harness, given: EvalModel | undefined) {
+  const { groups } = await h.api.models();
+  const ref: ModelRef = pickModel(groups, given);
   console.log(
     `Loading ${ref.provider}/${ref.id}${ref.effort ? `, ${ref.effort} effort` : ''}…`,
   );
@@ -159,6 +199,8 @@ async function runCase(
     data: h.data,
     program: llamaProgram(),
     secrets: modelSecrets ?? h.options.servers.secrets,
+    // Each run would load its own copy of the model. They share one instead.
+    startServers: false,
   });
   if (test.realWeb)
     h.options.web = new HiddenBrowser({

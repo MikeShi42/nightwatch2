@@ -162,6 +162,14 @@ runner uses the only installed Splash model by default. Use
 `--model splash/owner/model` to select one, pass an Ollama model ID, or set
 `MODEL_SERVER` and use `--model server/model`.
 
+Evals never start a model server, so that they share one copy of the model. For
+Splash, start it before you run them. They look on port 8000, or `SPLASH_PORT`,
+and wait up to two minutes if it is still loading:
+
+```bash
+splash serve --model unsloth/Qwen4-35B-A3B-MLX-4bit --port 8000
+```
+
 ```bash
 pnpm eval:live prompt "What can Mailroom do?"
 pnpm eval:live prompt "Reply with READY" --expect READY
