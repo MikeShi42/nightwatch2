@@ -10,6 +10,7 @@ export type {
   MailAddress,
   MailClient,
   MailMessage,
+  MailFilter,
   MailSummary,
 } from './mail.ts';
 export * from './models/index.ts';
@@ -19,12 +20,7 @@ export { knownServers, type KnownServer } from './known-servers.ts';
 export { keychain, type Secrets } from './keychain.ts';
 export { Llama, llamaProgram } from './models/llama.ts';
 export { ModelServer } from './models/model-server.ts';
-export {
-  lmStudio,
-  omlx,
-  otherServer,
-  serverAddress,
-} from './models/servers.ts';
+export { otherServer, serverAddress } from './models/servers.ts';
 export { Splash } from './models/splash.ts';
 export {
   macSystem,

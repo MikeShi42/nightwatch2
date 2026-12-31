@@ -136,6 +136,8 @@ export class ScriptedModel implements ModelSource {
   readonly downloads = new FakeDownloads();
   /** Set to the reason the model can't be loaded right now. */
   unavailable: string | null = null;
+  /** The levels a local model turns out to have once it is loaded. */
+  loadedEfforts: ModelEffort[] | undefined;
   signIn = Promise.withResolvers<void>();
   keys: string[] = [];
   signedIn = new Set<string>();
@@ -223,6 +225,7 @@ export class ScriptedModel implements ModelSource {
           : provider === 'chatgpt'
             ? 'GPT-6.2 Sol'
             : 'Big model',
+      ...(this.loadedEfforts && { efforts: this.loadedEfforts }),
     });
   };
 

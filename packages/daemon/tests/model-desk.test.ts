@@ -163,6 +163,39 @@ test('ChatGPT effort changes reach the same model on the next turn', async () =>
   expect(h.model.turns.at(-1)?.effort).toBe('high');
 });
 
+test('effort levels a local model has once loaded are offered, also after a restart', async () => {
+  await using h = await startHarness();
+  const qwen = { provider: 'splash', id: 'qwen4' } as const;
+  h.model.others = [
+    {
+      provider: 'splash',
+      name: 'Splash',
+      note: 'Not running',
+      cloud: false,
+      signedIn: true,
+      models: [
+        { id: 'qwen4', label: 'Qwen4', note: '', size: null, ready: 'yes' },
+      ],
+    },
+  ];
+  h.model.loadedEfforts = ['off', 'low', 'high'];
+  const efforts = async () =>
+    (await h.api.models()).groups
+      .find(({ provider }) => provider === 'splash')
+      ?.models.at(0)?.efforts;
+  expect(await efforts()).toBeUndefined();
+  await h.api.chooseModel(qwen);
+  expect(await efforts()).toEqual(['off', 'low', 'high']);
+
+  await h.restart();
+  expect(await efforts()).toEqual(['off', 'low', 'high']);
+  await h.api.chooseModel({ ...qwen, effort: 'high' });
+  expect(h.api.state().model).toMatchObject({ ...qwen, effort: 'high' });
+  await expect(h.api.chooseModel({ ...qwen, effort: 'max' })).rejects.toThrow(
+    'That effort level isn’t available',
+  );
+});
+
 test('a Gemini key never shows up in what the app or files hold', async () => {
   await using h = await startHarness();
   await h.api.addGeminiKey({ key: 'good-secret-key' });

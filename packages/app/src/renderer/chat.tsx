@@ -1245,7 +1245,7 @@ function Composer(props: {
   const { model } = state;
   const [switching, setSwitching] = useState<string | null>(null);
   const modelLabel = modelInWords(model);
-  const { list, look } = useModels(state, model?.provider === 'chatgpt');
+  const { list, look } = useModels(state, model !== null);
   const levels = list?.groups
     .find(group => group.provider === model?.provider)
     ?.models.find(choice => choice.id === model?.id)?.efforts;

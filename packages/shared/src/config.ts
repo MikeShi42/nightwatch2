@@ -30,9 +30,7 @@ export type OwnServer = v.InferOutput<typeof OwnServerSchema>;
 export const ModelPlaceSchema = v.picklist([
   'nightwatch',
   'ollama',
-  'omlx',
   'splash',
-  'lmstudio',
   'server',
   'chatgpt',
   'gemini',

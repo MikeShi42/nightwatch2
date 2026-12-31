@@ -1,4 +1,9 @@
-import type { MailClient, MailMessage, MailSummary } from '@nightwatch/daemon';
+import type {
+  MailClient,
+  MailFilter,
+  MailMessage,
+  MailSummary,
+} from '@nightwatch/daemon';
 
 type Unsubscribe = Parameters<MailClient['unsubscribe']>[0];
 
@@ -13,6 +18,11 @@ export interface FakeMessage {
   replyTo?: { name: string; email: string };
   unsubscribe?: Unsubscribe | null;
 }
+
+export const pageOf = (found: MailSummary[], page: number, size: number) => ({
+  emails: found.slice((page - 1) * size, page * size),
+  more: found.length > page * size,
+});
 
 /** A mailbox in memory. It records everything that would have left the Mac. */
 export class FakeMailbox implements MailClient {
@@ -45,21 +55,20 @@ export class FakeMailbox implements MailClient {
     return found;
   }
 
-  list({ since, query }: { since?: number; query?: string }) {
+  list({ since, query, page, size }: MailFilter) {
     if (this.offline) return Promise.reject(new Error('Gmail didn’t answer.'));
-    return Promise.resolve(
-      this.inbox
-        .filter(m => since === undefined || Date.parse(m.date) >= since)
-        .filter(
-          m =>
-            !query ||
-            `${m.subject} ${m.from.name} ${m.text}`
-              .toLowerCase()
-              .includes(query.toLowerCase()),
-        )
-        .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
-        .map(this.#summary),
-    );
+    const found = this.inbox
+      .filter(m => since === undefined || Date.parse(m.date) >= since)
+      .filter(
+        m =>
+          !query ||
+          `${m.subject} ${m.from.name} ${m.text}`
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      )
+      .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+      .map(this.#summary);
+    return Promise.resolve(pageOf(found, page, size));
   }
 
   read(

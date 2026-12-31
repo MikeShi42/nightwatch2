@@ -1,5 +1,4 @@
 import type { ModelRef } from '@nightwatch/shared';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CloudModels } from './cloud.ts';
 import { readLocalHardware } from './hardware.ts';
@@ -7,13 +6,7 @@ import { keychain, type Secrets } from '../keychain.ts';
 import { Llama } from './llama.ts';
 import { ollama } from './ollama.ts';
 import { findProgram, ServerLaunch } from './server-launch.ts';
-import {
-  lmStudio,
-  omlx,
-  omlxAddress,
-  otherServer,
-  thisMac,
-} from './servers.ts';
+import { otherServer, thisMac } from './servers.ts';
 import type { ModelSettings, ModelSource, Place } from './source.ts';
 import { Splash } from './splash.ts';
 
@@ -49,51 +42,7 @@ export function realModels(options: RealModelOptions): ModelSource {
         : undefined;
     },
   });
-  const studioLaunch = new ServerLaunch({
-    name: 'LM Studio',
-    log: join(data, 'lmstudio.log'),
-    program: () => {
-      const command = findProgram('lms', join(homedir(), '.lmstudio/bin/lms'));
-      return command
-        ? {
-            command,
-            args: ['server', 'start', '--port', '1234', '--bind', '127.0.0.1'],
-          }
-        : undefined;
-    },
-  });
-  const omlxLaunch = new Map<string, ServerLaunch>();
   const customLaunch = new Map<string, ServerLaunch>();
-  const omlxPlace = () => {
-    const url = omlxAddress();
-    let launch = omlxLaunch.get(url);
-    if (!launch) {
-      launch = new ServerLaunch({
-        name: 'oMLX',
-        log: join(data, 'omlx.log'),
-        program: () => {
-          const command = findProgram(
-            'omlx',
-            join(homedir(), '.omlx/bin/omlx'),
-          );
-          return command
-            ? {
-                command,
-                args: [
-                  'serve',
-                  '--host',
-                  '127.0.0.1',
-                  '--port',
-                  new URL(url).port || '80',
-                ],
-              }
-            : undefined;
-        },
-      });
-      omlxLaunch.set(url, launch);
-    }
-    return omlx(url, launch);
-  };
   const serverPlace = ({ modelServer, modelServerStartup }: ModelSettings) => {
     if (!modelServer) return null;
     if (modelServerStartup?.address !== modelServer || !thisMac(modelServer))
@@ -117,9 +66,7 @@ export function realModels(options: RealModelOptions): ModelSource {
   ): Record<ModelRef['provider'], Place | null> => ({
     nightwatch: llama.place(settings),
     ollama: ollama(undefined, ollamaLaunch),
-    omlx: omlxPlace(),
     splash,
-    lmstudio: lmStudio(undefined, studioLaunch),
     server: serverPlace(settings),
     chatgpt: cloud.place('chatgpt'),
     gemini: cloud.place('gemini'),
@@ -138,7 +85,7 @@ export function realModels(options: RealModelOptions): ModelSource {
         groups: groups.filter(group => group != null),
       };
     },
-    open({ provider, id }, settings, startup) {
+    open({ provider, id, effort }, settings, startup) {
       const next = opening.then(async () => {
         closing.signal.throwIfAborted();
         const place = places(settings)[provider];
@@ -147,7 +94,7 @@ export function realModels(options: RealModelOptions): ModelSource {
         if (provider !== 'nightwatch') await llama.close();
         if (provider !== 'splash') await splash.close();
         closing.signal.throwIfAborted();
-        return place.open(id, startup);
+        return place.open(id, startup, effort);
       });
       opening = next.catch(() => undefined);
       return next;
@@ -168,12 +115,9 @@ export function realModels(options: RealModelOptions): ModelSource {
       await Promise.all([
         llama.close(),
         splash.close(),
-        ...[
-          ollamaLaunch,
-          studioLaunch,
-          ...omlxLaunch.values(),
-          ...customLaunch.values(),
-        ].map(launch => launch.close()),
+        ...[ollamaLaunch, ...customLaunch.values()].map(launch =>
+          launch.close(),
+        ),
       ]);
     },
   };

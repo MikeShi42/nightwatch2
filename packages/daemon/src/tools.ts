@@ -61,6 +61,8 @@ const HOUR = 60 * 60_000;
 /** How much of an email is read at once, as with web pages. */
 const EMAIL_PART = 6000;
 const PAGE = 25;
+/** Enough for a very busy week, and an end to an agent's loop. */
+const MOST_PAGES = 20;
 const ids = v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(500));
 const title = v.optional(
   prose(50, 'The decision. Example: Reply to Priya about Thursday'),
@@ -480,26 +482,28 @@ function readTools(context: ToolContext) {
       }),
       async run({ page: number }) {
         const watch = run();
-        const all = await mail()
-          .list(watch?.since === undefined ? {} : { since: watch.since })
+        const { emails, more } = await mail()
+          .list({
+            ...(watch?.since === undefined ? {} : { since: watch.since }),
+            page: number,
+            size: PAGE,
+          })
           .catch((error: unknown) => {
             if (watch) watch.trouble = (error as Error).message;
             throw error;
           });
         if (watch) watch.trouble = null;
-        for (const { id } of all) watch?.found.add(id);
+        for (const { id } of emails) watch?.found.add(id);
         progress();
         const held = approvals.waitingKeys(agentId);
-        const shown = all.slice((number - 1) * PAGE, number * PAGE);
-        if (!shown.length) return 'No new email.';
-        const lines = shown.map(
+        if (!emails.length) return number > 1 ? 'No more.' : 'No new email.';
+        const lines = emails.map(
           m =>
             `id ${m.id} | ${m.from.name || m.from.email} <${m.from.email}> | ${m.subject} | ${m.date}${held.has(m.id) ? ' | already waiting for the user' : ''}`,
         );
-        const left = all.length - number * PAGE;
         lines.push(
-          left > 0
-            ? `${left} more. Call list_new_email with page ${number + 1}.`
+          more && number < MOST_PAGES
+            ? `There is more. Call list_new_email with page ${number + 1}.`
             : 'No more.',
         );
         return lines.join('\n');
@@ -551,9 +555,11 @@ const searchTools = ({ mail }: ToolContext) => [
       page: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1)), 1),
     }),
     async run({ words, page }) {
-      const all = await mail().list({ query: words });
-      const found = all.slice((page - 1) * PAGE, page * PAGE);
-      const left = all.length - page * PAGE;
+      const { emails: found, more } = await mail().list({
+        query: words,
+        page,
+        size: PAGE,
+      });
       return found.length
         ? found
             .map(
@@ -561,8 +567,8 @@ const searchTools = ({ mail }: ToolContext) => [
                 `id ${m.id} | ${m.from.name} <${m.from.email}> | ${m.subject} | ${m.date}`,
             )
             .concat(
-              left > 0
-                ? `${left} more. Call search_email with page ${page + 1}.`
+              more && page < MOST_PAGES
+                ? `There is more. Call search_email with page ${page + 1}.`
                 : [],
             )
             .join('\n')
