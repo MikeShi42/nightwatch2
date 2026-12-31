@@ -83,7 +83,6 @@ import { settingsList } from './settings-list.ts';
 import { KeyNeeded, OwnServers } from './servers.ts';
 import type { Secrets } from './keychain.ts';
 import type { System } from './system.ts';
-import { KnownAddresses } from './web/known.ts';
 import { Pages } from './web/pages.ts';
 import { exaSearch, parallelSearch } from './web/search.ts';
 import type { Web } from './web/web.ts';
@@ -260,11 +259,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   };
   const servers = new OwnServers({ files, store, ...options.servers });
   const catalog = new Catalog(servers.infos);
-  const known = new KnownAddresses(store);
   const pages = new Pages({
     web: options.web,
     clock,
-    known,
     search(words) {
       const { model, searchProvider, cloudSearchProvider } = files.settings();
       const cloud =
@@ -467,9 +464,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     store,
     clock,
     useProvider: agents.useProvider,
-    recordSearch(agentId, id, activity, urls) {
+    recordSearch(agentId, id, activity) {
       if (closed) return;
-      known.learn(...urls);
       store.set(`search:${agentId}:${id}`, activity);
       const watch = active.get(agentId)?.watch;
       if (watch && activity.steps.some(step => !step.failed))
@@ -614,7 +610,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     mail,
     calendar,
     pages,
-    known,
     servers,
     catalog,
     connected: () =>
@@ -1870,7 +1865,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const picked =
         'job' in input && jobs.find(({ id }) => id === input.job)?.title;
       const text = 'text' in input ? input.text : picked || '';
-      if ('text' in input) known.learn(text);
       store.set('job', { id: 'job' in input ? input.job : 'own', text });
       setStage('connect');
     }),
@@ -1955,7 +1949,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needStage('connect');
       const job = store.get<AppState['setup']['job']>('job', null);
       if (!job) throw new Error('Pick something to start with first.');
-      known.learn(details);
       if (job.id === 'own') {
         const id = addAgent(
           { name: shortName(job.text), instructions: job.text, accounts: [] },
@@ -2022,7 +2015,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       needAgent(agentId);
       if (!text.trim()) throw new Error('The message is empty.');
       await desk.need();
-      known.learn(text);
       digests.read(agentId);
       inBackground(tell(agentId, text.trim()));
     }),
@@ -2077,7 +2069,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }),
     setInstructions: later(async ({ agentId, text }) => {
       const title = `${nameOf(agentId)}’s instructions`;
-      known.learn(text);
       await edits.around(
         { by, target: `instructions:${agentId}`, title },
         () => {
@@ -2092,7 +2083,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       });
     }),
     createAgent: later(({ job }) => {
-      known.learn(job);
       const instructions = job.charAt(0).toUpperCase() + job.slice(1);
       return {
         agentId: addAgent(

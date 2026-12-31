@@ -101,13 +101,9 @@ export function withSources(
     : linked;
 }
 
-type RecordSearch = (
-  id: string,
-  activity: SearchActivity,
-  urls: string[],
-) => void;
+type RecordSearch = (id: string, activity: SearchActivity) => void;
 
-function stepOf({ id, status, action }: v.InferOutput<typeof call>) {
+function stepOf({ id, status, action }: v.InferOutput<typeof call>): WorkStep {
   const query = action?.query ?? action?.queries?.join(', ');
   const failed = status !== 'completed';
   const sources = (action?.sources ?? []).flatMap(entry => {
@@ -120,20 +116,18 @@ function stepOf({ id, status, action }: v.InferOutput<typeof call>) {
       return `Looked for “${action.pattern ?? ''}” on ${siteOf(action.url)}`;
     return query ? `Searched the web for “${query}”` : 'Searched the web';
   })();
-  const step: WorkStep = {
+  return {
     id,
     title,
     failed,
     note: failed ? 'Didn’t work' : '',
     detail: sources.join('\n') || (action?.url ?? ''),
   };
-  return { step, sources: failed ? [] : sources };
 }
 
 /**
  * Notes searches and sources as they come in. ChatGPT leaves them out of the
- * response at the end. Only trust provider metadata for open_page, never links
- * in generated prose or the address of a page the model asked to read.
+ * response at the end.
  */
 function follow(record: RecordSearch) {
   const nothing = () => ({
@@ -174,9 +168,8 @@ function follow(record: RecordSearch) {
     const { item } = done.output;
     const search = v.safeParse(call, item);
     if (search.success) {
-      const { step, sources } = stepOf(search.output);
-      activity.steps.push(step);
-      record(id, activity, sources);
+      activity.steps.push(stepOf(search.output));
+      record(id, activity);
       return;
     }
     const said = v.safeParse(message, item);
@@ -187,7 +180,7 @@ function follow(record: RecordSearch) {
         ? cite(written.output.text, written.output.annotations)
         : [];
     });
-    if (urls.length) record(id, activity, urls);
+    if (urls.length) record(id, activity);
   };
 }
 

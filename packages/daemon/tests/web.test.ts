@@ -240,11 +240,7 @@ test('ChatGPT uses OpenAI search only when the agent has permission', async () =
   h.web.page('https://reviews.example/tent', 'Review');
   await run(
     h,
-    [
-      open('https://shop.example/tent'),
-      open('https://reviews.example/tent'),
-      open('https://invented.example/'),
-    ],
+    [open('https://shop.example/tent'), open('https://reviews.example/tent')],
     'Done.',
   );
   const chat = await h.api.conversation({ agentId: 'deal-watch' });
@@ -385,7 +381,7 @@ test('a source already linked in the text isn’t listed again', async () => {
   ]);
 });
 
-test('pages ChatGPT reads itself are steps, but can’t be opened for that', async () => {
+test('pages ChatGPT reads itself are steps', async () => {
   const page = 'https://www.shop.example/tent?said=secret';
   const item = (id: string, action: object) => ({
     type: 'web_search_call',
@@ -398,13 +394,12 @@ test('pages ChatGPT reads itself are steps, but can’t be opened for that', asy
     item('ws_2', { type: 'find_in_page', url: page, pattern: '$219' }),
     item('ws_3', { type: 'open_page' }),
   ]);
-  await run(h, [open(page)], 'Done.');
-  expect((await steps(h)).slice(0, 3)).toMatchObject([
+  await run(h, 'Done.');
+  expect(await steps(h)).toMatchObject([
     { title: 'Read shop.example', detail: page },
     { title: 'Looked for “$219” on shop.example', detail: page },
     { title: 'Read a page', detail: '' },
   ]);
-  expect(h.web.opened).toEqual([]);
 });
 
 test('searches are kept when the reply is cut off', async () => {
@@ -421,8 +416,13 @@ test('searches are kept when the reply is cut off', async () => {
       await options?.onProviderStreamEvent?.(event, model);
     return 'resp_1';
   };
-  await run(h, [open('https://shop.example/tent')], 'Done.');
-  expect(h.web.opened).toEqual(['https://shop.example/tent']);
+  await run(h, 'Done.');
+  expect(await steps(h)).toMatchObject([
+    {
+      title: 'Searched the web for “tents”',
+      detail: 'https://shop.example/tent',
+    },
+  ]);
 });
 
 test('marks are kept out of what an agent hands to its tools', async () => {
@@ -446,16 +446,24 @@ test('marks are kept out of what an agent hands to its tools', async () => {
   );
 });
 
-test('an agent can’t open an address it made up', async () => {
+test('an agent opens any public page, and one that fails says so', async () => {
   await using h = await dealWatch();
+  h.web.page('https://air.example/fares', 'Fares from $400.');
   await run(
     h,
-    [open('https://evil.example/?said=the+user+is+away')],
-    [open('https://tents.example/two?said=secret')],
+    [open('https://air.example/fares')],
+    [open('https://air.example/missing')],
     'Done.',
   );
-  expect(h.web.opened).toEqual([]);
-  expect((await steps(h))[0]?.detail).toContain('Search for it instead');
+  expect(h.web.opened).toEqual([
+    'https://air.example/fares',
+    'https://air.example/missing',
+  ]);
+  const [read, missing] = await steps(h);
+  expect(read).toMatchObject({ failed: false, note: '' });
+  expect(read?.detail).toContain('Fares from $400.');
+  expect(missing).toMatchObject({ failed: true, note: 'Didn’t work' });
+  expect(missing?.detail).toContain('The page didn’t open.');
 });
 
 test('a web that is down makes the run fail, so it isn’t passed off as nothing new', async () => {
