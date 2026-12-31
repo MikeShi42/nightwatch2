@@ -288,6 +288,22 @@ test('text that runs long can be read in full', async ({ night, open }) => {
     if (shots)
       await page.screenshot({ path: `${shots}/long-${words.length}.png` });
     expect(await spills()).toEqual([]);
+    // Sentences read under their names, from the left, and so do their neighbors.
+    if (words === fact)
+      for (const each of await page
+        .locator('.nw-item[data-open="true"] .nw-fact')
+        .all()) {
+        const [name, value] = await each.locator('> *').evaluateAll(parts =>
+          parts.map(part => {
+            const { left, top, bottom } = part.getBoundingClientRect();
+            const { textAlign } = getComputedStyle(part);
+            return { left, top, bottom, textAlign };
+          }),
+        );
+        expect(value?.left).toBe(name?.left);
+        expect(value?.top).toBeGreaterThanOrEqual(name?.bottom ?? Infinity);
+        expect(value?.textAlign).not.toBe('right');
+      }
   }
 });
 

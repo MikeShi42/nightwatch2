@@ -92,7 +92,7 @@ test('everything agents build with is in the app', async () => {
         name: 'Report',
         headline: 'It all works',
         parts: [
-          { component: 'Facts', params: { rows: [{ name: 'A', value: 42 }] } },
+          { component: 'Stats', params: { items: [{ name: 'A', value: 42 }] } },
         ],
       },
     },

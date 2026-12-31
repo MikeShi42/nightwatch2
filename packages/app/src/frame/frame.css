@@ -46,26 +46,48 @@ small,
   font-size: 14px;
 }
 
-.facts {
+.words > * {
   margin: 0;
 }
-.facts > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 9px 0;
-  border-top: 1px solid var(--line);
+.words > * + * {
+  margin-top: 10px;
 }
-.facts > div:first-child {
-  border-top: 0;
+.words :is(h1, h2, h3, h4) {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
 }
-.facts dt {
+.words > * + :is(h1, h2, h3, h4) {
+  margin-top: 20px;
+}
+.words :is(ul, ol) {
+  padding-left: 22px;
+}
+.words :is(li, td, blockquote) {
   color: var(--soft);
 }
-.facts dd {
-  margin: 0;
-  font-weight: 500;
-  text-align: right;
+.words :is(strong, td:first-child) {
+  color: var(--text);
+}
+.words strong {
+  font-weight: 600;
+}
+.words li + li {
+  margin-top: 4px;
+}
+.words blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--line);
+}
+.words code {
+  font-size: 13px;
+}
+.words pre {
+  overflow-x: auto;
+}
+.words hr {
+  border: 0;
+  border-top: 1px solid var(--line);
 }
 
 .stats {

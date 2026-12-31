@@ -314,6 +314,19 @@ textarea.nw-text-field {
 .nw-fact > :last-child {
   text-align: right;
 }
+.nw-fact[data-stacked] {
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 0;
+  line-height: 1.5;
+}
+.nw-fact[data-stacked] > * {
+  max-width: none;
+  text-align: left;
+}
+.nw-fact[data-stacked] > :first-child {
+  font-weight: 500;
+}
 .nw-progress {
   height: 2px;
   background: var(--line);

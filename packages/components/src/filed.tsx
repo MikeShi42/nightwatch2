@@ -45,12 +45,14 @@ function Update(props: FiledProps) {
   const answerable = canAnswer(held);
   const archive = held.status === 'pending' && emails;
   const more = link ?? other;
+  // One look for the whole list, so its names and values stay lined up.
+  const sentences = rows?.some(({ value }) => value.length > 40);
   return (
     <>
       {rows && (
         <Well>
           {rows.map(({ name, value }) => (
-            <Fact key={name} name={name} value={value} />
+            <Fact key={name} name={name} value={value} stacked={sentences} />
           ))}
         </Well>
       )}
