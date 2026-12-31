@@ -1453,6 +1453,9 @@ strong {
 .connections-head input {
   width: 200px;
 }
+.connections .setting {
+  padding-block: 10px;
+}
 .connections .rows > p {
   margin: 8px 0 0;
   font-size: 13px;

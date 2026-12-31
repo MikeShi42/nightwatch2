@@ -7,11 +7,16 @@ import {
   Chevron,
   Switch,
 } from '@nightwatch/components';
-import type { Account, AppState } from '@nightwatch/shared';
-import { useEffect, useState } from 'react';
+import {
+  searchProviderNames,
+  type Account,
+  type AppState,
+} from '@nightwatch/shared';
+import { useEffect, useRef, useState } from 'react';
 import { accounts } from './accounts.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
+import { WebSearchSettings } from './web-search-settings.tsx';
 
 interface Row {
   id: string;
@@ -21,7 +26,21 @@ interface Row {
   remove?: { label: string; does: () => Promise<unknown>; means: string };
 }
 
-export function Connections({ state }: { state: AppState }) {
+export function Connections({
+  state,
+  control,
+}: {
+  state: AppState;
+  /** The name of a control on it to go to. */
+  control?: string | undefined;
+}) {
+  const content = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (control)
+      content.current
+        ?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(control)}"]`)
+        ?.focus();
+  }, [control]);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [users, setUsers] = useState<Record<string, string[]>>({});
@@ -65,9 +84,15 @@ export function Connections({ state }: { state: AppState }) {
   const more = accounts.filter(
     ({ id, name, note }) => !state[id] && wanted(name, note),
   );
+  const webSearch = wanted(
+    'Web search',
+    'Cloud model search',
+    'Local model search',
+    ...Object.values(searchProviderNames),
+  );
   return (
     <div className="scroll">
-      <div className="column connections settings-controls">
+      <div ref={content} className="column connections settings-controls">
         <div className="connections-head">
           <h1>Connections</h1>
           <TextField
@@ -105,8 +130,9 @@ export function Connections({ state }: { state: AppState }) {
             ))}
           </section>
         )}
-        {!shown.length && !more.length && <p>Nothing matches.</p>}
+        {!shown.length && !more.length && !webSearch && <p>Nothing matches.</p>}
         <AddServer state={state} />
+        {webSearch && <WebSearchSettings state={state} />}
       </div>
     </div>
   );

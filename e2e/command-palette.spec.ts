@@ -99,6 +99,8 @@ test('finds agent settings, app settings, and single controls', async ({
     await expect(page.getByRole(role, { name })).toBeFocused();
   }
 
+  await pick(page, 'web search', 'Connections');
+  await expect(page.getByRole('region', { name: 'Web search' })).toBeVisible();
   await pick(page, 'gmail', 'Connections');
   await expect(
     page.getByRole('button', { name: 'Connections', exact: true }),

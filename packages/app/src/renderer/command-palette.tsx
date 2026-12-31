@@ -25,7 +25,7 @@ export interface Destination {
   tab?: Tab;
   /** For app settings. */
   section?: SettingsPage;
-  /** The accessible name of a control in that section. */
+  /** The accessible name of a control there. */
   control?: string;
   /** A message in the agent's chat. */
   entryId?: string;
@@ -48,21 +48,21 @@ const SHORTEST_SEARCH = 2;
 const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
 
 const sections: { section: SettingsPage; words: string }[] = [
-  { section: 'model', words: 'chatgpt gemini ollama web search exa api key' },
+  { section: 'model', words: 'chatgpt gemini ollama' },
   { section: 'usage', words: 'tokens history' },
   { section: 'schedule', words: 'idle sleep night' },
   { section: 'general', words: 'recent changes undo reset setup start over' },
 ];
 
-/** Named as they are on the Settings page, which is how they are found there. */
-const controls: { section: SettingsPage; control: string }[] = [
-  { section: 'model', control: 'Start local model servers automatically' },
-  { section: 'model', control: 'Cloud model search' },
-  { section: 'model', control: 'Local model search' },
-  { section: 'schedule', control: 'Start after your Mac is idle for' },
-  { section: 'schedule', control: 'Only when plugged in' },
-  { section: 'schedule', control: 'Keep your Mac awake while agents work' },
-  { section: 'schedule', control: 'Start when you log in' },
+/** Named as they are on their pages, which is how they are found there. */
+const controls: { on: SettingsPage | 'connections'; control: string }[] = [
+  { on: 'model', control: 'Start local model servers automatically' },
+  { on: 'connections', control: 'Cloud model search' },
+  { on: 'connections', control: 'Local model search' },
+  { on: 'schedule', control: 'Start after your Mac is idle for' },
+  { on: 'schedule', control: 'Only when plugged in' },
+  { on: 'schedule', control: 'Keep your Mac awake while agents work' },
+  { on: 'schedule', control: 'Start when you log in' },
 ];
 
 function agentChoices(state: AppState): Choice[] {
@@ -89,7 +89,8 @@ function pageChoices(state: AppState): Choice[] {
     {
       id: 'connections',
       label: 'Connections',
-      words: 'settings gmail google calendar mcp servers accounts',
+      words:
+        'settings gmail google calendar mcp servers accounts web search duckduckgo parallel exa api key',
       to: { page: 'connections' },
     },
     ...(state.archived.length
@@ -106,12 +107,15 @@ function pageChoices(state: AppState): Choice[] {
 }
 
 const controlChoices = (): Choice[] =>
-  controls.map(({ section, control }) => ({
+  controls.map(({ on, control }) => ({
     id: `control-${control}`,
     label: control,
     words: 'settings',
-    note: capital(section),
-    to: { page: 'settings', section, control },
+    note: capital(on),
+    to:
+      on === 'connections'
+        ? { page: on, control }
+        : { page: 'settings', section: on, control },
   }));
 
 const agentSettingChoices = (state: AppState): Choice[] =>

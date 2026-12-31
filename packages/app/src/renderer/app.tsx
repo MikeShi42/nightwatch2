@@ -63,8 +63,12 @@ function Main({ state }: { state: AppState }) {
   const go = useCallback((to: Page) => {
     setTab('chat');
     setPage(to);
-    // Settings that are already open stay as they are.
-    setArrival(was => (to === 'settings' && was?.page === to ? was : null));
+    // A settings page that is already open stays as it is.
+    setArrival(was =>
+      (to === 'settings' || to === 'connections') && was?.page === to
+        ? was
+        : null,
+    );
   }, []);
   const changeTab = (to: Tab) => {
     setTab(to);
@@ -170,7 +174,11 @@ function Main({ state }: { state: AppState }) {
             control={arrival?.control}
           />
         ) : page === 'connections' ? (
-          <Connections state={state} />
+          <Connections
+            key={arrival?.visit}
+            state={state}
+            control={arrival?.control}
+          />
         ) : page === 'archived' ? (
           <Archived
             state={state}

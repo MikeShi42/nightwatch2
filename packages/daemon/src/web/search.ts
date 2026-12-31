@@ -117,7 +117,7 @@ export async function exaSearch(
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403)
       throw new Error(
-        'Exa didn’t accept the API key. Update it in Settings → Web search.',
+        'Exa didn’t accept the API key. Update it in Connections → Web search.',
       );
     throw new Error(`Exa search failed (HTTP ${response.status}).`);
   }

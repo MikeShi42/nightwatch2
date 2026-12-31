@@ -38,7 +38,7 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   open,
 }) => {
   const page = await open();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
   const search = page.getByRole('region', { name: 'Web search' });
   const provider = search.getByRole('combobox', { name: 'Local model search' });
   await expect(provider).toHaveValue('duckduckgo');
@@ -71,7 +71,7 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   await expect(
     search.getByText(
-      'Uses your ChatGPT plan. Manage the connection under Model.',
+      'Uses your ChatGPT plan. Manage the connection in Settings → Model.',
     ),
   ).toBeVisible();
   await expect(provider).toHaveValue('exa');
@@ -80,6 +80,20 @@ test('search settings keep the local provider when switching to ChatGPT', async 
   await night.api.chooseModel({ provider: 'ollama', id: 'test-model' });
   await expect(provider).toHaveValue('exa');
   await expect(search.getByText('API key saved')).toBeVisible();
+});
+
+test('searching connections finds the web search settings', async ({
+  open,
+}) => {
+  const page = await open();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  const search = page.getByRole('region', { name: 'Web search' });
+  const words = page.getByRole('searchbox', { name: 'Search connections' });
+  await words.fill('parallel');
+  await expect(search).toBeVisible();
+  await expect(page.getByText('Nothing matches.')).toHaveCount(0);
+  await words.fill('gmail');
+  await expect(search).toHaveCount(0);
 });
 
 test('the model picker manages one ChatGPT connection from the keyboard', async ({
@@ -116,7 +130,7 @@ test('cloud search can use a standalone provider independently of local search',
   await night.daemon.idle();
   await night.api.chooseModel({ provider: 'chatgpt', id: 'gpt-6.2-sol' });
   const page = await open();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
   const search = page.getByRole('region', { name: 'Web search' });
   const cloud = search.getByRole('combobox', { name: 'Cloud model search' });
   const local = search.getByRole('combobox', { name: 'Local model search' });
