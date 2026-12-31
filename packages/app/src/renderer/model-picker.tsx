@@ -9,12 +9,10 @@ import {
   type Ref,
 } from 'react';
 import { EffortPicker } from './effort-picker.tsx';
-import { GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
+import { FEW, GeminiKey, OneLine, sizeNote, useModels } from './models.tsx';
 import { call } from './store.ts';
 import { useAction } from './use-action.ts';
 
-/** Rows shown before "Show all". */
-const FEW = 3;
 export function ModelPicker({ state }: { state: AppState }) {
   const pickerId = useId();
   const { list, look } = useModels(state);

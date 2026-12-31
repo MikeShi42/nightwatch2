@@ -41,6 +41,7 @@ import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { ActiveList, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
+import { ChatModelPicker } from './chat-model-picker.tsx';
 import { EffortPicker } from './effort-picker.tsx';
 import { modelInWords, useModels } from './models.tsx';
 import { call, useConversation } from './store.ts';
@@ -472,7 +473,7 @@ export function Chat({
           onTab('chat');
         }}
         state={state}
-        onModel={settingUp ? undefined : onSettings}
+        onSettings={settingUp ? undefined : onSettings}
       />
     </>
   );
@@ -1175,7 +1176,8 @@ function Composer(props: {
   send: (text: string) => Promise<unknown>;
   placeholder: string;
   state: AppState;
-  onModel: (() => void) | undefined;
+  /** Missing during setup, when the model can’t be changed here. */
+  onSettings: (() => void) | undefined;
   onSent: () => void;
 }) {
   const {
@@ -1187,21 +1189,22 @@ function Composer(props: {
     send: deliver,
     placeholder,
     state,
-    onModel,
+    onSettings,
     onSent,
   } = props;
   const [text, setText] = useState('');
   const { problem, act } = useAction();
-  const effortChange = useAction();
+  const modelChange = useAction();
   const { model } = state;
+  const [switching, setSwitching] = useState<string | null>(null);
   const modelLabel = modelInWords(model);
-  const { list } = useModels(state, model?.provider === 'chatgpt');
+  const { list, look } = useModels(state, model?.provider === 'chatgpt');
   const levels = list?.groups
     .find(group => group.provider === model?.provider)
     ?.models.find(choice => choice.id === model?.id)?.efforts;
-  const issue = effortChange.problem ?? problem;
+  const issue = modelChange.problem ?? problem;
   const send = () => {
-    if (!text.trim() || disabled || effortChange.busy) return;
+    if (!text.trim() || disabled || modelChange.busy) return;
     const typed = text;
     setText('');
     onSent();
@@ -1250,25 +1253,39 @@ function Composer(props: {
         />
         <div className="composer-end">
           <div className="composer-models">
-            <Button
-              type="button"
-              title={modelLabel}
-              disabled={!onModel}
-              onClick={onModel}
-            >
-              <span className="nw-line">{modelLabel}</span>
-              {onModel && <Chevron open={false} />}
-            </Button>
+            {onSettings ? (
+              <ChatModelPicker
+                model={model}
+                list={list}
+                switching={switching}
+                disabled={modelChange.busy}
+                settings={inSettings}
+                onOpen={() => void look()}
+                onChange={(ref, label) => {
+                  setSwitching(label);
+                  modelChange.act(() =>
+                    call('chooseModel', ref).finally(() => {
+                      setSwitching(null);
+                    }),
+                  );
+                }}
+                onSettings={onSettings}
+              />
+            ) : (
+              <Button title={modelLabel} disabled>
+                <span className="nw-line">{modelLabel}</span>
+              </Button>
+            )}
             {model && levels?.length ? (
               <EffortPicker
                 key={`${model.provider}/${model.id}`}
                 levels={levels}
                 effort={model.effort}
-                disabled={effortChange.busy}
+                disabled={modelChange.busy}
                 inChat
                 settings={inSettings}
                 onChange={effort => {
-                  effortChange.act(() =>
+                  modelChange.act(() =>
                     call('chooseModel', {
                       provider: model.provider,
                       id: model.id,
@@ -1287,7 +1304,7 @@ function Composer(props: {
               type="submit"
               className="send"
               aria-label="Send"
-              disabled={disabled || effortChange.busy}
+              disabled={disabled || modelChange.busy}
             >
               <ArrowUp />
             </Button>

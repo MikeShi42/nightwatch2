@@ -35,7 +35,7 @@ test('change Sol’s effort beside the chat model and see it in Settings', async
   await message.press('Enter');
   await expect.poll(() => night.model.turns.at(-1)?.effort).toBe('high');
 
-  await page.locator('.composer-models').getByRole('button').first().click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Reasoning effort, High' }).click();
   await expect(menu.getByRole('button', { name: 'High' })).toHaveAttribute(
     'aria-pressed',

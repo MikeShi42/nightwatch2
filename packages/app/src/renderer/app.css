@@ -724,7 +724,7 @@ strong {
   gap: 8px;
 }
 .composer-models {
-  anchor-scope: --effort;
+  anchor-scope: --effort, --model;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -748,7 +748,7 @@ strong {
   max-width: 100%;
 }
 .composer-models > button:hover:not(:disabled),
-.effort-trigger:has(+ .effort-menu:popover-open),
+:is(.effort-trigger, .model-trigger):has(+ .effort-menu:popover-open),
 .effort-trigger:hover:not(:disabled) {
   background: var(--raised);
   color: var(--text);
@@ -779,6 +779,17 @@ strong {
   top: auto;
   bottom: calc(anchor(top) + 6px);
 }
+.model-trigger {
+  anchor-name: --model;
+}
+.model-menu {
+  position-anchor: --model;
+  box-sizing: border-box;
+  min-width: 220px;
+  max-width: min(360px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 120px));
+  overflow-y: auto;
+}
 .effort-menu-label {
   padding: 4px 8px;
   color: var(--muted);
@@ -798,6 +809,18 @@ strong {
   color: var(--text);
   font-size: 13px;
   text-align: left;
+}
+.model-menu button {
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+.model-menu button:focus-visible,
+.settings-controls .model-menu button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+.model-menu .model-menu-more {
+  margin-top: 6px;
 }
 .effort-menu button:hover,
 .effort-menu button:focus-visible,

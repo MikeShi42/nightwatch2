@@ -216,9 +216,9 @@ test('General keeps scheduling options behind shaped keyboard controls', async (
   await expect(lastDay).toBeVisible();
   await lasts.press('Tab');
   await expect(lastDay).toBeFocused();
-  const model = page.getByRole('button', { name: /^Test model, on this Mac/ });
+  const model = page.getByRole('button', { name: /^Model, Test model/ });
   await expect(model).toHaveCSS('color', 'rgb(255, 255, 255)');
-  await expect(model).toHaveCSS('background-color', 'rgb(42, 43, 48)');
+  await expect(model).toHaveCSS('background-color', 'rgb(19, 20, 23)');
 });
 
 test('agent tabs and editors manage keyboard focus', async ({ open }) => {

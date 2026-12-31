@@ -24,6 +24,9 @@ export const modelInWords = (model: AppState['model']) =>
         ? `${model.label}, on your server`
         : `${model.label}, on this Mac`;
 
+/** Models shown from a long list before asking for the rest. */
+export const FEW = 3;
+
 export const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
 /** Every model there is. Looks again when a sign-in or download ends. */

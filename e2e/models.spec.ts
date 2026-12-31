@@ -52,6 +52,12 @@ test('a long local model name fits the composer and model lists at the minimum w
   await expect(page.getByText('I’ll review the inbox.')).toBeVisible();
 
   await model.click();
+  const menu = page.getByRole('group', { name: 'Model', exact: true });
+  await expect(menu.getByRole('button', { name: label })).toBeVisible();
+  expect(
+    await menu.evaluate(element => element.scrollWidth - element.clientWidth),
+  ).toBeLessThanOrEqual(1);
+  await menu.getByRole('button', { name: 'More in Settings' }).click();
   const settingsModel = page.getByRole('radio', { name: label, exact: true });
   await expect(settingsModel).toBeChecked();
   expect(
