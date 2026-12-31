@@ -127,7 +127,19 @@ pnpm eval:live prompt "What can Mailroom do?"
 pnpm eval:live prompt "Reply with READY" --expect READY
 pnpm eval:live job --job deals --details "A tent under $250"
 pnpm eval:live approval --decision both
+pnpm eval:live job --job inbox --open
 ```
+
+`--model chatgpt` uses the recommended ChatGPT model with your Nightwatch
+sign-in, or name one with `chatgpt/id`. Runs count toward your plan. Evals only
+borrow the sign-in: they never refresh or change it, so when it has expired they
+ask you to use ChatGPT in Nightwatch first.
+
+`--open` builds the app and, once a case's checks have run, opens its workspace
+there so you can review the report. Failed cases open too. The accounts are
+still fake, so approving and declining are safe, and the model stays live if you
+want to reply. Close the window to delete the workspace and go on to the next
+case.
 
 Each case gets a fresh workspace with fake accounts. The job scenario uses the
 real web, as before. The runner prints tool and conversation traces and exits

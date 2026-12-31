@@ -7,7 +7,9 @@ import {
 import { jobs, type Account } from '@nightwatch/shared';
 import { startHarness, type Harness } from '@nightwatch/testkit';
 import { join } from 'node:path';
+import { borrowChatGpt } from './chatgpt.ts';
 import { evalModel } from './model.ts';
+import { buildApp, openInApp } from './open.ts';
 
 export interface EvalContext {
   harness: Harness;
@@ -112,14 +114,24 @@ async function showTrace(h: Harness) {
   }
 }
 
-async function runCase(test: EvalCase, model: string | undefined) {
+async function runCase(
+  test: EvalCase,
+  model: string | undefined,
+  open: boolean,
+) {
   const started = performance.now();
-  await using h = await startHarness(test.start ? { start: test.start } : {});
+  const chatGpt =
+    model !== undefined && evalModel(model).provider === 'chatgpt';
+  const modelSecrets = chatGpt ? await borrowChatGpt() : undefined;
+  await using h = await startHarness({
+    serve: open,
+    ...(test.start ? { start: test.start } : {}),
+  });
   await h.daemon.close();
   h.options.models = realModels({
     data: h.data,
     program: llamaProgram(),
-    secrets: h.options.servers.secrets,
+    secrets: modelSecrets ?? h.options.servers.secrets,
   });
   if (test.realWeb)
     h.options.web = new HiddenBrowser({
@@ -149,24 +161,33 @@ async function runCase(test: EvalCase, model: string | undefined) {
         return ok;
       },
     });
-  } finally {
-    await showTrace(h);
+  } catch (error) {
+    failures++;
+    checks++;
+    console.error('FAIL', error instanceof Error ? error.message : error);
   }
+  await showTrace(h);
   const result = checks
     ? `${checks - failures}/${checks} checks passed`
     : 'Trace only';
   console.log(
     `${result} in ${Math.round((performance.now() - ready) / 1000)} s`,
   );
+  if (open) await openInApp(h);
   return failures === 0;
 }
 
-export async function runLive(tests: readonly EvalCase[], model?: string) {
+export async function runLive(
+  tests: readonly EvalCase[],
+  model?: string,
+  { open = false }: { open?: boolean } = {},
+) {
+  if (open) await buildApp();
   let passed = true;
   for (const test of tests) {
     console.log(`\n=== ${test.name} ===`);
     try {
-      if (!(await runCase(test, model))) passed = false;
+      if (!(await runCase(test, model, open))) passed = false;
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);
       passed = false;

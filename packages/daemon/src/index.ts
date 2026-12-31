@@ -15,7 +15,7 @@ export type {
 export * from './models/index.ts';
 export { CloudModels } from './models/cloud.ts';
 export { download } from './models/download.ts';
-export type { Secrets } from './keychain.ts';
+export { keychain, type Secrets } from './keychain.ts';
 export { Llama, llamaProgram } from './models/llama.ts';
 export { ModelServer } from './models/model-server.ts';
 export {

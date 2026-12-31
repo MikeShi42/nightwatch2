@@ -16,12 +16,14 @@ const usage = `Usage: pnpm eval:live <scenario> [options]
 
   --model <provider/id>         Defaults to the only installed Splash model.
                                 A bare model ID uses Ollama. For server/id, set MODEL_SERVER.
+                                Use chatgpt for the recommended ChatGPT model, or chatgpt/id.
   --job <id>                    Starter job for prompt or job (default: inbox).
   --details <text>               Details for the starter job.
   --agent <main|job|id>          Prompt recipient (default: main). Use job for the starter agent.
   --expect <text>                Check that the prompt reply contains this text. Can repeat.
   --main                        Ask Main what is waiting after a job run.
   --decision <approve|decline|both>  Decision for the approval case (default: approve).
+  --open                        Review each finished run in the app. Close its window to go on.
   --list                        List built-in scenarios and starter jobs.
 `;
 
@@ -63,6 +65,7 @@ async function main() {
       expect: { type: 'string', multiple: true, default: [] },
       main: { type: 'boolean', default: false },
       decision: { type: 'string', default: 'approve' },
+      open: { type: 'boolean', default: false },
       list: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -110,7 +113,8 @@ async function main() {
       tests = await loadCases(name);
   }
   const model = values.model ?? (name === 'approval' ? input : undefined);
-  if (!(await runLive(tests, model))) process.exitCode = 1;
+  if (!(await runLive(tests, model, { open: values.open })))
+    process.exitCode = 1;
 }
 
 try {
