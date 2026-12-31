@@ -282,6 +282,16 @@ export function toConversation(
             at: sentAt.get(message.entryId) ?? 0,
           });
           reason = {};
+        } else if (delivered.type === 'run' && title) {
+          // A run says so first, whatever comes of it. Other reasons wait for
+          // something to show, because the agent may have nothing to say.
+          entries.push({
+            kind: 'note',
+            id: `why-${message.id}`,
+            text: title,
+            at: sentAt.get(message.entryId) ?? 0,
+          });
+          reason = {};
         }
       } else
         entries.push({
