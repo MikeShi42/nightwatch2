@@ -58,15 +58,14 @@ function visibleDays(history: TokenHistory, offset: number): Day[] {
   const days: Day[] = [];
   for (let date = start; date <= end; date += dayLength) {
     const key = new Date(date).toISOString().slice(0, 10);
-    const daily = stored.get(key);
-    const total = daily?.total ?? 0;
     const recorded = new Map(
-      daily?.quarters.map(quarter => [quarter.quarter, quarter]),
+      stored.get(key)?.quarters.map(quarter => [quarter.quarter, quarter]),
     );
     const quarters = Array.from(
       { length: quartersPerDay },
       (_, quarter) => recorded.get(quarter) ?? emptyQuarter,
     );
+    const total = quarters.reduce((sum, use) => sum + totalTokens(use), 0);
     days.push({ date, total, quarters });
   }
   return days;
@@ -204,7 +203,7 @@ export function UsageChart({ history }: { history: TokenHistory }) {
   );
   const selectedDay = days.find(day => day.date === selected?.date);
   const selectedUse = selected && selectedDay?.quarters[selected.quarter];
-  const tooltipOpen = Boolean(selected && selectedDay);
+  const tooltipOpen = Boolean(selectedUse);
   useEffect(() => {
     if (!tooltipOpen) return;
     const escape = (event: globalThis.KeyboardEvent) => {
@@ -226,7 +225,7 @@ export function UsageChart({ history }: { history: TokenHistory }) {
         <div
           className="usage-scale"
           role="img"
-          aria-label="Soft white is zero recorded tokens. Darker blue is more tokens."
+          aria-label="Soft white is zero tokens. Darker blue is more tokens."
         >
           <span>0</span>
           <span className="usage-scale-ramp" aria-hidden="true" />

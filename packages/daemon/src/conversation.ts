@@ -28,7 +28,6 @@ export function tokensUsed(view: ConversationView): number {
   return Object.values(models).reduce((sum, use) => sum + use.totalTokens, 0);
 }
 
-/** The same, by "provider/model". */
 /** Whether the user's own message set off what the agent is doing now. */
 export function askedByUser(view: ConversationView | undefined): boolean {
   const last = view

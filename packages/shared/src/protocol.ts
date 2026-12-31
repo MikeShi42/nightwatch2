@@ -489,7 +489,6 @@ export interface TokenHistory {
   through: string;
   days: {
     day: string;
-    total: number;
     quarters: (TokenCount & { quarter: number })[];
   }[];
 }

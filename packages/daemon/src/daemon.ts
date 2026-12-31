@@ -47,10 +47,10 @@ import type { ModelSource } from './models/index.ts';
 import {
   clockTime,
   dayOf,
-  daysAgo,
   latestNight,
   latestTime,
   scheduleInWords,
+  startOfDay,
   startOfYesterday,
   timeInWords,
   whyNothingRan,
@@ -69,7 +69,7 @@ import {
   runBrief,
   startingAccess,
 } from './starters.ts';
-import { tokenHistory, tokenUse, usageQuarterAt } from './usage.ts';
+import { tokenUse } from './usage.ts';
 import { Store, type HeldRecord, type RunRecord } from './store.ts';
 import { Digests } from './digests.ts';
 import { Filed } from './filed.ts';
@@ -164,7 +164,6 @@ export interface Daemon {
 interface ActiveRun {
   record: RunRecord;
   watch: RunWatch;
-  tokensBefore: number;
 }
 
 const message = (error: unknown) =>
@@ -177,7 +176,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   let savingExaKey = Promise.resolve();
   const files = new Files(options.home);
   const store = new Store(join(options.data, 'nightwatch.sqlite'));
-  const conversations = join(options.data, 'conversations');
   const listeners = new Set<(event: DaemonEvent) => void>();
   const active = new Map<string, ActiveRun>();
   const working = new Set<Promise<unknown>>();
@@ -444,7 +442,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const usual = () => [...google(), 'web'];
 
   const agents = new Agents({
-    folder: conversations,
+    folder: join(options.data, 'conversations'),
     setup: agentSetup,
     changed(agentId) {
       emit({ type: 'conversation', conversation: conversation(agentId) });
@@ -472,15 +470,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     used(use) {
       if (closed) return;
       const known = files.agentIds().includes(use.agentId);
-      const { day, quarter } = usageQuarterAt(clock.now());
-      store.addUsage(
-        {
-          ...use,
-          day,
-          agent: known ? files.agent(use.agentId).name : '',
-        },
-        quarter,
-      );
+      store.addCall({
+        ...use,
+        at: clock.now(),
+        runId: active.get(use.agentId)?.record.id ?? null,
+        agent: known ? files.agent(use.agentId).name : '',
+      });
       changed();
     },
   });
@@ -1109,9 +1104,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       : 'The model stopped with an error.';
   };
 
-  const tokensSoFar = (current: ActiveRun) =>
-    Math.max(0, agents.tokens(current.record.agentId) - current.tokensBefore);
-
   /** One full pass of an agent's scheduled work. */
   async function run(
     agentId: string,
@@ -1129,13 +1121,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       night,
       startedAt: clock.now(),
       endedAt: null,
-      tokens: 0,
       read: 0,
       error: null,
     };
     const current: ActiveRun = {
       record,
-      tokensBefore: agents.tokens(agentId),
       watch: {
         since: lastGood?.startedAt ?? startOfYesterday(clock.now()),
         found: new Set(),
@@ -1180,7 +1170,6 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }
     if (closed) return { ...record, summary: said.trim() };
     record.error ??= current.watch.trouble;
-    record.tokens = tokensSoFar(current);
     record.read = current.watch.found.size;
     record.endedAt = clock.now();
     store.saveRun(record);
@@ -1601,7 +1590,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const night = latestNight(first.entry, clock.now());
     const runs = store.runs(-1, night.id).filter(r => r.endedAt);
     if (runs.length)
-      return { tokens: runs.reduce((n, r) => n + r.tokens, 0), ran: true };
+      return {
+        tokens: runs.reduce((n, r) => n + store.runTokens(r.id), 0),
+        ran: true,
+      };
     return store.get('missedNoted', '') === night.id
       ? { tokens: 0, ran: false }
       : null;
@@ -1665,7 +1657,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
                 : 'Working',
           done: read.size,
           total: found.size || null,
-          tokens: tokensSoFar(current),
+          tokens: store.runTokens(current.record.id),
           startedAt: current.record.startedAt,
         };
       }),
@@ -1785,10 +1777,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     startModelServer: later(({ provider }) => desk.start(provider)),
     usage: reading(({ days, byDay }) => {
       const now = clock.now();
-      const since = days === null ? '' : daysAgo(now, days - 1);
-      const stored = store.usage(since);
+      const since = days === null ? 0 : startOfDay(now, days - 1);
       const use = tokenUse(
-        stored,
+        store.usage(since),
         Object.fromEntries([
           ...files
             .archived()
@@ -1798,14 +1789,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       );
       if (byDay) {
         const through = dayOf(now);
-        const first = stored[0]?.day ?? through;
-        const from = since || (first < through ? first : through);
-        use.history = tokenHistory(
-          stored,
-          store.usageQuarters(from, through),
-          from,
-          through,
-        );
+        const history = store.usageByDay(since);
+        const from = since ? dayOf(since) : (history[0]?.day ?? through);
+        use.history = { from, through, days: history };
       }
       return use;
     }),

@@ -1,11 +1,9 @@
 import {
   totalTokens,
   type TokenCount,
-  type TokenHistory,
   type TokenUse,
 } from '@nightwatch/shared';
-import type { UsageQuarter, UsageRow } from './store.ts';
-import { dayOf } from './nights.ts';
+import type { UsageRow } from './store.ts';
 
 const providers: Record<string, string> = {
   nightwatch: 'Nightwatch',
@@ -18,43 +16,13 @@ const providers: Record<string, string> = {
   gemini: 'Gemini',
 };
 
-export const sumTokenCounts = (rows: TokenCount[]): TokenCount => ({
+const sumTokenCounts = (rows: TokenCount[]): TokenCount => ({
   input: rows.reduce((sum, row) => sum + row.input, 0),
   cached: rows.reduce((sum, row) => sum + row.cached, 0),
   output: rows.reduce((sum, row) => sum + row.output, 0),
 });
 const mostFirst = <T extends TokenCount>(list: T[]) =>
   list.sort((a, b) => totalTokens(b) - totalTokens(a));
-
-export function tokenHistory(
-  rows: UsageRow[],
-  quarters: UsageQuarter[],
-  from: string,
-  through: string,
-): TokenHistory {
-  const days = new Map<string, TokenHistory['days'][number]>();
-  for (const { day, ...row } of rows) {
-    if (day > through) continue;
-    const daily = days.get(day) ?? { day, total: 0, quarters: [] };
-    daily.total += totalTokens(row);
-    days.set(day, daily);
-  }
-  for (const { day, ...quarter } of quarters) {
-    const daily = days.get(day);
-    if (daily) daily.quarters.push(quarter);
-  }
-  return { from, through, days: [...days.values()] };
-}
-
-export function usageQuarterAt(
-  time: number,
-): Pick<UsageQuarter, 'day' | 'quarter'> {
-  const local = new Date(time);
-  return {
-    day: dayOf(time),
-    quarter: local.getHours() * 4 + Math.floor(local.getMinutes() / 15),
-  };
-}
 
 /** The same tokens, once by where they were used and once by whom. */
 export const tokenUse = (
