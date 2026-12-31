@@ -250,6 +250,14 @@ test('an agent in a loop can’t flood the list, or link to anything but https',
   expect(h.api.state().held.some(({ link }) => link)).toBe(false);
 });
 
+test('an eval that follows real time can still file things', async () => {
+  await using h = await ready();
+  // As measured with performance.now(), which counts parts of a millisecond.
+  h.clock.advance(1000.4);
+  h.clock.advance(1000.4);
+  expect(await run(h, 'Mailroom', tell(), 'OK.')).toHaveLength(1);
+});
+
 test('items leave on their own day', async () => {
   await using h = await ready();
   await run(h, 'Mailroom', tell({ until: '2026-12-29' }), 'OK.');

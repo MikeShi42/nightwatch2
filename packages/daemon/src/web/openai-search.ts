@@ -32,6 +32,14 @@ const paragraph = v.object({
 });
 const citation = v.object({ type: v.literal('url_citation'), url: v.string() });
 
+/**
+ * ChatGPT marks its sources for its own app, as in "\uE200cite\uE202turn1search0\uE201".
+ * It means nothing here, and the sources are in the search's own record. The
+ * end may be missing while the text is still coming in.
+ */
+export const withoutMarks = (text: string) =>
+  text.replaceAll(/[ \t]*\uE200(?:c|$)[^\uE201]*(?:\uE201|$)/g, '');
+
 export interface SearchActivity {
   steps: WorkStep[];
   citations: string[];

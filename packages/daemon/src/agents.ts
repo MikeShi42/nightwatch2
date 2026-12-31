@@ -18,6 +18,7 @@ import {
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokensUsed } from './conversation.ts';
+import { withoutMarks } from './web/openai-search.ts';
 
 export interface AgentSetup {
   /** "provider/id", as Flue names it. */
@@ -147,7 +148,7 @@ export class Agents {
     const reply = await client.read(receipt);
     this.#views.set(agentId, await client.view());
     this.#changed(agentId);
-    return reply;
+    return { ...reply, text: withoutMarks(reply.text) };
   }
 
   async stopWork(agentId: string) {
