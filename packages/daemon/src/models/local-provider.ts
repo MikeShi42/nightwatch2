@@ -53,7 +53,8 @@ export function localProvider(options: {
         reasoning: false,
         input: ['text'],
         contextWindow,
-        maxTokens: 4096,
+        // No limit of our own. Pi lowers this to the room the input leaves.
+        maxTokens: contextWindow,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
         ...(options.params && { samplingParams: options.params }),
         compat: { supportsDeveloperRole: false, supportsStore: false },

@@ -1,3 +1,4 @@
+import { createModels } from '@earendil-works/pi-ai';
 import {
   CloudModels,
   download,
@@ -26,6 +27,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { localProvider } from '../src/models/local-provider.ts';
 import { ServerLaunch } from '../src/models/server-launch.ts';
 
 async function serve(listener: RequestListener) {
@@ -137,6 +139,41 @@ test('a model with too little room says so before any agent uses it', async () =
   await expect(place.open('small')).rejects.toThrow(
     'Raise its context length in LM Studio',
   );
+});
+
+test('a local reply may use all the room left in the context', async () => {
+  let asked: { max_completion_tokens?: number } = {};
+  const { url } = await serve((request, response) => {
+    let body = '';
+    request.on('data', chunk => (body += String(chunk)));
+    request.on('end', () => {
+      asked = JSON.parse(body) as typeof asked;
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: 'OK' }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`,
+      );
+    });
+  });
+  const provider = localProvider({
+    place: 'splash',
+    name: 'Splash',
+    id: 'model',
+    label: 'Model',
+    contextWindow: 32_768,
+    address: () => Promise.resolve({ url, key: 'local' }),
+  });
+  const models = createModels();
+  models.setProvider(provider);
+  const model = models.getModel('splash', 'model');
+  if (!model) throw new Error('No model.');
+  const reply = await models
+    .streamSimple(model, {
+      messages: [{ role: 'user', content: 'Hello', timestamp: 0 }],
+    })
+    .result();
+  expect(reply.stopReason).toBe('stop');
+  expect(asked.max_completion_tokens).toBeGreaterThan(28_000);
+  expect(asked.max_completion_tokens).toBeLessThan(32_768);
 });
 
 test('a server elsewhere is marked as leaving this Mac', async () => {
@@ -435,7 +472,11 @@ EOF
 `,
     { mode: 0o755 },
   );
-  const model = { id: 'unsloth/Qwen4-35B-A3B-MLX-4bit', owned_by: 'other' };
+  const model = {
+    id: 'unsloth/Qwen4-35B-A3B-MLX-4bit',
+    owned_by: 'other',
+    max_model_len: 262_144,
+  };
   const { url } = await serve(answer({ '/v1/models': { data: [model] } }));
   vi.stubEnv('SPLASH_PORT', new URL(url).port);
   onTestFinished(() => {
@@ -472,16 +513,17 @@ if (process.argv[2] === 'list') {
   console.log('${id}  4.00 GB  0123456789ab');
 } else {
   const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
+  require('node:fs').writeFileSync('${join(data, 'args')}', process.argv.join(' '));
   require('node:http').createServer((request, response) => {
     if (request.url !== '/ready' && request.headers.authorization !== 'Bearer ' + process.env.SPLASH_API_KEY)
       response.statusCode = 401;
-    response.end(JSON.stringify({ data: [{ id: '${id}' }] }));
+    response.end(JSON.stringify({ data: [{ id: '${id}', max_model_len: 131072 }] }));
   }).listen(port, '127.0.0.1');
 }
 `,
     { mode: 0o755 },
   );
-  const model = { id, owned_by: 'splash', max_model_len: 32768 };
+  const model = { id, owned_by: 'splash', max_model_len: 262_144 };
   const { url } = await serve(answer({ '/v1/models': { data: [model] } }));
   vi.stubEnv('SPLASH_PORT', new URL(url).port);
   const splash = new Splash({ data, program });
@@ -492,6 +534,7 @@ if (process.argv[2] === 'list') {
   let automatic = false;
   const startup = { automatic: () => automatic };
   const { provider } = await splash.open(id, startup);
+  expect(provider.getModels()[0]?.contextWindow).toBe(262_144);
   const reach = async () =>
     (
       await provider.auth.apiKey?.resolve({
@@ -517,6 +560,12 @@ if (process.argv[2] === 'list') {
   const fallback = await reach();
   expect(fallback?.baseUrl).not.toBe(url + '/v1');
   expect(existsSync(join(data, 'splash.json'))).toBe(true);
+  // Splash decides how much room there is and how much the model thinks.
+  const args = readFileSync(join(data, 'args'), 'utf8');
+  expect(args).toContain('serve');
+  expect(args).not.toMatch(/--max-context|--reasoning-effort/);
+  const own = await splash.open(id, startup);
+  expect(own.provider.getModels()[0]?.contextWindow).toBe(131_072);
   await splash.close();
   expect((await fetch(url + '/v1/models')).ok).toBe(true);
 });
