@@ -18,7 +18,7 @@ import {
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tokensUsed } from './conversation.ts';
-import { withoutMarks } from './web/openai-search.ts';
+import { inputWithoutMarks, withoutMarks } from './web/openai-search.ts';
 
 export interface AgentSetup {
   /** "provider/id", as Flue names it. */
@@ -28,6 +28,18 @@ export interface AgentSetup {
   /** Someone to hand reading to, so long texts stay out of the agent's own notes. */
   helper?: { instructions: string; tools: ToolDefinition[] } | undefined;
 }
+
+/** ChatGPT also writes its source marks in emails, notes and messages. */
+const unmarked = (tool: ToolDefinition) => {
+  const given = tool as unknown as {
+    run: (call: { data: unknown }) => unknown;
+  };
+  return {
+    ...tool,
+    run: (call: { data: unknown }) =>
+      given.run({ ...call, data: inputWithoutMarks(call.data) }),
+  } as unknown as ToolDefinition;
+};
 
 /** One generous cap, so a confused model can't loop all night. */
 const MAX_STEPS = 60;
@@ -57,14 +69,14 @@ export class Agents {
     this.#Worker = function Worker({ id }) {
       const { model, instructions, tools, helper } = options.setup(id);
       useModel(model, { maxTurns: MAX_STEPS });
-      for (const tool of tools) useTool(tool);
+      for (const tool of tools) useTool(unmarked(tool));
       if (helper)
         useSubagent({
           name: 'helper',
           description:
             'Reads and searches a lot of email and reports back in a few lines. It can’t change or send anything.',
           agent: () => {
-            for (const tool of helper.tools) useTool(tool);
+            for (const tool of helper.tools) useTool(unmarked(tool));
             return helper.instructions;
           },
         });

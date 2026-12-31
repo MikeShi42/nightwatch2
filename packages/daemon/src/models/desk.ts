@@ -28,7 +28,6 @@ type RecordSearch = (
   agentId: string,
   id: string,
   activity: SearchActivity,
-  urls: string[],
 ) => void;
 interface Wanted {
   ref: ModelRef;
@@ -600,8 +599,7 @@ export class ModelDesk {
             ({ context, options } = hostedSearch(
               context,
               options,
-              (id, activity, urls) =>
-                this.#recordSearch(agentId, id, activity, urls),
+              (id, activity) => this.#recordSearch(agentId, id, activity),
             ));
           }
         }

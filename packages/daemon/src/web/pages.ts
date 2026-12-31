@@ -1,6 +1,5 @@
 import type { Clock } from '../clock.ts';
 import { pageAddress } from './address.ts';
-import type { KnownAddresses } from './known.ts';
 import { SEARCH_RESULTS } from './search.ts';
 import type { SearchResult, Web, WebPage } from './web.ts';
 
@@ -12,18 +11,15 @@ export class Pages {
   #web: Web;
   #search: (words: string) => Promise<SearchResult[]>;
   #clock: Clock;
-  #known: KnownAddresses;
   #pages = new Map<string, { page: WebPage; at: number }>();
 
   constructor(options: {
     web: Web;
     clock: Clock;
-    known: KnownAddresses;
     search: (words: string) => Promise<SearchResult[]>;
   }) {
     this.#web = options.web;
     this.#clock = options.clock;
-    this.#known = options.known;
     this.#search = options.search;
   }
 
@@ -42,7 +38,6 @@ export class Pages {
       found.push({ ...result, url });
       if (found.length === SEARCH_RESULTS) break;
     }
-    this.#known.learn(...found.map(({ url }) => url));
     return found;
   }
 
@@ -51,7 +46,6 @@ export class Pages {
     const kept = this.#pages.get(url);
     if (kept && this.#clock.now() - kept.at < FRESH) return kept.page;
     const page = await this.#web.open(url);
-    this.#known.learn(page.url, ...page.links.map(link => link.url));
     this.#pages.delete(url);
     this.#pages.set(url, { page, at: this.#clock.now() });
     for (const old of [...this.#pages.keys()].slice(0, -KEEP))

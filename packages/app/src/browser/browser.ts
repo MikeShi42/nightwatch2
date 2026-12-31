@@ -25,6 +25,8 @@ app.on('window-all-closed', () => undefined);
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 let blocked = '';
+/** What the site last answered for the page itself. */
+let status = 0;
 
 /** A public name can still point inside the user's network. */
 async function mayReach(web: Session, address: string): Promise<boolean> {
@@ -56,6 +58,7 @@ function openWindow() {
     const type = Object.entries(details.responseHeaders ?? {}).find(
       ([name]) => name.toLowerCase() === 'content-type',
     )?.[1][0];
+    if (details.resourceType === 'mainFrame') status = details.statusCode;
     const page = !type || /html|text\/plain|json|xml/i.test(type);
     if (details.resourceType === 'mainFrame' && !page)
       blocked = 'That is a file, not a page. Files can’t be opened yet.';
@@ -120,6 +123,7 @@ async function settle(window: BrowserWindow) {
 
 async function load(window: BrowserWindow, url: string) {
   blocked = '';
+  status = 0;
   const loaded = window.loadURL(pageAddress(url)).then(
     () => 'loaded',
     (error: unknown) => {
@@ -138,6 +142,9 @@ async function load(window: BrowserWindow, url: string) {
   if (shown === 'slow' && !window.webContents.getURL())
     throw new Error('The page took too long.');
   await settle(window);
+  // Checked last, since some sites let a visitor in after a first refusal.
+  if (status >= 400)
+    throw new Error(`The site answered with an error (${status}).`);
 }
 
 const read = (window: BrowserWindow) =>
