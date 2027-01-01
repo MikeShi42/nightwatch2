@@ -326,6 +326,9 @@ test('an email with a long subject shows all of it once opened', async ({
   const page = await open();
   await page.setViewportSize({ width: 760, height: 700 });
   const row = page.locator('.nw-batch-row button').first();
+  await expect(row.getByRole('time')).toHaveText(
+    /^Mon, Dec 28(, 2026)?, 7:00\sAM$/,
+  );
   const hidden = () =>
     row
       .locator('.nw-line')
@@ -458,7 +461,11 @@ test('every email item can be read, acted on, and followed up', async ({
 
   // A reply can be read against the email it answers, or archived instead.
   await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
-  await page.getByRole('button', { name: /^Design review/ }).click();
+  const answered = page.getByRole('button', { name: /^Design review/ });
+  await expect(answered.getByRole('time')).toHaveText(
+    /^Mon, Dec 28(, 2026)?, 8:00\sAM$/,
+  );
+  await answered.click();
   await expect(page.getByText('Does Thursday at 2:00 work')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/77-reply.png` });
   await page.getByRole('button', { name: 'Archive', exact: true }).click();

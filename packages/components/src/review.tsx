@@ -8,7 +8,7 @@ import type {
   NextChoice,
 } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
-import { EmailRows, type DrawEmail } from './emails.tsx';
+import { EmailByline, EmailRows, type DrawEmail } from './emails.tsx';
 import { Changes, EventMove, FiledBody } from './filed.tsx';
 import { AgentIcon, Chevron } from './icons.tsx';
 
@@ -393,15 +393,9 @@ export function Message(props: {
   const { item, text, editing, toPerson, draft, archived } = props;
   return (
     <>
-      {item.answers && (
+      {item.answers && item.source && (
         <EmailRows
-          emails={[
-            item.source ?? {
-              id: item.answers,
-              from: item.label,
-              subject: item.detail,
-            },
-          ]}
+          emails={[item.source]}
           drawEmail={props.drawEmail}
           archived={archived}
         />
@@ -495,10 +489,13 @@ export function Batch(props: {
               >
                 <span className="nw-grow">
                   <span className="nw-line">{item.label}</span>
-                  <span className="nw-line nw-muted">
+                  {/* A reply has yet to be sent. The email it answers is inside. */}
+                  <EmailByline
+                    date={item.email && item.source ? item.source.date : ''}
+                  >
                     {item.detail}
                     {text === item.body ? '' : ', edited'}
-                  </span>
+                  </EmailByline>
                 </span>
                 {!waiting && result && (
                   <span className="nw-muted">{result}</span>
@@ -516,32 +513,17 @@ export function Batch(props: {
                       onChange(item.key, next);
                     }}
                   />
-                ) : item.email && drawEmail ? (
+                ) : item.email && item.source && drawEmail ? (
                   drawEmail(
-                    item.source ?? {
-                      id: item.email,
-                      from:
-                        held.action === 'gmail.archive'
-                          ? item.detail
-                          : item.label,
-                      subject:
-                        held.action === 'gmail.archive' ? item.label : '',
-                      preview: text,
-                    },
+                    item.source,
                     held.action === 'gmail.archive' && item.status === 'done',
                   )
                 ) : (
                   <div className="nw-text">{text}</div>
                 )}
-                {item.answers && (
+                {item.answers && item.source && (
                   <EmailRows
-                    emails={[
-                      item.source ?? {
-                        id: item.answers,
-                        from: item.label,
-                        subject: item.detail,
-                      },
-                    ]}
+                    emails={[item.source]}
                     drawEmail={drawEmail}
                     archived={
                       held.status === 'done' && held.answer === 'Archived'

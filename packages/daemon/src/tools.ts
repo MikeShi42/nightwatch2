@@ -72,11 +72,12 @@ const reason = v.optional(
 );
 
 function reviewEmail(message: MailMessage): ReviewEmail {
-  const { id, from, subject, messageId, text } = message;
+  const { id, from, subject, date, messageId, text } = message;
   return {
     id,
     from: from.name || from.email,
     subject,
+    date,
     ...(messageId ? { messageId } : {}),
     preview: clip(text, 600),
   };

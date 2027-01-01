@@ -204,6 +204,7 @@ test('an email the user should know about can be archived right there', async ()
       id: '3',
       from: 'ParcelLine',
       subject: 'Delivered: your package',
+      date: '2026-12-28T14:00:00Z',
       preview: 'Left at the front door at 2:14 pm.',
     },
   ]);

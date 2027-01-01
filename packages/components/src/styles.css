@@ -667,6 +667,14 @@ a.nw-button {
 .nw-emails {
   padding: 0 14px;
 }
+.nw-email-byline {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nw-email-byline time {
+  flex: none;
+}
 .nw-email-text {
   padding: 2px 0 12px;
   font-size: 13px;

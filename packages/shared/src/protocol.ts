@@ -190,6 +190,8 @@ export interface ReviewEmail {
   id: string;
   from: string;
   subject: string;
+  /** When it was sent, as an ISO time. Empty when the email doesn’t say. */
+  date: string;
   /** The Message-ID header, which stays the same when an email is archived. */
   messageId?: string;
   preview?: string;
