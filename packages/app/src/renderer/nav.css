@@ -442,3 +442,16 @@
     animation: none !important;
   }
 }
+
+.agent-needs {
+  min-width: 20px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}

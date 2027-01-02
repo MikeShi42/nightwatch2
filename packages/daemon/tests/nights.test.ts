@@ -173,16 +173,12 @@ test('an agent has something to read until its chat is opened', async () => {
   await h.api.read({ agentId: 'inbox' });
   expect(unread()).toBe(false);
 
-  // What is on Main's list is there to read already, until that is folded.
+  // What is open has a count of its own.
   h.system.idle = 3600;
   h.model.script('Mailroom', ...nightWork);
   await pass(h, '2026-12-29T07:00:00-08:00');
   expect(await h.pending()).toHaveLength(1);
   expect(unread()).toBe(false);
-  h.clock.advance(MINUTE);
-  await h.api.send({ agentId: 'main', text: 'What’s on Thursday?' });
-  await h.daemon.idle();
-  expect(unread()).toBe(true);
 });
 
 test('a night that started before setup was never missed', async () => {

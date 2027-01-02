@@ -17,6 +17,8 @@ const MOST_WAITING = 100;
 /** Days between ideas after "Fewer ideas", and at most. */
 const FEWER_IDEAS_DAYS = 14;
 const FEWEST_IDEAS_DAYS = 56;
+/** Only the user can say that it's done. */
+const REMINDER_LASTS = 365 * DAY;
 export const filedOnList = 'It’s on the list.';
 
 export type FileRequest = Pick<
@@ -33,6 +35,7 @@ export type FileRequest = Pick<
   | 'does'
   | 'emails'
   | 'pageId'
+  | 'important'
 > & {
   component:
     | 'update'
@@ -40,6 +43,7 @@ export type FileRequest = Pick<
     | 'choice'
     | 'form'
     | 'problem'
+    | 'reminder'
     | 'suggestion'
     | 'page';
   /** The main button. */
@@ -123,14 +127,19 @@ export class Filed {
       action: 'filed',
       needsYou:
         needsYou ??
-        ['question', 'choice', 'form', 'problem'].includes(request.component),
+        ['question', 'choice', 'form', 'problem', 'reminder'].includes(
+          request.component,
+        ),
       verb: { one: button ?? '', many: '', past: '' },
       items: [],
       args: {},
       status: 'pending',
       createdAt: now,
       after: this.#after(request.agentId),
-      expiresAt: Math.min(expiresAt ?? now + 7 * DAY, now + 30 * DAY),
+      expiresAt:
+        request.component === 'reminder'
+          ? now + REMINDER_LASTS
+          : Math.min(expiresAt ?? now + 7 * DAY, now + 30 * DAY),
       decidedAt: null,
       told: false,
     });
@@ -196,16 +205,19 @@ export class Filed {
     return result;
   }
 
-  clear(agentId: string, topic: string): string {
+  /** The user is told, and can put it back. */
+  clear(agentId: string, topic: string, why: string): string {
     const old = this.#waiting(agentId).find(held => held.topic === topic);
     if (!old) return 'Nothing on the list has that topic.';
     this.#store.saveHeld({
       ...old,
-      status: 'replaced',
+      status: 'cleared',
+      cleared: { why, seen: false },
+      after: this.#after(agentId),
       decidedAt: this.#clock.now(),
     });
     this.#changed();
-    return 'It’s off the list.';
+    return 'It’s off the list, and the user can see why.';
   }
 
   /**
@@ -249,6 +261,18 @@ export class Filed {
     return `${answer} (about “${title}”)`;
   }
 
+  /** The user said something about it that isn't one of its answers. */
+  passedOn(held: HeldRecord, words: string) {
+    this.#store.saveHeld({
+      ...held,
+      status: 'executing',
+      answer: clip(words, 80),
+      decidedAt: this.#clock.now(),
+      told: true,
+    });
+    this.#changed();
+  }
+
   /** The agent has acted on the answer, or couldn't. */
   finish(id: string, result: string, worked: boolean) {
     const held = this.#store.held(id);
@@ -271,13 +295,15 @@ export class Filed {
     this.#store.set('ideas:last', this.#clock.now());
   }
 
-  /** Drops what the user doesn't have to answer. They can still look it up. */
-  letGo(which: (held: HeldRecord) => boolean) {
+  /** Clears what the user doesn't have to answer. They can put it back. */
+  letGo(why: string, which: (held: HeldRecord) => boolean) {
     for (const held of this.#store.heldWithStatus('pending'))
       if (!held.needsYou && held.component !== 'suggestion' && which(held))
         this.#store.saveHeld({
           ...held,
-          status: 'expired',
+          status: 'cleared',
+          cleared: { why, seen: false },
+          after: this.#after(held.agentId),
           decidedAt: this.#clock.now(),
         });
   }

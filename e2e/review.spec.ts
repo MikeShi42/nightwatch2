@@ -1,5 +1,5 @@
 import type { Harness } from '@nightwatch/testkit';
-import { expect, test } from './app.ts';
+import { expect, showHandled, showList, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 
@@ -106,8 +106,9 @@ test('what needs the user and what is good to know, by keyboard', async ({
     'Two things need you',
   );
   await expect(page.getByRole('heading', { level: 2 })).toHaveText([
-    'Needs you',
-    'Good to know',
+    '2 need you',
+    'Action needed',
+    'FYI',
   ]);
   // The problem is first, and X leaves it.
   await expect(
@@ -143,7 +144,7 @@ test('what needs the user and what is good to know, by keyboard', async ({
   ).toBe(true);
 });
 
-test('back after nine days, to a short list and what was let go', async ({
+test('back after nine days, to a short list and what was cleared', async ({
   night,
   open,
 }) => {
@@ -155,12 +156,12 @@ test('back after nine days, to a short list and what was let go', async ({
     'Nothing needs you now',
   );
   await expect(page.getByText('You were away 9 days')).toContainText(
-    'I let 3 older things go.',
+    'I cleared 3 older things.',
   );
-  await page.getByRole('button', { name: 'See what I let go' }).click();
-  await expect(page.getByRole('group', { name: 'Let go' })).toContainText(
-    'Your bike dropped',
-  );
+  await page.getByRole('button', { name: 'Cleared 3 for you' }).click();
+  await expect(
+    page.getByRole('complementary', { name: 'Open items' }),
+  ).toContainText('Your bike dropped');
 });
 
 test('update links show the full label and indicate they open a browser', async ({
@@ -201,6 +202,7 @@ test('update links show the full label and indicate they open a browser', async 
 
   const page = await open();
   await page.setViewportSize({ width: 760, height: 480 });
+  await showList(page);
   const link = page.getByRole('link', { name: label, exact: true });
   await expect(link).toHaveAttribute('href', url);
   await expect(link).toHaveAttribute('target', '_blank');
@@ -267,6 +269,7 @@ test('text that runs long can be read in full', async ({ night, open }) => {
   const page = await open();
   await page.setViewportSize({ width: 760, height: 700 });
 
+  await showList(page);
   const spills = () =>
     page
       .locator('.nw-item[data-open="true"]')
@@ -325,6 +328,7 @@ test('an email with a long subject shows all of it once opened', async ({
   await night.pending();
   const page = await open();
   await page.setViewportSize({ width: 760, height: 700 });
+  await showList(page);
   const row = page.locator('.nw-batch-row button').first();
   await expect(row.getByRole('time')).toHaveText(
     /^Mon, Dec 28(, 2026)?, 7:00\sAM$/,
@@ -469,6 +473,7 @@ test('every email item can be read, acted on, and followed up', async ({
   await expect(page.getByText('Does Thursday at 2:00 work')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/77-reply.png` });
   await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await showHandled(page);
   const reply = page.getByRole('button', { name: /^Reply to Priya/ });
   await expect(reply).toContainText('Archived');
   expect(night.mail.sent).toEqual([]);

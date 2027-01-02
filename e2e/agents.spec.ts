@@ -226,7 +226,9 @@ test('unsubscribing is asked for, sender by sender', async ({
     .getByRole('navigation')
     .getByRole('button', { name: 'Mailroom' })
     .click();
-  await expect(page.getByText('Unsubscribe from 1 sender')).toBeVisible();
+  await expect(
+    page.locator('.chat-main').getByText('Unsubscribe from 1 sender'),
+  ).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/83-unsubscribe.png` });
   await page.getByRole('button', { name: /^Worked/ }).click();
   await page
@@ -273,7 +275,9 @@ test('a manual unsubscribe opens for the user and is only marked opened', async 
   await expect(link).toHaveAttribute('href', url);
   await expect(page.getByText('figma.example', { exact: true })).toBeVisible();
   await expect(
-    page.getByText('Open the page to unsubscribe yourself.', { exact: true }),
+    page
+      .locator('.chat-main')
+      .getByText('Open the page to unsubscribe yourself.', { exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Unsubscribe', exact: true }),
@@ -384,7 +388,7 @@ test('chat previews agent permissions and opens the approved agent', async ({
     .getByRole('textbox', { name: 'Message' })
     .fill('Make a temporary agent for house email');
   await page.keyboard.press('Enter');
-  const row = page.getByRole('button', {
+  const row = page.locator('.chat-main').getByRole('button', {
     name: /Create an agent called House/,
   });
   await expect(row).toBeVisible();

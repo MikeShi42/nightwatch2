@@ -19,6 +19,14 @@ const item = {
     ),
   ),
 };
+const important = v.optional(
+  v.pipe(
+    v.boolean(),
+    v.description(
+      'True when it needs nothing from them, but they would regret missing it',
+    ),
+  ),
+);
 const until = v.optional(
   v.pipe(
     v.string(),
@@ -134,6 +142,7 @@ export const listTools = (
           ),
         ),
       ),
+      important,
       until,
     }),
     async run({ facts, link, offer, emails: ids, until: day, ...rest }) {
@@ -228,6 +237,13 @@ export const listTools = (
     },
   }),
   tool({
+    name: 'remind_user',
+    description:
+      'Put something the user has to do themselves on their list, such as paying a bill. It stays until they mark it done.',
+    input: v.object(item),
+    run: request => filed.file({ ...request, agentId, component: 'reminder' }),
+  }),
+  tool({
     name: 'report_problem',
     description:
       'Tell the user something is broken and needs them. Clear it with clear_item once it works again.',
@@ -248,9 +264,15 @@ export const listTools = (
   tool({
     name: 'clear_item',
     description:
-      'Take something of yours off the user’s list, because it’s fixed or no longer matters.',
-    input: v.object({ topic: item.topic }),
-    run: ({ topic }) => filed.clear(agentId, topic),
+      'Take something of yours off the user’s list, because it’s fixed, done or no longer matters. They see what you cleared and why.',
+    input: v.object({
+      topic: item.topic,
+      why: prose(
+        100,
+        'How you know it can go, as a short sentence to the user. Example: You replied to them yesterday',
+      ),
+    }),
+    run: ({ topic, why }) => filed.clear(agentId, topic, why),
   }),
 ];
 

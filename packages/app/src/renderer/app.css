@@ -466,58 +466,12 @@ strong {
   font-weight: 500;
   color: var(--text);
 }
-.folded {
-  border-radius: 10px;
-  background: var(--card);
-}
 /* The ring goes around the whole box, not the field inside it. */
 .composer:has(textarea:focus-visible) {
   border-color: var(--control);
 }
 .composer textarea:focus-visible {
   outline: none;
-}
-.folded .moved {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 36px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  padding: 0 14px;
-  font-size: 14px;
-  font-weight: 500;
-  text-align: left;
-}
-.folded .moved .nw-muted {
-  font-weight: 400;
-}
-.folded > [role='group'],
-.folded > .sections {
-  border-top: 1px solid var(--line);
-  padding: 4px 0;
-}
-.folded > button {
-  width: 100%;
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  text-align: left;
-}
-.folded > button strong {
-  font-weight: 500;
-}
-.folded > button span:nth-child(2) {
-  flex: 1;
-  font-size: 14px;
-  color: var(--muted);
 }
 .earlier {
   display: flex;
@@ -1795,4 +1749,190 @@ strong {
   background: var(--well);
   padding: 12px 14px;
   font-size: 13px;
+}
+
+/* The chat says what happened, and the list beside it what is open now. */
+.chat-side {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.chat-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.center-place {
+  display: flex;
+  flex: none;
+  width: 360px;
+  min-height: 0;
+  border-left: 1px solid var(--hairline);
+  background: var(--well);
+}
+/* The message box stays in reach, because that is how the list is answered. */
+.center-place[data-over='true'] {
+  display: contents;
+}
+.center-place[data-over='true'] .center {
+  position: absolute;
+  inset: 0 0 var(--composer-height, 120px) auto;
+  width: min(360px, 100%);
+  border-left: 1px solid var(--hairline);
+  background: var(--well);
+}
+.center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.center > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 18px 10px;
+}
+.center > header h2 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 400;
+  color: var(--text);
+}
+.center-by {
+  display: flex;
+  gap: 6px;
+  padding: 0 18px 10px;
+}
+.center-by > button {
+  flex: 1;
+}
+.center-by > button[aria-pressed='false'] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.center-items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 8px 18px;
+}
+.center-items > p {
+  padding: 0 10px;
+}
+.center .needs > h2 {
+  padding: 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.center .keys {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.center .nw-item[data-current='true'] {
+  box-shadow: inset 0 0 0 1px var(--control);
+}
+/* There is no room for the reason beside the title. */
+.center .nw-item-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  gap: 0 10px;
+  padding-block: 7px;
+}
+.center .nw-item-row > .nw-agent-icon {
+  grid-area: 1 / 2 / 3;
+}
+.center .nw-item-number {
+  grid-area: 1 / 1 / 3;
+}
+.center .nw-item-title {
+  grid-area: 1 / 3;
+}
+.center .nw-item-result {
+  grid-area: 2 / 3;
+  max-width: none;
+  font-size: 13px;
+  text-align: left;
+}
+.center .nw-item-row > svg:not(.nw-agent-icon) {
+  grid-area: 1 / 4 / 3;
+}
+.center .nw-item-body,
+.center .nw-item-plan,
+.center .nw-item-later {
+  padding-inline: 10px;
+}
+.center-fold > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+.center-fold[data-quiet='true'] > button {
+  color: var(--muted);
+  font-weight: 400;
+}
+.center-fold > .nw-buttons {
+  padding: 6px 10px 0;
+}
+.center-back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  font-size: 14px;
+}
+.cleared-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+.plan-bar,
+.composer-about {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 48px);
+  max-width: 680px;
+  box-sizing: border-box;
+  margin: 0 auto 8px;
+}
+.plan-bar {
+  padding: 8px 8px 8px 14px;
+  border-radius: 12px;
+  background: var(--card);
+}
+.plan-bar > div,
+.composer-about > span {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.plan-bar strong {
+  font-weight: 600;
+}
+.plan-bar .nw-muted {
+  font-size: 13px;
+}
+.composer-about {
+  flex-wrap: nowrap;
+  margin-bottom: 2px;
+  padding-left: 14px;
+  font-size: 14px;
 }

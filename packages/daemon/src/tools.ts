@@ -17,6 +17,8 @@ import {
   type Catalog,
 } from './actions.ts';
 import type { Approvals, Carry, HoldItem } from './approvals.ts';
+import type { Center } from './center.ts';
+import { centerTools } from './center-tools.ts';
 import { filedOnList, type Filed } from './filed.ts';
 import type { Files } from './files.ts';
 import type { AgentData } from './made/data.ts';
@@ -152,6 +154,7 @@ export interface ToolContext {
   /** Whether the user's own message set off what is happening now. */
   asked: () => boolean;
   settings: SettingsControl;
+  center: Center;
   publishList: (input: ListInput) => string;
 }
 
@@ -1337,7 +1340,14 @@ function addTool(context: ToolContext) {
   });
 }
 
-function overviewTools({ agentId, files, store, publishList }: ToolContext) {
+function overviewTools({
+  agentId,
+  files,
+  store,
+  publishList,
+  center,
+  asked,
+}: ToolContext) {
   return [
     tool({
       name: 'see_agents',
@@ -1369,6 +1379,7 @@ function overviewTools({ agentId, files, store, publishList }: ToolContext) {
           .join('\n');
       },
     }),
+    ...centerTools(agentId, center, asked),
     ...(agentId === 'main' ? [listTool(publishList)] : []),
   ];
 }

@@ -50,7 +50,7 @@ export function inBlocks(entries: Shown[], digests: Digest[]): Block[] {
         ...entry,
         items: [...last.entry.items, ...entry.items],
       };
-    else if (!group || entry.kind === 'results')
+    else if (!group || entry.kind === 'results' || entry.kind === 'cleared')
       blocks.push({ kind: 'entry', entry });
     else {
       if (!group.entries.length) blocks.push(group);

@@ -6,6 +6,7 @@ import type {
   HeldAction,
   HeldItem,
   NextChoice,
+  Plan,
 } from '@nightwatch/shared';
 import { useId, useState, type ReactNode } from 'react';
 import { EmailByline, EmailRows, type DrawEmail } from './emails.tsx';
@@ -46,6 +47,12 @@ export interface ReviewItemProps {
   /** Why the last try didn't work. */
   problem?: string | undefined;
   busy?: boolean;
+  /** What the user can call it by. */
+  number?: number | undefined;
+  /** The user is talking about this one. */
+  current?: boolean;
+  /** Puts it off until tomorrow. */
+  onLater?: (() => void) | undefined;
 }
 
 /** What the row says on the right, once it has been answered. */
@@ -61,6 +68,7 @@ export function resultText(held: HeldAction): string {
     case 'executing':
       return 'Working on it';
     case 'declined':
+      if (held.component === 'reminder') return 'Done';
       return ['update', 'page'].includes(held.component)
         ? 'Dismissed'
         : 'Not now';
@@ -68,8 +76,8 @@ export function resultText(held: HeldAction): string {
       return filed ? 'Interrupted' : 'Interrupted, check Sent';
     case 'failed':
       return done ? `${done} done, ${failed} didn’t work` : 'Didn’t work';
-    case 'expired':
-      return 'No longer matters';
+    case 'cleared':
+      return held.cleared?.why ?? '';
     case 'replaced':
       return 'Replaced';
     default:
@@ -120,8 +128,18 @@ export function ReviewItem(props: ReviewItemProps) {
     if (!next.delete(key)) next.add(key);
     setLeft(next);
   };
+  // A changed message takes the place of the old one, and of its buttons.
+  const { reply } = (waiting && held.plan) || {};
+  const changed =
+    reply?.does === 'approve' && Object.keys(reply.edits).length > 0;
+  const showsBody = open && !changed;
   return (
-    <div className="nw-item" data-open={open} data-status={held.status}>
+    <div
+      className="nw-item"
+      data-open={open}
+      data-status={held.status}
+      data-current={props.current}
+    >
       <UnstyledButton
         type="button"
         className="nw-item-row"
@@ -134,8 +152,12 @@ export function ReviewItem(props: ReviewItemProps) {
           <span className="nw-item-result">{resultText(held)}</span>
         )}
         <Chevron open={open} />
+        {props.number !== undefined && (
+          <span className="nw-item-number">{props.number}</span>
+        )}
       </UnstyledButton>
-      {open && held.action === 'filed' && (
+      {waiting && held.plan && <Planned held={held} plan={held.plan} />}
+      {showsBody && held.action === 'filed' && (
         <div className="nw-item-body">
           {why}
           {held.answerButton && (
@@ -162,7 +184,7 @@ export function ReviewItem(props: ReviewItemProps) {
           )}
         </div>
       )}
-      {open && held.action !== 'filed' && (
+      {showsBody && held.action !== 'filed' && (
         <form
           className="nw-item-body"
           onSubmit={event => {
@@ -269,6 +291,13 @@ export function ReviewItem(props: ReviewItemProps) {
           )}
         </form>
       )}
+      {showsBody && waiting && props.onLater && (
+        <div className="nw-item-later">
+          <Button kind="quiet" disabled={busy} onClick={props.onLater}>
+            Remind me tomorrow
+          </Button>
+        </div>
+      )}
       {held.action === 'filed' &&
         (held.status === 'executing' || held.result) && (
           <div className="nw-item-body nw-outcome" role="status">
@@ -299,6 +328,25 @@ export function ReviewItem(props: ReviewItemProps) {
           onAnswer={onNext}
         />
       )}
+    </div>
+  );
+}
+
+/** What the user's words will do, and the exact message if they changed it. */
+function Planned({ held, plan }: { held: HeldAction; plan: Plan }) {
+  const { reply, says } = plan;
+  const edits = reply?.does === 'approve' ? Object.entries(reply.edits) : [];
+  return (
+    <div className="nw-item-plan" data-unclear={reply === null}>
+      <div>{reply ? `Will do: ${says}` : says}</div>
+      {edits.map(([key, text]) => (
+        <div key={key} className="nw-well nw-message">
+          <div className="nw-muted">
+            To {held.items.find(item => item.key === key)?.label}
+          </div>
+          <div className="nw-text">{text}</div>
+        </div>
+      ))}
     </div>
   );
 }

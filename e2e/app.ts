@@ -59,6 +59,17 @@ export async function openApp(
   return { electron: app, page, close: () => app.close() };
 }
 
+/** In a narrow window the list is behind a button. */
+export const showList = (page: Page) =>
+  page
+    .locator('.page-head')
+    .getByRole('button', { name: /needs? you$|^Show list$/ })
+    .click();
+
+/** What the user has answered is folded at the end of the list. */
+export const showHandled = (page: Page) =>
+  page.getByRole('button', { name: /^Handled, / }).click();
+
 /**
  * The real app and the real daemon. Only the model, the mailbox, the clock and
  * the Mac's own state are stand-ins, and they live in the test.

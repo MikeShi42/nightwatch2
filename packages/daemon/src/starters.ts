@@ -283,13 +283,23 @@ export const nightly = (task: string, steps?: string) => ({
 });
 
 /** The system prompt has only the day, because a changing time there would undo its cache. */
-export const runBrief = (now: number, task: string, steps?: string) =>
+export const runBrief = (
+  now: number,
+  task: string,
+  steps: string | undefined,
+  /** What it has open on the user's list. */
+  open: string,
+) =>
   [
     `It is ${new Date(now).toLocaleString('en-US', { dateStyle: 'full', timeStyle: 'short' }).replaceAll('\u202f', ' ')}.`,
     `Do this now: ${task}.`,
     steps ??
       'Follow your instructions. If the user should know or decide something, put it on their list. If nothing changed, add nothing. Finish with one or two sentences on what you found and what the user should know.',
-  ].join('\n');
+    open &&
+      `You already have these on their list. If one has changed, add it again under the same topic, which updates it. If one is done or no longer matters, call clear_item. Leave the rest.\n${open}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 
 export const listBrief = `Your agents have finished. Call see_agents, then publish_list. Then stop, and say nothing more.`;
 

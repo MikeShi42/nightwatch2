@@ -7,7 +7,6 @@ import {
   Buttons,
   Card,
   Chevron,
-  Fact,
   ProgressCard,
   SuggestionCard,
   Well,
@@ -34,13 +33,24 @@ import { General, Instructions, Memory } from './agent-pages.tsx';
 import { Permissions } from './permissions.tsx';
 import { NewAgentCard } from './new-agent-card.tsx';
 import { Setup } from './first-run.tsx';
-import { inSections, KeyHints, ReviewItems } from './review-list.tsx';
+import { Center, PlanBar } from './center.tsx';
+import {
+  clearedItems,
+  foundInSetup,
+  inSections,
+  isOpen,
+  listItems,
+  startsFresh,
+  useNumbers,
+  type Grouping,
+} from './open-items.ts';
+import { ReviewItems } from './review-list.tsx';
 import { AgentText } from './agent-text.tsx';
 import { DigestCard, inBlocks } from './digest.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PAGE_GREW, PageCard } from './page-view.tsx';
 import { TurnLinks } from './turn-links.tsx';
-import { ActiveList, repeatsPage, withResults, type Shown } from './results.ts';
+import { ActiveList, withResults, type Shown } from './results.ts';
 import { Receipt } from './receipt.tsx';
 import { ChatModelPicker } from './chat-model-picker.tsx';
 import { EffortPicker } from './effort-picker.tsx';
@@ -70,23 +80,8 @@ export interface Arrival {
 }
 type Work = Extract<ChatEntry, { kind: 'work' }>;
 
-/** A list made overnight is for the morning. One made by day is just a list. */
-function listName(createdAt: number): string {
-  const hour = new Date(createdAt).getHours();
-  return hour >= 20 || hour < 12 ? 'This morning’s list' : 'Your list';
-}
-
-/** What is on the list, with what the user already answered. */
-function listItems(state: AppState): HeldAction[] {
-  const since = state.list?.createdAt ?? 0;
-  return state.held.filter(
-    held =>
-      held.component !== 'suggestion' &&
-      (held.status === 'pending' ||
-        held.status === 'executing' ||
-        (held.status !== 'expired' && (held.decidedAt ?? 0) >= since)),
-  );
-}
+const waits = (items: HeldAction[]) =>
+  items.some(({ status }) => status === 'pending');
 
 export function Chat({
   agentId,
@@ -96,7 +91,12 @@ export function Chat({
   onSettings,
   viewTabs,
   arrival,
+  list: listShown,
+  onList,
 }: {
+  /** Whether the open items are shown, and over the chat or beside it. */
+  list: 'beside' | 'over' | null;
+  onList: (show: boolean) => void;
   agentId: string;
   tab: Tab;
   onTab: (tab: Tab) => void;
@@ -114,7 +114,6 @@ export function Chat({
   const name = state.agents.find(({ id }) => id === agentId)?.name ?? 'Main';
   const run = state.runs.find(current => current.agentId === agentId);
   const early = ['job', 'connect'].includes(state.setup.stage);
-  const own = listItems(state).filter(held => held.agentId === agentId);
   const fresh = isMain && startsFresh(state);
   const busy = conversation?.busy ?? false;
   const unread =
@@ -150,55 +149,88 @@ export function Chat({
   }, [news, agentId]);
 
   const openAgent = useContext(OpenAgent);
-  const all = isMain ? listItems(state) : own;
-  // What the first run found is shown where it was told.
-  const found =
-    fresh && state.setup.firstRun
-      ? all.filter(held => held.agentId === state.setup.agentId)
-      : [];
-  const placed = withResults(
-    agentId,
-    entries,
-    settingUp ? [] : all.filter(held => !found.includes(held)),
-    isMain ? state.list?.id : undefined,
+  const found = isMain ? foundInSetup(state) : [];
+  // The chat has what this agent needs the user for. Main's has only its own.
+  const chatItems = state.held.filter(
+    held =>
+      held.agentId === agentId &&
+      held.component !== 'suggestion' &&
+      held.later === undefined &&
+      (held.needsYou || held.status === 'cleared'),
   );
+  const placed = withResults(agentId, entries, settingUp ? [] : chatItems);
   const digests = conversation?.digests ?? [];
-  const rest = !isMain && repeatsPage(placed.rest, entries) ? [] : placed.rest;
-  // Only once the lists of several updates are one is it clear what is alone.
-  const blocks = inBlocks(placed.shown, digests).filter(
-    block =>
-      isMain ||
-      block.kind !== 'entry' ||
-      block.entry.kind !== 'results' ||
-      !repeatsPage(block.entry.items, entries),
+  const blocks = inBlocks(placed, digests);
+  const times = timesIn(placed, digests);
+  const listed = settingUp ? [] : listItems(state, agentId);
+  const open = listed.filter(isOpen);
+  const [by, setBy] = useState<Grouping>('agent');
+  const mixed = isMain && new Set(open.map(held => held.agentId)).size > 1;
+  const sections = inSections(open, state, mixed ? by : 'urgency');
+  const numbers = useNumbers(
+    `${state.list?.id} ${mixed && by}`,
+    sections.flatMap(({ items }) => items.map(({ id }) => id)),
   );
-  const drawn = new Set(
-    blocks.flatMap(block => (block.kind === 'entry' ? [block.entry.id] : [])),
-  );
-  // Without the lists that were left out or became part of a later one.
-  const shown = placed.shown.filter(
-    ({ kind, id }) => kind !== 'results' || drawn.has(id),
-  );
-  const times = timesIn(shown, digests);
+  const [picked, setPicked] = useState<string | null>();
+  /** The item the message box is about. */
+  const [aboutId, setAbout] = useState<string | null>(null);
+  const about = open.find(({ id }) => id === aboutId);
+  /** What the user said about items one at a time, until it is sent. */
+  const [said, setSaid] = useState<Record<string, string>>({});
+  const notes = numbers.flatMap((id, at) => {
+    const words = open.some(held => held.id === id) ? said[id] : undefined;
+    return words ? [`${at + 1}. ${words}`] : [];
+  });
   // The newest list is open and has the keys, until the user picks another.
   const [using, setUsing] = useState<{ list: string; history: boolean }>();
-  const waits = (items: HeldAction[]) =>
-    items.some(({ status }) => status === 'pending');
+  const inChat = placed.flatMap(entry =>
+    entry.kind === 'results' ? [entry] : [],
+  );
   const lists = [
     ...(waits(found) ? ['found'] : []),
-    ...(isMain && waits(rest) ? ['list'] : []),
-    ...(isMain
-      ? shown
-      : blocks.flatMap(block => (block.kind === 'entry' ? [block.entry] : []))
-    ).flatMap(entry =>
-      entry.kind === 'results' && waits(entry.items) ? [entry.id] : [],
-    ),
-    ...(!isMain && waits(rest) ? ['list'] : []),
+    ...(open.length ? ['list'] : []),
+    ...inChat.flatMap(({ id, items }) => (waits(items) ? [id] : [])),
   ];
-  const hasList = (list: string) => {
-    if (list === 'list') return rest.length > 0;
-    if (list === 'found') return found.length > 0;
-    return shown.some(entry => entry.kind === 'results' && entry.id === list);
+  const hasList = (list: string) =>
+    list === 'handled' ||
+    (list === 'list' && listed.length > 0) ||
+    (list === 'found' && found.length > 0) ||
+    inChat.some(({ id }) => id === list);
+  const goToItem = (id: string) => {
+    setPicked(id);
+    setAbout(id);
+    setUsing({ list: 'list', history: false });
+    onList(true);
+  };
+  const inOrder = sections.flatMap(({ items }) => items);
+  const move = (step: 1 | -1) => {
+    const at = inOrder.findIndex(({ id }) => id === aboutId);
+    const next =
+      at === -1 ? inOrder.at(step === 1 ? 0 : -1) : inOrder[at + step];
+    if (next) goToItem(next.id);
+  };
+  const deliver = (text: string) =>
+    call('send', { agentId, text, items: numbers }).then(() => {
+      setSaid({});
+    });
+  const sendNotes = (lines: string[]) => {
+    setAbout(null);
+    setPicked(null);
+    return deliver(lines.join('\n'));
+  };
+  /** Takes what was said about one item, and goes on to the next. */
+  const sayAbout = (held: HeldAction, text: string) => {
+    const words = { ...said, [held.id]: text };
+    const at = inOrder.indexOf(held);
+    const next = inOrder.slice(at + 1).find(({ id }) => !words[id]);
+    setSaid(words);
+    if (next) {
+      goToItem(next.id);
+      return Promise.resolve();
+    }
+    return sendNotes(
+      numbers.flatMap((id, n) => (words[id] ? [`${n + 1}. ${words[id]}`] : [])),
+    );
   };
   const active =
     using &&
@@ -289,227 +321,288 @@ export function Chat({
   }, []);
 
   return (
-    <>
-      <div
-        className="scroll"
-        role={viewTabs ? 'tabpanel' : undefined}
-        id={
-          viewTabs
-            ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-panel`
-            : undefined
-        }
-        aria-labelledby={
-          viewTabs
-            ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-tab`
-            : undefined
-        }
-        ref={scroller}
-        onScroll={({ currentTarget: at }) => {
-          atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 40;
-        }}
-      >
-        <div
-          className={
-            tab === 'chat'
-              ? 'column'
-              : 'column agent-settings settings-controls'
-          }
-        >
-          {tab !== 'chat' && (
-            <>
-              <SettingsTabs
-                id={settingsTabs}
-                label={`Settings for ${name}`}
-                pages={agentPages}
-                selected={tab}
-                onSelect={onTab}
-                nested
-              />
-              {agentPages.map(page => (
-                <div
-                  key={page}
-                  className="agent-settings-panel"
-                  id={`${settingsTabs}-${page}-panel`}
-                  role="tabpanel"
-                  aria-labelledby={`${settingsTabs}-${page}-tab`}
-                  hidden={tab !== page}
-                >
-                  {tab === page && (
-                    <>
-                      {page === 'general' && (
-                        <General
-                          agentId={agentId}
-                          onArchived={() => onTab('chat')}
-                        />
-                      )}
-                      {page === 'instructions' && (
-                        <Instructions agentId={agentId} />
-                      )}
-                      {page === 'skills' && <AgentSkills agentId={agentId} />}
-                      {page === 'permissions' && (
-                        <Permissions agentId={agentId} />
-                      )}
-                      {page === 'memory' && <Memory agentId={agentId} />}
-                    </>
-                  )}
-                </div>
-              ))}
-            </>
-          )}
-          {tab === 'chat' && (
-            <ActiveList
-              value={{
-                active,
-                use: (list, history) => {
-                  setUsing({ list, history });
-                },
-              }}
+    <ActiveList
+      value={{
+        active,
+        use: (list, history) => {
+          setUsing({ list, history });
+          // Opening one by hand leaves the one the user was talking about.
+          setAbout(null);
+        },
+      }}
+    >
+      <div className="chat-side">
+        <div className="chat-main">
+          <div
+            className="scroll"
+            role={viewTabs ? 'tabpanel' : undefined}
+            id={
+              viewTabs
+                ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-panel`
+                : undefined
+            }
+            aria-labelledby={
+              viewTabs
+                ? `${viewTabs}-${tab === 'chat' ? 'chat' : 'settings'}-tab`
+                : undefined
+            }
+            ref={scroller}
+            onScroll={({ currentTarget: at }) => {
+              atEnd.current =
+                at.scrollHeight - at.scrollTop - at.clientHeight < 40;
+            }}
+          >
+            <div
+              className={
+                tab === 'chat'
+                  ? 'column'
+                  : 'column agent-settings settings-controls'
+              }
             >
-              <ShownTimes value={busy ? { ...times, last: null } : times}>
-                {isMain && !settingUp && <Problems state={state} />}
-                {conversation?.instructions && (entries.length > 0 || run) && (
-                  <details className="agent-message">
-                    <summary>Original instructions</summary>
-                    <blockquote className="agent-message-body">
-                      {conversation.instructions}
-                    </blockquote>
-                  </details>
-                )}
-                {isMain ? (
-                  <MainEntries
-                    entries={shown}
-                    items={rest}
-                    found={found}
-                    state={state}
-                    arrival={arrival}
+              {tab !== 'chat' && (
+                <>
+                  <SettingsTabs
+                    id={settingsTabs}
+                    label={`Settings for ${name}`}
+                    pages={agentPages}
+                    selected={tab}
+                    onSelect={onTab}
+                    nested
                   />
-                ) : (
-                  blocks.map(block =>
-                    block.kind === 'entry' ? (
-                      <Entry
-                        key={block.entry.id}
-                        entry={block.entry}
-                        active={busy}
+                  {agentPages.map(page => (
+                    <div
+                      key={page}
+                      className="agent-settings-panel"
+                      id={`${settingsTabs}-${page}-panel`}
+                      role="tabpanel"
+                      aria-labelledby={`${settingsTabs}-${page}-tab`}
+                      hidden={tab !== page}
+                    >
+                      {tab === page && (
+                        <>
+                          {page === 'general' && (
+                            <General
+                              agentId={agentId}
+                              onArchived={() => onTab('chat')}
+                            />
+                          )}
+                          {page === 'instructions' && (
+                            <Instructions agentId={agentId} />
+                          )}
+                          {page === 'skills' && (
+                            <AgentSkills agentId={agentId} />
+                          )}
+                          {page === 'permissions' && (
+                            <Permissions agentId={agentId} />
+                          )}
+                          {page === 'memory' && <Memory agentId={agentId} />}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+              {tab === 'chat' && (
+                <>
+                  <ShownTimes value={busy ? { ...times, last: null } : times}>
+                    {isMain && !settingUp && <Problems state={state} />}
+                    {conversation?.instructions &&
+                      (entries.length > 0 || run) && (
+                        <details className="agent-message">
+                          <summary>Original instructions</summary>
+                          <blockquote className="agent-message-body">
+                            {conversation.instructions}
+                          </blockquote>
+                        </details>
+                      )}
+                    {isMain ? (
+                      <MainEntries
+                        entries={placed}
+                        items={listed}
+                        found={found}
                         state={state}
-                        within={agentId}
+                        arrival={arrival}
                       />
                     ) : (
-                      <DigestCard
-                        key={`${block.digest.id}-${arrival?.visit}`}
-                        goTo={goTo}
-                        agentId={agentId}
-                        digest={block.digest}
-                        entries={block.entries}
-                        draw={entry => (
+                      blocks.map(block =>
+                        block.kind === 'entry' ? (
                           <Entry
-                            key={entry.id}
-                            entry={entry}
-                            active={false}
+                            key={block.entry.id}
+                            entry={block.entry}
+                            active={busy}
                             state={state}
+                            within={agentId}
                           />
-                        )}
+                        ) : (
+                          <DigestCard
+                            key={`${block.digest.id}-${arrival?.visit}`}
+                            goTo={goTo}
+                            agentId={agentId}
+                            digest={block.digest}
+                            entries={block.entries}
+                            draw={entry => (
+                              <Entry
+                                key={entry.id}
+                                entry={entry}
+                                active={false}
+                                state={state}
+                              />
+                            )}
+                          />
+                        ),
+                      )
+                    )}
+                    {!isMain && entries.length === 0 && !run && (
+                      <EmptyAgent agentId={agentId} name={name} />
+                    )}
+                    {!isMain && run && (
+                      <ProgressCard
+                        icon={
+                          state.agents.find(({ id }) => id === agentId)?.icon ??
+                          ''
+                        }
+                        run={run}
+                        onStop={() => void call('stop', { agentId })}
                       />
-                    ),
-                  )
-                )}
-                {!isMain && entries.length === 0 && !run && (
-                  <EmptyAgent agentId={agentId} name={name} />
-                )}
-                {!isMain && run && (
-                  <ProgressCard
-                    icon={
-                      state.agents.find(({ id }) => id === agentId)?.icon ?? ''
-                    }
-                    run={run}
-                    onStop={() => void call('stop', { agentId })}
-                  />
-                )}
-                {/* Down here, where the user is after asking for it. */}
-                {isMain &&
-                  state.setup.stage === 'done' &&
-                  !state.missed &&
-                  state.runs.map(each => (
-                    <ProgressCard
-                      key={each.agentId}
-                      icon={
-                        state.agents.find(({ id }) => id === each.agentId)
-                          ?.icon ?? ''
-                      }
-                      run={each}
-                      onOpen={() => {
-                        openAgent(each.agentId);
-                      }}
-                      onStop={() =>
-                        void call('stop', { agentId: each.agentId })
-                      }
-                    />
-                  ))}
-                {!isMain && rest.length > 0 && (
-                  <ReviewItems
-                    sections={inSections(rest, state)}
-                    state={state}
-                    within={agentId}
-                  />
-                )}
-                {!busy && conversation?.ideas.length ? (
-                  <NextSteps agentId={agentId} ideas={conversation.ideas} />
-                ) : null}
-                {isMain && !settingUp && <Suggestion state={state} />}
-                {busy && !run && (
-                  <div className="thinking" role="status">
-                    Thinking
-                  </div>
-                )}
-              </ShownTimes>
-            </ActiveList>
-          )}
+                    )}
+                    {/* Down here, where the user is after asking for it. */}
+                    {isMain &&
+                      state.setup.stage === 'done' &&
+                      !state.missed &&
+                      state.runs.map(each => (
+                        <ProgressCard
+                          key={each.agentId}
+                          icon={
+                            state.agents.find(({ id }) => id === each.agentId)
+                              ?.icon ?? ''
+                          }
+                          run={each}
+                          onOpen={() => {
+                            openAgent(each.agentId);
+                          }}
+                          onStop={() =>
+                            void call('stop', { agentId: each.agentId })
+                          }
+                        />
+                      ))}
+                    {!busy && conversation?.ideas.length ? (
+                      <NextSteps agentId={agentId} ideas={conversation.ideas} />
+                    ) : null}
+                    {isMain && !settingUp && <Suggestion state={state} />}
+                    {busy && !run && (
+                      <div className="thinking" role="status">
+                        Thinking
+                      </div>
+                    )}
+                  </ShownTimes>
+                </>
+              )}
+            </div>
+          </div>
+          <Composer
+            inputRef={input}
+            agentId={agentId}
+            inSettings={tab !== 'chat'}
+            busy={busy}
+            disabled={isMain && state.setup.stage === 'connect'}
+            send={
+              isMain && early
+                ? text => call('chooseJob', { text })
+                : about
+                  ? text => sayAbout(about, text)
+                  : text => deliver([...notes, text].join('\n'))
+            }
+            about={
+              about && tab === 'chat'
+                ? `${numbers.indexOf(about.id) + 1}. ${about.title}`
+                : null
+            }
+            onMove={tab === 'chat' && open.length ? move : undefined}
+            onLeave={() => {
+              setAbout(null);
+            }}
+            bar={
+              tab === 'chat' && (
+                <PlanBar
+                  open={open}
+                  notes={notes.length}
+                  onSendNotes={() =>
+                    void sendNotes(notes).catch(() => undefined)
+                  }
+                  onReset={() => {
+                    setSaid({});
+                    setAbout(null);
+                  }}
+                />
+              )
+            }
+            suggestion={
+              tab === 'chat' && !busy && !(isMain && settingUp)
+                ? (conversation?.suggestion ?? null)
+                : null
+            }
+            placeholder={
+              isMain && settingUp && state.setup.stage !== 'connect'
+                ? early
+                  ? 'Or tell me in your own words'
+                  : 'Tell me what to change'
+                : tab === 'instructions' || tab === 'general'
+                  ? `Tell ${name} what to change`
+                  : tab === 'skills'
+                    ? `Tell ${name} which skills to use`
+                    : tab === 'permissions'
+                      ? `Tell ${name} what it can do`
+                      : tab === 'memory'
+                        ? `Tell ${name} what to fix, add or forget`
+                        : entries.findLast(
+                              ({ kind }) => kind === 'page' || kind === 'user',
+                            )?.kind === 'page'
+                          ? `Tell ${name} what to change about this report`
+                          : open.length > 1
+                            ? `Message ${name}, or “1 yes, 2 tomorrow”`
+                            : `Message ${name}`
+            }
+            onSent={() => {
+              // The answer comes at the end, wherever the user was reading.
+              atEnd.current = true;
+              holding.current = false;
+              onTab('chat');
+            }}
+            state={state}
+            onSettings={settingUp ? undefined : onSettings}
+          />
         </div>
+        {listShown && tab === 'chat' && !settingUp && (
+          <div className="center-place" data-over={listShown === 'over'}>
+            <Center
+              chat={agentId}
+              state={state}
+              items={listed}
+              sections={sections}
+              inChat={held =>
+                inChat.some(({ items }) =>
+                  items.some(({ id }) => id === held.id),
+                )
+              }
+              cleared={clearedItems(state, agentId)}
+              numbers={numbers}
+              grouping={mixed ? by : null}
+              onGrouping={setBy}
+              picked={picked}
+              setPicked={setPicked}
+              about={about?.id ?? null}
+              onClose={
+                listShown === 'over'
+                  ? () => {
+                      onList(false);
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        )}
       </div>
-      <Composer
-        inputRef={input}
-        agentId={agentId}
-        inSettings={tab !== 'chat'}
-        busy={busy}
-        disabled={isMain && state.setup.stage === 'connect'}
-        send={
-          isMain && early
-            ? text => call('chooseJob', { text })
-            : text => call('send', { agentId, text })
-        }
-        suggestion={
-          tab === 'chat' && !busy && !(isMain && settingUp)
-            ? (conversation?.suggestion ?? null)
-            : null
-        }
-        placeholder={
-          isMain && settingUp && state.setup.stage !== 'connect'
-            ? early
-              ? 'Or tell me in your own words'
-              : 'Tell me what to change'
-            : tab === 'instructions' || tab === 'general'
-              ? `Tell ${name} what to change`
-              : tab === 'skills'
-                ? `Tell ${name} which skills to use`
-                : tab === 'permissions'
-                  ? `Tell ${name} what it can do`
-                  : tab === 'memory'
-                    ? `Tell ${name} what to fix, add or forget`
-                    : entries.findLast(
-                          ({ kind }) => kind === 'page' || kind === 'user',
-                        )?.kind === 'page'
-                      ? `Tell ${name} what to change about this report`
-                      : `Message ${name}`
-        }
-        onSent={() => {
-          // The answer comes at the end, wherever the user was reading.
-          atEnd.current = true;
-          holding.current = false;
-          onTab('chat');
-        }}
-        state={state}
-        onSettings={settingUp ? undefined : onSettings}
-      />
-    </>
+    </ActiveList>
   );
 }
 
@@ -566,22 +659,19 @@ function Suggestion({ state }: { state: AppState }) {
   );
 }
 
-/** What left the list without the user, so nothing is ever just gone. */
-function LetGo({ state }: { state: AppState }) {
+/** Agents that stopped because nobody read what they made. */
+function Paused({ state }: { state: AppState }) {
   const { busy, problem, act } = useAction();
-  const [open, setOpen] = useState(false);
   const paused = (state.back?.paused ?? []).flatMap(id =>
     state.agents.filter(agent => agent.id === id),
   );
-  if (!state.letGo.length && !paused.length) return null;
+  if (!paused.length) return null;
   return (
     <>
-      {paused.length > 0 && (
-        <p>
-          I paused {paused.map(({ name }) => name).join(' and ')} on day 7,
-          since nobody was reading it.
-        </p>
-      )}
+      <p>
+        I paused {paused.map(({ name }) => name).join(' and ')} on day 7, since
+        nobody was reading it.
+      </p>
       <div className="chips">
         {paused.map(({ id, name }) => (
           <UnstyledButton
@@ -596,26 +686,7 @@ function LetGo({ state }: { state: AppState }) {
             Resume {name}
           </UnstyledButton>
         ))}
-        {state.letGo.length > 0 && (
-          <UnstyledButton
-            type="button"
-            className="nw-chip"
-            aria-expanded={open}
-            onClick={() => {
-              setOpen(!open);
-            }}
-          >
-            See what I let go
-          </UnstyledButton>
-        )}
       </div>
-      {open && (
-        <Well label="Let go">
-          {state.letGo.map(({ id, title, reason }) => (
-            <Fact key={id} name={title} value={reason} />
-          ))}
-        </Well>
-      )}
       {problem && (
         <p className="nw-problem" role="alert">
           {problem}
@@ -655,11 +726,6 @@ function EmptyAgent({ agentId, name }: { agentId: string; name: string }) {
   );
 }
 
-/** Setup is still what Main's page is about, until there is a first list. */
-const startsFresh = (state: AppState) =>
-  state.setup.stage !== 'done' ||
-  (state.setup.agentId !== null && !state.list && !state.missed);
-
 function MainEntries({
   entries,
   items,
@@ -669,7 +735,6 @@ function MainEntries({
 }: {
   arrival?: Arrival | null | undefined;
   entries: Shown[];
-  /** What isn't further down in the chat already. */
   items: HeldAction[];
   found: HeldAction[];
   state: AppState;
@@ -684,10 +749,6 @@ function MainEntries({
   const after = at === -1 ? [] : entries.slice(at + 1);
   // The work that made the list reads better under it than above its title.
   const maker = before.at(-1)?.kind === 'work' ? before.at(-1) : undefined;
-  const talkedSince = after.some(({ kind }) => kind === 'user');
-  const list = (
-    <TodaysList items={items} state={state} folded={talkedSince} key={listId} />
-  );
   const draw = (entry: Shown) => (
     <Entry key={entry.id} entry={entry} active={false} state={state} />
   );
@@ -724,12 +785,10 @@ function MainEntries({
       {at !== -1 ||
       state.list ||
       items.length ||
-      (fresh ? choice === 'wait' : !entries.length)
-        ? !state.missed || items.length > 0
-          ? list
-          : null
-        : null}
-      <LetGo state={state} />
+      (fresh ? choice === 'wait' : !entries.length) ? (
+        <ListHead items={items} state={state} />
+      ) : null}
+      <Paused state={state} />
       {at !== -1 && maker && draw(maker)}
       {(at === -1 ? earlier : after).map(draw)}
     </>
@@ -770,8 +829,10 @@ function Earlier({
 }
 
 /** What the app knows for sure about the time away. */
-function backWords({ back, letGo }: AppState): string {
+function backWords(state: AppState): string {
+  const { back } = state;
   if (!back) return '';
+  const letGo = clearedItems(state);
   const { days, awake } = back;
   return [
     awake === 0
@@ -779,128 +840,39 @@ function backWords({ back, letGo }: AppState): string {
       : awake < days
         ? `You were away ${plural(days, 'day')}, and your Mac was awake for ${awake} of them.`
         : `You were away ${plural(days, 'day')}.`,
-    letGo.length > 0 && `I let ${plural(letGo.length, 'older thing')} go.`,
+    letGo.length > 0 && `I cleared ${plural(letGo.length, 'older thing')}.`,
   ]
     .filter(Boolean)
     .join(' ');
 }
 
-function TodaysList({
-  items,
-  state,
-  folded,
-}: {
-  items: HeldAction[];
-  state: AppState;
-  folded: boolean;
-}) {
-  const [open, setOpen] = useState(true);
-  const openAgent = useContext(OpenAgent);
-  const left = items.filter(({ status }) => status === 'pending').length;
-  if (folded) {
-    const handled = items.filter(({ status }) => status !== 'pending');
-    return (
-      <div className="folded">
-        <UnstyledButton
-          type="button"
-          aria-expanded={open}
-          onClick={() => {
-            setOpen(!open);
-          }}
-        >
-          <strong>{listName(state.list?.createdAt ?? 0)}</strong>
-          <span>
-            {items.length - left} done, {left} left
-          </span>
-          <Chevron open={open} />
-        </UnstyledButton>
-        {open && left > 0 && (
-          <div role="group" aria-label="Still open">
-            {inSections(
-              items.filter(({ status }) => status === 'pending'),
-              state,
-            )
-              .flatMap(section => section.items)
-              .map(({ id, agentId, title, component, pageId }) => {
-                const agent = state.agents.find(each => each.id === agentId);
-                return (
-                  <UnstyledButton
-                    type="button"
-                    key={id}
-                    className="moved"
-                    onClick={() => {
-                      // Its own chat may not list a page it already shows.
-                      if (component === 'page')
-                        void call('answer', {
-                          heldId: id,
-                          answer: 'Opened',
-                        }).catch(() => undefined);
-                      openAgent(agentId, pageId);
-                    }}
-                  >
-                    <AgentIcon icon={agent?.icon ?? ''} size={18} />
-                    <span className="nw-grow">{title}</span>
-                    <span className="nw-muted">Now in {agent?.name}</span>
-                  </UnstyledButton>
-                );
-              })}
-          </div>
-        )}
-        {open && handled.length > 0 && (
-          <ReviewItems
-            sections={[
-              {
-                title: null,
-                items: inSections(handled, state).flatMap(
-                  section => section.items,
-                ),
-              },
-            ]}
-            state={state}
-          />
-        )}
-      </div>
-    );
-  }
+/** What the night came to. What to do about it is on the list beside it. */
+function ListHead({ items, state }: { items: HeldAction[]; state: AppState }) {
   const { back } = state;
-  const sections = inSections(items, state);
-  const needed = (
-    sections.find(({ title }) => title === 'Needs you')?.items ?? []
-  ).filter(({ status }) => status === 'pending').length;
+  const left = items.filter(isOpen);
+  const needed = left.filter(({ needsYou }) => needsYou).length;
+  // While a missed night is made up, that is what the page is about.
+  if (state.missed) return null;
   return (
     <>
-      {/* While a missed night is made up, that is what the page is about. */}
-      {!state.missed && (
-        <div className="list-head">
-          <h1>
-            {back
-              ? stillMattersTitle(left)
-              : needed || left < items.length
-                ? needsYouTitle(needed)
-                : state.list || items.length
-                  ? 'Nothing needs you'
-                  : 'All set for tonight'}
-          </h1>
-          <p>
-            {back
-              ? backWords(state)
-              : (state.list?.summary ??
-                'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.')}
-          </p>
-        </div>
-      )}
-      {items.length > 0 && (
-        <ReviewItems
-          sections={
-            back
-              ? [{ title: null, items: sections.flatMap(s => s.items) }]
-              : sections
-          }
-          state={state}
-        />
-      )}
+      <div className="list-head">
+        <h1>
+          {back
+            ? stillMattersTitle(left.length)
+            : needed || left.length < items.length
+              ? needsYouTitle(needed)
+              : state.list || items.length
+                ? 'Nothing needs you'
+                : 'All set for tonight'}
+        </h1>
+        <p>
+          {back
+            ? backWords(state)
+            : (state.list?.summary ??
+              'Your agents run tonight. Leave your Mac plugged in with the lid open. The screen can be off.')}
+        </p>
+      </div>
       {back && state.list?.summary && <p>{state.list.summary}</p>}
-      {left > 0 && <KeyHints />}
     </>
   );
 }
@@ -1037,6 +1009,12 @@ function EntryBody({ entry, active, state, within }: EntryProps) {
           {...(within ? { within } : {})}
         />
       );
+    case 'cleared':
+      return entry.items.map(({ id, title, cleared }) => (
+        <p key={id} className="cleared-note">
+          Cleared “{title}”. {cleared?.why.replace(/\.$/, '')}.
+        </p>
+      ));
     case 'user':
       return (
         <div
@@ -1223,6 +1201,12 @@ function Composer(props: {
   /** Missing during setup, when the model can’t be changed here. */
   onSettings: (() => void) | undefined;
   onSent: () => void;
+  /** The item it is about. Without one, it is about anything. */
+  about: string | null;
+  /** Goes through the items, while the box is empty. */
+  onMove: ((step: 1 | -1) => void) | undefined;
+  onLeave: () => void;
+  bar: React.ReactNode;
 }) {
   const {
     inputRef,
@@ -1236,10 +1220,13 @@ function Composer(props: {
     state,
     onSettings,
     onSent,
+    about,
+    onMove,
+    onLeave,
   } = props;
   const [text, setText] = useState('');
   const hint = useId();
-  const offered = text || disabled ? null : suggestion;
+  const offered = text || disabled || about ? null : suggestion;
   const { problem, act } = useAction();
   const modelChange = useAction();
   const { model } = state;
@@ -1254,7 +1241,7 @@ function Composer(props: {
     if (!text.trim() || disabled || modelChange.busy) return;
     const typed = text;
     setText('');
-    onSent();
+    if (!about) onSent();
     act(() =>
       deliver(typed).catch((error: unknown) => {
         setText(typed);
@@ -1264,6 +1251,17 @@ function Composer(props: {
   };
   return (
     <div className="composer-row">
+      {props.bar}
+      {about && (
+        <div className="composer-about">
+          <span className="nw-grow">
+            About <strong>{about}</strong>
+          </span>
+          <Button kind="quiet" onClick={onLeave}>
+            Whole list
+          </Button>
+        </div>
+      )}
       <form
         className={inSettings ? 'composer settings-controls' : 'composer'}
         onSubmit={event => {
@@ -1280,7 +1278,9 @@ function Composer(props: {
           ref={inputRef}
           aria-label="Message"
           aria-describedby={offered ? hint : undefined}
-          placeholder={offered ?? placeholder}
+          placeholder={
+            about ? 'What should happen with this?' : (offered ?? placeholder)
+          }
           rows={1}
           value={text}
           disabled={disabled}
@@ -1288,7 +1288,16 @@ function Composer(props: {
             setText(event.target.value);
           }}
           onKeyDown={event => {
-            if (event.key === 'Escape') event.currentTarget.blur();
+            if (event.key === 'Escape') {
+              if (about) onLeave();
+              else event.currentTarget.blur();
+            }
+            const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+            if (!text && onMove && step && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              onMove(step as 1 | -1);
+              return;
+            }
             if (
               event.key === 'Tab' &&
               offered &&

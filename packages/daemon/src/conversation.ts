@@ -151,9 +151,14 @@ function step(tool: ToolCallState): WorkStep {
       case 'tell_user':
       case 'ask_user':
       case 'report_problem':
+      case 'remind_user':
         return ['Added to your list', String(args.title)];
       case 'clear_item':
-        return ['Cleared something from your list', ''];
+        return ['Cleared something from your list', String(args.why)];
+      case 'see_items':
+        return ['Looked at your list', ''];
+      case 'plan_items':
+        return ['Worked out your replies', ''];
       case 'suggest':
         return ['Had an idea', String(args.title)];
       case 'save_memory':

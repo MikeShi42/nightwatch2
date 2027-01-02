@@ -1,3 +1,4 @@
+import { needCount } from './open-items.ts';
 import { UnstyledButton } from '@mantine/core';
 import {
   AgentIcon,
@@ -83,7 +84,10 @@ function AgentButton({
   index,
   main = false,
   link,
+  needs = 0,
 }: {
+  /** How many of its items wait for the user. */
+  needs?: number;
   agent: Pick<AgentSummary, 'name' | 'icon' | 'running' | 'unread'> &
     Partial<Pick<AgentSummary, 'schedule'>>;
   index: number;
@@ -118,12 +122,21 @@ function AgentButton({
         <ConstellationIcon icon={icon} main={main} />
       </span>
       <span className="agent-name">{name}</span>
-      {(running || unread || schedule?.short) && (
+      {(running || unread || needs > 0 || schedule?.short) && (
         <span className="agent-marks">
           {schedule?.short && (
             <span className="agent-often">{schedule.short}</span>
           )}
           {running && <WorkingIcon />}
+          {needs > 0 && (
+            <span
+              role="img"
+              className="agent-needs"
+              aria-label={`${needs} ${needs === 1 ? 'needs' : 'need'} you`}
+            >
+              {needs}
+            </span>
+          )}
           {unread && (
             <span
               role="img"
@@ -241,6 +254,7 @@ export function Nav({
           main ?? { name: 'Main', icon: 'star', running: false, unread: false }
         }
         main
+        needs={state.setup.stage === 'done' ? needCount(state) : 0}
         index={0}
         link={link({ agent: 'main' })}
       />
@@ -285,6 +299,7 @@ export function Nav({
               {others.map((agent, index) => (
                 <AgentButton
                   agent={agent}
+                  needs={needCount(state, agent.id)}
                   key={agent.id}
                   index={index}
                   link={link({ agent: agent.id })}

@@ -23,7 +23,7 @@ export interface AgentSummary {
   name: string;
   icon: AgentIconValue;
   running: boolean;
-  /** It has something new that isn't on Main's list. */
+  /** It answered, and the user hasn't looked. */
   unread: boolean;
   temporary: boolean;
   paused: boolean;
@@ -55,10 +55,28 @@ export type HeldStatus =
   | 'done'
   | 'declined'
   | 'replaced'
-  | 'expired'
+  /** Taken off the list by an agent or by time, not by the user. */
+  | 'cleared'
   | 'failed'
   /** The app stopped while this was being carried out, so it may have happened. */
   | 'uncertain';
+
+/** What the user wants done with one thing on the list, however they said it. */
+export type Reply =
+  | { does: 'approve'; edits: Record<string, string> }
+  | { does: 'decline'; answer?: string }
+  | { does: 'archive' }
+  | { does: 'answer'; answer: string; button?: string }
+  | { does: 'passOn'; words: string }
+  | { does: 'later'; until: number };
+
+/** A reply the user has given and still has to confirm. */
+export interface Plan {
+  /** Null while something has to be cleared up first. */
+  reply: Reply | null;
+  /** What it will do, or what has to be cleared up. */
+  says: string;
+}
 
 export type AgentCardDetails = Pick<
   AgentDetail,
@@ -107,11 +125,15 @@ export interface HeldAction {
     /** Several things to fill in. */
     | 'form'
     | 'problem'
+    /** Something to do. It stays until the user has done it. */
+    | 'reminder'
     | 'suggestion'
     /** A page an agent made. */
     | 'page';
   /** Nothing happens until the user answers. */
   needsYou: boolean;
+  /** Needs no answer, but the user would regret missing it. */
+  important?: boolean;
   topic: string;
   title: string;
   reason: string;
@@ -150,6 +172,11 @@ export interface HeldAction {
   createdAt: number;
   expiresAt: number;
   decidedAt: number | null;
+  /** Put off by the user until then. */
+  later?: number;
+  /** Why it was taken off the list, and whether the user has seen that. */
+  cleared?: { why: string; seen: boolean };
+  plan?: Plan;
   /** The last thing in Main's chat and in the agent's own when it came. */
   after?: Record<string, string>;
   /** Asked once after a yes: whether it needs asking next time. */
@@ -204,8 +231,6 @@ export interface ReviewList {
   topics: string[];
   /** Good to know, but Main found them worth putting first. */
   raised: string[];
-  /** What was let go after this is listed under it. */
-  since: number;
   createdAt: number;
 }
 
@@ -329,8 +354,6 @@ export interface AppState {
   held: HeldAction[];
   list: ReviewList | null;
   back: Back | null;
-  /** Left the list without an answer: too old, or not worth the user's time. */
-  letGo: { id: string; agentId: string; title: string; reason: string }[];
   missed: MissedNight | null;
   lastNight: { tokens: number; ran: boolean } | null;
   problems: Problem[];
@@ -580,7 +603,20 @@ export interface Api {
   conversation(input: { agentId: string }): Conversation;
   /** Messages and reports in every chat with all these words, newest first. */
   searchConversations(input: { text: string }): FoundMessage[];
-  send(input: { agentId: string; text: string }): void;
+  /** `items` are the open items the user sees, in the order of their numbers. */
+  send(input: {
+    agentId: string;
+    text: string;
+    items?: string[] | undefined;
+  }): void;
+  /** Does what was planned for these. */
+  doPlans(input: { heldIds: string[] }): void;
+  dropPlans(input: { heldIds: string[] }): void;
+  /** Puts an item off until tomorrow morning. */
+  putOff(input: { heldId: string }): void;
+  /** Puts back an item that was cleared or put off. */
+  restoreItem(input: { heldId: string }): void;
+  sawCleared(input: { heldIds: string[] }): void;
   stop(input: { agentId: string }): void;
   runAgent(input: { agentId: string }): void;
   agent(input: { agentId: string }): AgentDetail;

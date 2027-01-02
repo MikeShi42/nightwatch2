@@ -1,5 +1,5 @@
 import { emit, mark, searched, wrote, type Harness } from '@nightwatch/testkit';
-import { expect, openApp, test } from './app.ts';
+import { expect, openApp, showHandled, test } from './app.ts';
 
 const shots = process.env.SCREENS;
 
@@ -91,9 +91,9 @@ test('from first open to a first approved action', async ({ night, open }) => {
   ]);
   await expect(page.getByText('I need to see your Gmail')).toBeVisible();
 
-  // The agent's own chat has the same things to answer.
+  // The agent's own chat has the same things to answer, and so has its list.
   await page.getByRole('button', { name: 'Open Mailroom' }).first().click();
-  await expect(page.getByRole('button', { name: /^Archive 2/ })).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /^Archive 2/ })).toHaveCount(3);
   await expect(page.getByRole('tab', { name: 'Settings' })).toBeVisible();
 
   // The name at the top is the way home.
@@ -189,6 +189,7 @@ test('look, edit and approve, with the keyboard', async ({ night, open }) => {
     'Nothing else needs you',
   );
   expect(night.mail.archived.map(({ id }) => id)).toEqual(['3']);
+  await showHandled(page);
   await page
     .getByRole('button', { name: /^Reply to Priya about Thursday/ })
     .click();
@@ -364,38 +365,30 @@ test('sources ChatGPT cites are links that open in the browser', async ({
   }
 });
 
-test('once Main is asked something else, open items move to their agent', async ({
+test('the list stays as it is, whatever Main is asked next', async ({
   night,
   open,
 }) => {
   await night.setUpInbox();
   await night.api.finishSetup();
-  night.model.script('Mailroom', ...work);
-  night.model.script('Main', publish, 'Done.');
-  night.system.idle = 3600;
-  night.clock.advanceTo('2026-12-28T22:01:00-08:00');
-  await night.daemon.idle();
-  night.clock.advanceTo('2026-12-28T22:02:00-08:00');
+  await throughNight(night);
   const page = await open();
-  const archiveRow = page.getByRole('button', { name: /^Archive 2 emails/ });
-  await archiveRow.click();
-  await page.getByRole('button', { name: 'Archive 2', exact: true }).click();
-  await expect(archiveRow).toContainText('2 archived');
+  const list = page.getByRole('complementary', { name: 'Open items' });
+  const row = list.getByRole('button', { name: /^Archive 2 emails/ });
+  await expect(row).toBeVisible();
+  const needs = page
+    .getByRole('navigation')
+    .getByRole('img', { name: '2 need you' });
+  await expect(needs).toHaveCount(2);
   await page.getByLabel('Message').fill('What’s on Thursday?');
   await page.getByLabel('Message').press('Enter');
-  const moveToMailroom = page.getByRole('button', {
-    name: 'Reply to Priya about Thursday Now in Mailroom',
-  });
-  await expect(moveToMailroom).toBeVisible();
-  await archiveRow.click();
+  await expect(page.locator('.mine').last()).toHaveText('What’s on Thursday?');
+  await expect(row).toBeVisible();
+  await expect(list.getByRole('button', { name: 'Send reply' })).toBeVisible();
+  // Nothing in the chat repeats it.
   await expect(
-    page.getByRole('button', { name: /Your weekly digest.*Archived/ }),
-  ).toBeVisible();
-  const dot = page.getByRole('img', { name: 'Something to read' });
-  await expect(dot).toBeVisible();
-  await moveToMailroom.click();
-  await expect(page.getByRole('button', { name: 'Send reply' })).toBeVisible();
-  await expect(dot).toBeHidden();
+    page.locator('.chat-main').getByText('Archive 2 emails'),
+  ).toHaveCount(0);
 });
 
 test('reset runs setup again and keeps Gmail', async ({ night, open }) => {
@@ -447,8 +440,8 @@ test('Main and the agent show the same items in the same order', async ({
   // What only informs is filed first, and still comes last.
   night.model.script('Mailroom', [tell, archive, reply], 'Done.');
   await page.getByRole('button', { name: 'Run it once' }).click();
-  const list = page.locator('.sections');
-  const order = ['Needs you', 'Archive', 'Reply to Priya', 'Good to know'];
+  const list = page.locator('.sections').last();
+  const order = ['Action needed', 'Archive', 'Reply to Priya', 'FYI'];
   const inOrder = new RegExp([...order, 'Your parcel'].join('[^]*'));
   await expect(list).toHaveText(inOrder);
   if (shots) await page.screenshot({ path: `${shots}/85-same-main.png` });
@@ -460,7 +453,7 @@ test('Main and the agent show the same items in the same order', async ({
   if (shots) await page.screenshot({ path: `${shots}/86-same-agent.png` });
 });
 
-test('results of a run asked for in the chat come below what was said', async ({
+test('what a run asked for in the chat brings is on the list, not in the way', async ({
   night,
   open,
 }) => {
@@ -470,8 +463,10 @@ test('results of a run asked for in the chat come below what was said', async ({
   await night.api.runAgent({ agentId: 'inbox' });
   await night.pending();
   const page = await open();
-  const old = page.getByRole('button', { name: /^Archive \d email/ }).first();
-  await expect(old).toBeVisible();
+  const list = page.getByRole('complementary', { name: 'Open items' });
+  await expect(
+    list.getByRole('button', { name: /^Archive \d email/ }).first(),
+  ).toBeVisible();
 
   night.model.script(
     'Main',
@@ -482,36 +477,22 @@ test('results of a run asked for in the chat come below what was said', async ({
   night.model.script('Mailroom', [reply], 'Priya is waiting.');
   await page.getByLabel('Message').fill('Run Mailroom again');
   await page.getByLabel('Message').press('Enter');
-  const send = page.getByRole('button', { name: 'Send reply' });
-  // It is open, in view, and below what Main said.
-  await expect(send).toBeInViewport();
-  const top = async (at: typeof send) => (await at.boundingBox())?.y ?? 0;
-  const said = page.getByText('Mailroom is off.');
-  await expect(said).toBeVisible();
-  expect(await top(send)).toBeGreaterThan(await top(said));
-  expect(await top(old)).toBeLessThan(await top(said));
+  const added = list.getByRole('button', { name: /^Reply to Priya/ });
+  await expect(added).toContainText('2');
   await expect(
     page.getByText('Mailroom finished. Priya is waiting.'),
-  ).toBeVisible();
-  if (process.env.SCREENS)
-    await page.screenshot({ path: `${process.env.SCREENS}/96-results.png` });
-
-  // What is said next goes below them.
-  night.model.script('Main', 'You’re welcome.');
-  await page.getByLabel('Message').fill('Thanks');
-  await page.getByLabel('Message').press('Enter');
-  const last = page.getByText('You’re welcome.');
-  await expect(last).toBeVisible();
-  expect(await top(last)).toBeGreaterThan(await top(send));
+  ).toBeInViewport();
+  if (shots) await page.screenshot({ path: `${shots}/96-results.png` });
 
   // A key answers the one that is open, and nothing else.
-  await page.getByText('Thanks', { exact: true }).click();
+  await added.click();
   await page.keyboard.press('x');
-  await expect(send).toBeHidden();
-  const waiting = await night.pending();
-  expect(waiting.map(({ topic }) => topic)).toEqual(['archive-email']);
+  await expect(added).toHaveCount(0);
+  expect((await night.pending()).map(({ topic }) => topic)).toEqual([
+    'archive-email',
+  ]);
 
-  // In Mailroom's own chat, a reply isn't above older things either.
+  // In Mailroom's own chat, a reply goes below what it asked for before.
   await page
     .getByRole('navigation')
     .getByRole('button', { name: 'Mailroom' })
@@ -521,5 +502,10 @@ test('results of a run asked for in the chat come below what was said', async ({
   await page.getByLabel('Message').press('Enter');
   const answer = page.getByText('All good here.');
   await expect(answer).toBeVisible();
+  const old = page
+    .locator('.chat-main')
+    .getByRole('button', { name: /^Archive \d email/ })
+    .first();
+  const top = async (at: typeof old) => (await at.boundingBox())?.y ?? 0;
   expect(await top(answer)).toBeGreaterThan(await top(old));
 });

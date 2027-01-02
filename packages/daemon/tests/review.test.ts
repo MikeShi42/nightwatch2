@@ -247,7 +247,9 @@ test('a problem leaves the list once it is fixed', async () => {
   expect(await run(h, 'Mailroom', [problem], 'OK.')).toMatchObject([
     { component: 'problem', verb: { one: 'Sign in again' } },
   ]);
-  const fixed = [{ call: 'clear_item', args: { topic: 'bank' } }];
+  const fixed = [
+    { call: 'clear_item', args: { topic: 'bank', why: 'It works' } },
+  ];
   expect(await run(h, 'Mailroom', fixed, 'OK.')).toEqual([]);
 });
 
@@ -315,7 +317,9 @@ test('Main leaves things out, but never what needs an answer', async () => {
     topics: ['electric-bill', 'water-heater', 'archive-email', 'bike'],
     raised: ['electric-bill'],
   });
-  expect(state.letGo).toMatchObject([{ title: 'A digest came' }]);
+  expect(state.held.filter(({ status }) => status === 'cleared')).toMatchObject(
+    [{ title: 'A digest came', cleared: { seen: false } }],
+  );
 });
 
 test('ideas are rare, and a no is remembered', async () => {
@@ -405,7 +409,9 @@ test('away for days: it goes quiet, pauses what nobody reads, then catches up', 
   expect(state.held.filter(({ status }) => status === 'pending')).toHaveLength(
     1,
   );
-  expect(state.letGo).toMatchObject([{ title: 'Bike' }]);
+  expect(state.held.filter(({ status }) => status === 'cleared')).toMatchObject(
+    [{ title: 'Bike', cleared: { seen: false } }],
+  );
   expect(state.list).toMatchObject({ summary: 'One bill.' });
   await h.api.updateAgent({ agentId, paused: false });
   expect(h.api.state().back?.paused).toEqual([]);

@@ -118,7 +118,7 @@ export class Approvals {
       } else if (kept.length === 0) {
         this.#store.saveHeld({ ...old, status: 'replaced', decidedAt: now });
       } else if (kept.length < old.items.length) {
-        this.#store.saveHeld({ ...old, items: kept });
+        this.#store.saveHeld({ ...withoutPlan(old), items: kept });
       }
     }
     for (const { args: exact, action, people, ...item } of request.items) {
@@ -324,7 +324,7 @@ export class Approvals {
           decidedAt: this.#clock.now(),
         });
       else if (kept.length < held.items.length)
-        this.#save({ ...held, items: kept });
+        this.#save({ ...withoutPlan(held), items: kept });
     }
   }
 
@@ -340,7 +340,7 @@ export class Approvals {
       held.answer = answer;
     }
     // Nothing hangs on these, so the agent isn't woken for a no.
-    if (['update', 'page', 'suggestion'].includes(held.component))
+    if (['update', 'page', 'reminder', 'suggestion'].includes(held.component))
       held.told = true;
     if (held.component === 'suggestion')
       this.#store.set('ideas:no', [
@@ -357,7 +357,13 @@ export class Approvals {
     const now = this.#clock.now();
     for (const held of this.#store.heldWithStatus('pending'))
       if (held.expiresAt <= now)
-        this.#save({ ...held, status: 'expired', decidedAt: now });
+        this.#save({
+          ...held,
+          status: 'cleared',
+          cleared: { why: 'Its time ran out', seen: false },
+          after: this.#after(held.agentId),
+          decidedAt: now,
+        });
   }
 
   #save(held: HeldRecord) {
@@ -385,6 +391,13 @@ export class Approvals {
   close() {
     this.#cancelTell?.();
   }
+}
+
+/** What was said about it was about something else. */
+function withoutPlan(held: HeldRecord): HeldRecord {
+  const copy = { ...held };
+  delete copy.plan;
+  return copy;
 }
 
 /** Actions a yes can cover from now on, and how to say it. */

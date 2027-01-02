@@ -13,8 +13,10 @@ import { Settings } from './settings.tsx';
 import { SettingsTabs } from './settings-tabs.tsx';
 import { evalRun } from './eval-run.ts';
 import { OpenAgent } from './open-agent.ts';
+import { clearedItems, listItems, needCount } from './open-items.ts';
 import { pageEntryId } from './results.ts';
 import { usePresence } from './presence.ts';
+import { useWide } from './wide.ts';
 import { connect, useView } from './store.ts';
 
 export function App() {
@@ -58,6 +60,18 @@ function Main({ state }: { state: AppState }) {
   const hasViewTabs =
     agentId && (agentId !== 'main' || state.setup.stage === 'done');
   const settingsAvailable = !['job', 'connect'].includes(state.setup.stage);
+  const chat = agent?.id ?? 'main';
+  const wide = useWide();
+  // It opens by itself when there is room and something to see.
+  const [listOpen, setListOpen] = useState<boolean | null>(null);
+  const canList =
+    agentId !== null && tab === 'chat' && state.setup.stage === 'done';
+  const listShown =
+    canList &&
+    (listOpen ??
+      (wide &&
+        listItems(state, chat).length + clearedItems(state, chat).length > 0));
+  const needs = needCount(state, chat);
   const [searching, setSearching] = useState(false);
   const [arrival, setArrival] = useState<(Arrival & Destination) | null>(null);
   const go = useCallback((to: Page) => {
@@ -146,6 +160,20 @@ function Main({ state }: { state: AppState }) {
           <small className="page-schedule" title={schedule}>
             {schedule}
           </small>
+          {canList && (
+            <Button
+              aria-expanded={listShown}
+              onClick={() => {
+                setListOpen(!listShown);
+              }}
+            >
+              {listShown
+                ? 'Hide list'
+                : needs
+                  ? `${needs} ${needs === 1 ? 'needs' : 'need'} you`
+                  : 'Show list'}
+            </Button>
+          )}
           {hasViewTabs && (
             <SettingsTabs
               id={viewTabs}
@@ -204,6 +232,8 @@ function Main({ state }: { state: AppState }) {
               onTab={changeTab}
               arrival={arrival}
               onSettings={() => go('settings')}
+              list={listShown ? (wide ? 'beside' : 'over') : null}
+              onList={setListOpen}
             />
           </OpenAgent>
         )}

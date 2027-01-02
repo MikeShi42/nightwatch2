@@ -14,6 +14,9 @@ import type { ApiInput, ApiMethod } from './protocol.ts';
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 const agent = v.object({ agentId: id });
+const items = v.object({
+  heldIds: v.pipe(v.array(id), v.minLength(1), v.maxLength(1000)),
+});
 const none = v.undefined();
 const words = v.pipe(v.string(), v.maxLength(MOST_TEXT));
 const skill = v.object({
@@ -88,7 +91,13 @@ export const AppMethods = {
   send: v.object({
     agentId: id,
     text: v.pipe(v.string(), v.maxLength(100_000)),
+    items: v.optional(v.pipe(v.array(id), v.maxLength(1000))),
   }),
+  doPlans: items,
+  dropPlans: items,
+  putOff: v.object({ heldId: id }),
+  restoreItem: v.object({ heldId: id }),
+  sawCleared: items,
   stop: agent,
   runAgent: agent,
   agent,

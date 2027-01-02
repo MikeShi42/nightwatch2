@@ -183,14 +183,15 @@ export class Store {
   heldFrom = (agentId: string, since: number) =>
     this.#heldRows('agent_id = ? AND created_at >= ?', agentId, since);
 
-  letGoSince = (time: number) =>
-    this.#heldRows(
-      "status = 'expired' AND json_extract(data, '$.decidedAt') >= ?",
-      time,
-    );
-
   heldSince = (time: number) =>
     this.#heldRows("status = 'pending' OR created_at >= ?", time);
+
+  /** What the user hasn't seen yet was cleared. */
+  clearedSince = (time: number) =>
+    this.#heldRows(
+      "status = 'cleared' AND json_extract(data, '$.cleared.seen') = 0 AND json_extract(data, '$.decidedAt') >= ?",
+      time,
+    );
 
   /** Decisions the agent has not heard about yet. */
   untold = () =>

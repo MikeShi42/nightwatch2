@@ -43,6 +43,8 @@ export function FiledBody(props: FiledProps) {
           onDecline={props.onDecline}
         />
       );
+    case 'reminder':
+      return <Reminder {...props} />;
     case 'problem':
       return <Problem {...props} />;
     case 'page':
@@ -50,6 +52,18 @@ export function FiledBody(props: FiledProps) {
     default:
       return <Update {...props} />;
   }
+}
+
+/** The user does this one, so pressing it starts no work. */
+function Reminder({ held, busy, onDecline }: FiledProps) {
+  if (!canAnswer(held)) return null;
+  return (
+    <Buttons>
+      <Button kind="main" disabled={busy} data-approve onClick={onDecline}>
+        Mark done
+      </Button>
+    </Buttons>
+  );
 }
 
 function Update(props: FiledProps) {
@@ -155,10 +169,11 @@ function CustomPage({
   onOpenPage,
 }: FiledProps) {
   const { pageId = '' } = held;
+  const drawn = drawPage?.(pageId);
   const answerable = canAnswer(held);
   return (
     <>
-      <Well>{drawPage?.(pageId)}</Well>
+      {drawn && <Well>{drawn}</Well>}
       <Buttons>
         <Button
           kind={answerable ? 'main' : 'plain'}

@@ -1,11 +1,20 @@
 import { NewAgentCard } from './new-agent-card.tsx';
 import { AgentCard, ReviewItem, type Decision } from '@nightwatch/components';
 import type { AppState, HeldAction } from '@nightwatch/shared';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { AgentText } from './agent-text.tsx';
 import { EmailView } from './email.tsx';
 import { OpenAgent } from './open-agent.ts';
 import { PagePreview } from './page-view.tsx';
+import type { Section } from './open-items.ts';
 import { ActiveList } from './results.ts';
 import { call } from './store.ts';
 
@@ -13,41 +22,15 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   Boolean(target.closest('input:not([type=checkbox]), textarea, select'));
 
-export interface Section {
-  title: string | null;
-  items: HeldAction[];
-}
-
-/** Problems come first. Then what Main chose, in its order. */
-export function inSections(held: HeldAction[], state: AppState): Section[] {
-  const { topics = [], raised = [] } = state.list ?? {};
-  const place = ({ topic, component }: HeldAction) => {
-    if (component === 'problem') return -1;
-    const at = topics.indexOf(topic);
-    return at === -1 ? topics.length : at;
-  };
-  const items = held
-    .filter(({ component }) => component !== 'suggestion')
-    .sort((a, b) => place(a) - place(b));
-  const needed = ({ needsYou, topic }: HeldAction) =>
-    needsYou || raised.includes(topic);
-  const needs = items.filter(needed);
-  return [
-    { title: 'Needs you', items: needs },
-    {
-      // It only says what sets these apart from what needs the user.
-      title: needs.length ? 'Good to know' : null,
-      items: items.filter(each => !needed(each)),
-    },
-  ].filter(section => section.items.length);
-}
-
 /** The open list. J and K move, E approves, X is not now. */
 export function ReviewItems({
   sections,
   state,
   within,
   list = 'list',
+  numbers = [],
+  about,
+  ...control
 }: {
   sections: Section[];
   state: AppState;
@@ -55,8 +38,17 @@ export function ReviewItems({
   within?: string;
   /** Its name among the lists in this chat. */
   list?: string;
+  /** Ids in the order of their numbers. */
+  numbers?: string[];
+  /** The one the message box is about. */
+  about?: string | null;
+  /** Which one is open, when something else can open one too. */
+  picked?: string | null | undefined;
+  setPicked?: Dispatch<SetStateAction<string | null | undefined>>;
 }) {
-  const [picked, pick] = useState<string | null | undefined>();
+  const [own, setOwn] = useState<string | null | undefined>();
+  const picked = control.setPicked ? control.picked : own;
+  const pick = control.setPicked ?? setOwn;
   const lists = useContext(ActiveList);
   const active = !lists || lists.active === list;
   const use = lists?.use;
@@ -65,7 +57,7 @@ export function ReviewItems({
       pick(id);
       use?.(list, history);
     },
-    [use, list],
+    [pick, use, list],
   );
   const [problems, setProblems] = useState<Partial<Record<string, string>>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -102,7 +94,7 @@ export function ReviewItems({
           setBusy(null);
         });
     },
-    [waiting, open],
+    [waiting, open, pick],
   );
   const decline = (held: HeldAction, instead?: string) => {
     answer(held, () => call('decline', { heldId: held.id, answer: instead }));
@@ -151,6 +143,15 @@ export function ReviewItems({
       }
       // A new batch under the same topic starts with fresh ticks.
       key={held.id}
+      number={
+        held.status === 'pending' && numbers.includes(held.id)
+          ? numbers.indexOf(held.id) + 1
+          : undefined
+      }
+      current={about === held.id}
+      onLater={() => {
+        answer(held, () => call('putOff', { heldId: held.id }));
+      }}
       held={held}
       icon={state.agents.find(({ id }) => id === held.agentId)?.icon ?? ''}
       open={held.id === open}
@@ -196,7 +197,10 @@ export function ReviewItems({
           )
         );
       }}
-      drawPage={pageId => <PagePreview pageId={pageId} />}
+      // Its own chat has the page in full.
+      drawPage={pageId =>
+        within === held.agentId ? null : <PagePreview pageId={pageId} />
+      }
       onOpenPage={pageId => {
         openAgent(held.agentId, pageId);
       }}
@@ -237,7 +241,10 @@ export const KeyHints = () => (
       <b>X</b> not now
     </span>
     <span>
-      <b>/</b> message Main
+      <b>/</b> message
+    </span>
+    <span>
+      <b>↑ ↓</b> answer one by one
     </span>
   </div>
 );

@@ -1,81 +1,69 @@
 import type { ChatEntry, HeldAction } from '@nightwatch/shared';
 import { expect, test } from 'vitest';
-import { repeatsPage, withResults } from '../src/renderer/results.ts';
+import { withResults } from '../src/renderer/results.ts';
 
 const entry = (kind: 'user' | 'agent', id: string) =>
   ({ kind, id, text: id, at: 1, streaming: false }) as ChatEntry;
-const list: ChatEntry = { kind: 'list', id: 'list-1', listId: '1', at: 1 };
-const item = (id: string, chat: string, after?: string) =>
+const item = (id: string, after: string, more: Partial<HeldAction> = {}) =>
   ({
     id,
     createdAt: 2,
-    ...(after ? { after: { [chat]: after } } : {}),
+    status: 'pending',
+    after: { inbox: after },
+    ...more,
   }) as HeldAction;
-const order = (...found: Parameters<typeof withResults>) => {
-  const { shown, rest } = withResults(...found);
-  return {
-    shown: shown.map(each =>
-      each.kind === 'results' ? each.items.map(({ id }) => id) : each.id,
-    ),
-    rest: rest.map(({ id }) => id),
-  };
-};
+const order = (entries: ChatEntry[], held: HeldAction[]) =>
+  withResults('inbox', entries, held).map(each =>
+    each.kind === 'results' || each.kind === 'cleared'
+      ? { [each.kind]: each.items.map(({ id }) => id) }
+      : each.id,
+  );
 
-test('results stay where they came, after that turn', () => {
+test('items stay where they came, after that turn', () => {
   const entries = [
-    list,
+    entry('agent', 'overnight'),
     entry('user', 'run it'),
     entry('agent', 'started'),
     entry('user', 'thanks'),
     entry('agent', 'sure'),
   ];
-  const held = [
-    item('from the list', 'main', 'list-1'),
-    item('unknown', 'main'),
-    item('first', 'main', 'run it'),
-    item('second', 'main', 'sure'),
-  ];
-  expect(order('main', entries, held, '1')).toEqual({
-    shown: [
-      ...['list-1', 'run it', 'started', ['first']],
-      ...['thanks', 'sure', ['second']],
-    ],
-    rest: ['from the list', 'unknown'],
-  });
+  expect(
+    order(entries, [
+      item('old', 'overnight'),
+      item('first', 'run it'),
+      item('second', 'sure'),
+      item('unknown', 'gone'),
+    ]),
+  ).toEqual([
+    'overnight',
+    { results: ['old'] },
+    'run it',
+    'started',
+    { results: ['first'] },
+    'thanks',
+    'sure',
+    { results: ['second'] },
+  ]);
 });
 
-test('a new list takes in what came before it', () => {
-  const entries = [entry('user', 'run it'), list, entry('agent', 'more')];
+test('what was cleared is said where it was', () => {
+  const cleared = { why: 'You replied', seen: true };
   expect(
     order(
-      'main',
-      entries,
-      [item('a', 'main', 'run it'), item('b', 'main', 'more')],
-      '1',
+      [entry('user', 'check')],
+      [
+        item('open', 'check'),
+        item('done', 'check', { status: 'cleared', cleared }),
+      ],
     ),
-  ).toEqual({ shown: ['run it', 'list-1', 'more'], rest: ['a', 'b'] });
+  ).toEqual(['check', { results: ['open'] }, { cleared: ['done'] }]);
 });
 
-test('in an agent’s own chat nobody has to speak first', () => {
-  expect(
-    order(
-      'inbox',
-      [entry('agent', 'found it'), entry('user', 'ok'), entry('agent', 'yes')],
-      [item('a', 'inbox', 'found it')],
-    ).shown,
-  ).toEqual(['found it', ['a'], 'ok', 'yes']);
-});
-
-test('one report is not listed under itself, but several things are', () => {
-  const page = (pageId: string) =>
-    ({ id: pageId, component: 'page', pageId }) as HeldAction;
-  const update = { id: 'rent', component: 'update' } as HeldAction;
-  const chat: ChatEntry[] = [
-    { kind: 'page', id: 'page-december', pageId: 'december', at: 1 },
-  ];
-  expect(repeatsPage([page('december')], chat)).toBe(true);
-  expect(repeatsPage([page('december'), update], chat)).toBe(false);
-  expect(repeatsPage([page('gone')], chat)).toBe(false);
-  expect(repeatsPage([update], chat)).toBe(false);
-  expect(repeatsPage([], chat)).toBe(false);
+test('a list keeps its name while its turn grows', () => {
+  const held = [item('a', 'run it')];
+  const idOf = (entries: ChatEntry[]) =>
+    withResults('inbox', entries, held).find(({ kind }) => kind === 'results')
+      ?.id;
+  const start = [entry('user', 'run it')];
+  expect(idOf([...start, entry('agent', 'done')])).toBe(idOf(start));
 });
